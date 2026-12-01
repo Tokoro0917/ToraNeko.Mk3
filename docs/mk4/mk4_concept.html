@@ -1,0 +1,490 @@
+<title>ToraNeko Mk4 暫定機体</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 作業台の上に機体を置いて眺める、という見せ方。左（上）に 3D、右（下）に部品と高さの一覧 */
+:root {
+  --bg: #eef1f0;
+  --panel: #ffffff;
+  --fg: #1d2422;
+  --muted: #5d6865;
+  --line: #d4dbd8;
+  --accent: #1f7a5c;
+  --stage: #e4e9e7;
+  --font-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141917; --panel: #1c2220; --fg: #e3e9e6; --muted: #98a5a0; --line: #2e3734; --accent: #5cc79c; --stage: #101413;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141917; --panel: #1c2220; --fg: #e3e9e6; --muted: #98a5a0; --line: #2e3734; --accent: #5cc79c; --stage: #101413;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px 32px;
+}
+.wrap { max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; }
+header h1 { font-size: 1.35rem; margin: 0; text-wrap: balance; letter-spacing: 0.01em; }
+header p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; max-width: 70ch; }
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.canvasbox { position: relative; }
+.stage { position: relative; background: var(--stage); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-width: 0; }
+#view { display: block; width: 100%; height: min(68vh, 620px); min-height: 340px; touch-action: none; }
+.views { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.views button, .tools button {
+  font: 500 0.8rem var(--font-body); color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+.views button:hover, .tools button:hover { border-color: var(--accent); }
+.views button:focus-visible, .tools button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pick {
+  position: absolute; left: 10px; bottom: 10px; right: 10px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; max-width: 520px;
+}
+.pick b { display: block; }
+.pick span { color: var(--muted); }
+.tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 0.85rem; }
+.tools label { display: flex; align-items: center; gap: 8px; }
+.tools input[type=range] { width: 160px; accent-color: var(--accent); }
+aside { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.card h2 { font-size: 0.8rem; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 8px; font-weight: 700; }
+.parts { display: grid; gap: 4px; }
+.parts label { display: grid; grid-template-columns: 18px 14px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 0.88rem; cursor: pointer; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+td { padding: 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; padding-right: 10px; width: 1%; }
+.notes { margin: 0; padding-left: 1.1em; font-size: 0.85rem; color: var(--muted); display: grid; gap: 4px; }
+.err { padding: 24px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>ToraNeko Mk4 暫定機体</h1>
+    <p>下フレーム（カーボン 0.6mm）・吸引の段・メイン基板・電池の 4 段。位置と大きさは Mk3 の STEP（v36）と配置ガイドの DXF から取り、箱と円柱で置いた暫定の形です。ドラッグで回転、ピンチ・ホイールで拡大、部品をタップすると名前が出ます。</p>
+  </header>
+  <div class="main">
+    <div class="stage">
+      <div class="canvasbox">
+      <canvas id="view" aria-label="機体の 3D 表示"></canvas>
+      <div class="views" role="group" aria-label="見る向き">
+        <button type="button" data-view="iso">斜め前</button>
+        <button type="button" data-view="front">前</button>
+        <button type="button" data-view="side">横</button>
+        <button type="button" data-view="top">上</button>
+        <button type="button" data-view="bottom">下</button>
+      </div>
+      <div class="pick" id="pick"><b>部品をタップすると、ここに名前が出ます</b><span>高さはすべて床から [mm]</span></div>
+      </div>
+      <div class="tools">
+        <label for="explode">段を離して見る <input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+        <label for="beam"><input id="beam" type="checkbox" checked> 壁センサの光</label>
+      </div>
+    </div>
+    <aside>
+      <div class="card">
+        <h2>部品（チェックで表示）</h2>
+        <div class="parts" id="parts"></div>
+      </div>
+      <div class="card">
+        <h2>高さ（床から）</h2>
+        <table>
+          <tr><td class="n">22.9</td><td>ファンのモーターの上の端（Mk3 は 20.5）</td></tr>
+          <tr><td class="n">13.9–19.9</td><td>電池 2 本（12 × 25 × 6mm、今と同じく一番上）</td></tr>
+          <tr><td class="n">13.3–13.9</td><td>メイン基板（モーターマウントの上）</td></tr>
+          <tr><td class="n">8.2</td><td>走るモーターの軸（φ8）</td></tr>
+          <tr><td class="n">8.3–8.9</td><td>吸引の段（MP8859・コイル・コンデンサ）</td></tr>
+          <tr><td class="n">3.5–7.7</td><td>羽根（φ22・6 枚、Mk3 と同じ）</td></tr>
+          <tr><td class="n">7.6</td><td>タイヤの軸（タイヤ φ15.1）</td></tr>
+          <tr><td class="n">2.36–2.96</td><td>下フレーム（カーボン 0.6mm）</td></tr>
+          <tr><td class="n">0.76–2.36</td><td>スカートの枠（Mk3 の長方形の枠）</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h2>暫定のところ</h2>
+        <ul class="notes">
+          <li>モーターマウント・支柱・吸引の段の外形は、置けるかを見るための仮の形</li>
+          <li>羽根はまっすぐの 6 枚で描いた（Mk3 は曲がった羽根）</li>
+          <li>壁センサは Mk3 のセンサホルダの位置に置き、向きは仮。受光は基板の裏（向け方は未定）</li>
+          <li>エンコーダ基板はメイン基板からつり下げた案</li>
+          <li>マイコンなどの部品の位置は仮</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---- Mk3 のメイン基板の外形（配置ガイド DXF の座標。+y が後ろ、-y が前）----
+const BOARD = {"outline":[[33.4,-2.5],[33.396,-2.408],[33.383,-2.316],[33.362,-2.226],[33.332,-2.139],[33.295,-2.054],[33.25,-1.974],[33.198,-1.897],[33.139,-1.826],[33.074,-1.761],[33.003,-1.702],[32.926,-1.65],[32.846,-1.605],[32.761,-1.568],[32.674,-1.538],[32.584,-1.517],[32.492,-1.504],[32.4,-1.5],[27.8,-1.5],[27.713,-1.496],[27.626,-1.485],[27.541,-1.466],[27.458,-1.44],[27.377,-1.406],[27.3,-1.366],[27.226,-1.319],[27.157,-1.266],[27.093,-1.207],[27.034,-1.143],[26.981,-1.074],[26.934,-1.0],[26.894,-0.923],[26.86,-0.842],[26.834,-0.759],[26.815,-0.674],[26.804,-0.587],[26.8,-0.5],[26.8,10.5],[26.804,10.587],[26.815,10.674],[26.834,10.759],[26.86,10.842],[26.894,10.923],[26.934,11.0],[26.981,11.074],[27.034,11.143],[27.093,11.207],[27.157,11.266],[27.226,11.319],[27.3,11.366],[27.377,11.406],[27.458,11.44],[27.541,11.466],[27.626,11.485],[27.713,11.496],[27.8,11.5],[32.4,11.5],[32.487,11.504],[32.574,11.515],[32.659,11.534],[32.742,11.56],[32.823,11.594],[32.9,11.634],[32.974,11.681],[33.043,11.734],[33.107,11.793],[33.166,11.857],[33.219,11.926],[33.266,12.0],[33.306,12.077],[33.34,12.158],[33.366,12.241],[33.385,12.326],[33.396,12.413],[33.4,12.5],[33.4,33.0],[33.383,33.369],[33.332,33.735],[33.247,34.095],[33.13,34.445],[32.981,34.783],[32.801,35.106],[32.592,35.411],[32.356,35.695],[32.095,35.956],[31.811,36.192],[31.506,36.401],[31.183,36.581],[30.845,36.73],[30.495,36.847],[30.135,36.932],[29.769,36.983],[29.4,37.0],[27.761,37.0],[27.412,36.985],[27.065,36.939],[26.723,36.863],[26.39,36.757],[26.067,36.623],[25.756,36.461],[25.462,36.273],[25.184,36.059],[24.927,35.822],[24.691,35.564],[24.479,35.286],[23.762,34.347],[22.966,33.475],[22.097,32.675],[21.162,31.954],[20.167,31.318],[19.12,30.772],[18.029,30.319],[16.903,29.963],[15.751,29.706],[14.58,29.552],[13.4,29.5],[12.22,29.552],[11.049,29.706],[9.897,29.963],[8.771,30.319],[7.68,30.772],[6.633,31.318],[5.638,31.954],[4.703,32.675],[3.834,33.475],[3.038,34.347],[2.321,35.286],[2.109,35.564],[1.873,35.822],[1.616,36.059],[1.338,36.273],[1.044,36.461],[0.733,36.623],[0.41,36.757],[0.077,36.863],[-0.265,36.939],[-0.612,36.985],[-0.961,37.0],[-2.6,37.0],[-2.949,36.985],[-3.295,36.939],[-3.635,36.864],[-3.968,36.759],[-4.29,36.625],[-4.6,36.464],[-4.894,36.277],[-5.171,36.064],[-5.428,35.828],[-5.664,35.571],[-5.877,35.294],[-6.064,35.0],[-6.225,34.69],[-6.359,34.368],[-6.464,34.035],[-6.539,33.695],[-6.585,33.349],[-6.6,33.0],[-6.6,12.5],[-6.596,12.413],[-6.585,12.326],[-6.566,12.241],[-6.54,12.158],[-6.506,12.077],[-6.466,12.0],[-6.419,11.926],[-6.366,11.857],[-6.307,11.793],[-6.243,11.734],[-6.174,11.681],[-6.1,11.634],[-6.023,11.594],[-5.942,11.56],[-5.859,11.534],[-5.774,11.515],[-5.687,11.504],[-5.6,11.5],[-1.0,11.5],[-0.913,11.496],[-0.826,11.485],[-0.741,11.466],[-0.658,11.44],[-0.577,11.406],[-0.5,11.366],[-0.426,11.319],[-0.357,11.266],[-0.293,11.207],[-0.234,11.143],[-0.181,11.074],[-0.134,11.0],[-0.094,10.923],[-0.06,10.842],[-0.034,10.759],[-0.015,10.674],[-0.004,10.587],[0.0,10.5],[0.0,-0.5],[-0.004,-0.587],[-0.015,-0.674],[-0.034,-0.759],[-0.06,-0.842],[-0.094,-0.923],[-0.134,-1.0],[-0.181,-1.074],[-0.234,-1.143],[-0.293,-1.207],[-0.357,-1.266],[-0.426,-1.319],[-0.5,-1.366],[-0.577,-1.406],[-0.658,-1.44],[-0.741,-1.466],[-0.826,-1.485],[-0.913,-1.496],[-1.0,-1.5],[-5.6,-1.5],[-5.692,-1.504],[-5.784,-1.517],[-5.874,-1.538],[-5.961,-1.568],[-6.046,-1.605],[-6.126,-1.65],[-6.203,-1.702],[-6.274,-1.761],[-6.339,-1.826],[-6.398,-1.897],[-6.45,-1.974],[-6.495,-2.054],[-6.532,-2.139],[-6.562,-2.226],[-6.583,-2.316],[-6.596,-2.408],[-6.6,-2.5],[-6.6,-23.0],[-6.585,-23.349],[-6.539,-23.695],[-6.464,-24.035],[-6.359,-24.368],[-6.225,-24.69],[-6.064,-25.0],[-5.877,-25.294],[-5.664,-25.571],[-5.428,-25.828],[-5.171,-26.064],[-4.894,-26.277],[-4.6,-26.464],[-4.29,-26.625],[-3.968,-26.759],[-3.635,-26.864],[-3.295,-26.939],[-2.949,-26.985],[-2.6,-27.0],[-0.961,-27.0],[-0.612,-26.985],[-0.265,-26.939],[0.077,-26.863],[0.41,-26.757],[0.733,-26.623],[1.044,-26.461],[1.338,-26.273],[1.616,-26.059],[1.873,-25.822],[2.109,-25.564],[2.321,-25.286],[3.038,-24.347],[3.834,-23.475],[4.703,-22.675],[5.638,-21.954],[6.633,-21.318],[7.68,-20.772],[8.771,-20.319],[9.897,-19.963],[11.049,-19.706],[12.22,-19.552],[13.4,-19.5],[14.58,-19.552],[15.751,-19.706],[16.903,-19.963],[18.029,-20.319],[19.12,-20.772],[20.167,-21.318],[21.162,-21.954],[22.097,-22.675],[22.966,-23.475],[23.762,-24.347],[24.479,-25.286],[24.691,-25.564],[24.927,-25.822],[25.184,-26.059],[25.462,-26.273],[25.756,-26.461],[26.067,-26.623],[26.39,-26.757],[26.723,-26.863],[27.065,-26.939],[27.412,-26.985],[27.761,-27.0],[29.4,-27.0],[29.769,-26.983],[30.135,-26.932],[30.495,-26.847],[30.845,-26.73],[31.183,-26.581],[31.506,-26.401],[31.811,-26.192],[32.095,-25.956],[32.356,-25.695],[32.592,-25.411],[32.801,-25.106],[32.981,-24.783],[33.13,-24.445],[33.247,-24.095],[33.332,-23.735],[33.383,-23.369],[33.4,-23.0]],"squares":[[[26.193,-17.655],[27.219,-20.474],[24.4,-21.5],[23.374,-18.681]],[[-4.1,-5.5],[-1.146,-6.021],[-1.667,-8.975],[-4.621,-8.454]],[[31.421,-8.454],[28.467,-8.975],[27.946,-6.021],[30.9,-5.5]],[[-0.419,-20.474],[0.607,-17.655],[3.426,-18.681],[2.4,-21.5]]]};
+
+// DXF の座標 → 3D の座標。機体の中心線 x=13.4、タイヤの軸 y=5 を原点にする。前が +Z
+const CX = 13.4, AY = 5;
+function wx(x) { return x - CX; }
+function wz(y) { return -(y - AY); }
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 2000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.target.set(0, 9, -2);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f8c, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(60, 120, 90);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.6);
+fill.position.set(-80, 40, -60);
+scene.add(fill);
+
+// 床（迷路の床の感じ。薄い格子）
+const grid = new THREE.GridHelper(160, 16, 0x7d8784, 0x7d8784);
+grid.material.opacity = 0.25; grid.material.transparent = true;
+scene.add(grid);
+
+// ---- 部品のグループ（一覧のチェックと、段を離すときに使う）----
+const GROUPS = [
+  { id: 'frame',   name: '下フレーム（カーボン 0.6mm）', color: 0x2b2e33, layer: 0 },
+  { id: 'skirt',   name: 'スカートの枠',                 color: 0x9fb3c8, layer: 0 },
+  { id: 'drive',   name: '足回り（モーター・タイヤ・ギア）', color: 0xb9bec7, layer: 0 },
+  { id: 'mount',   name: 'モーターマウント（仮の形）',     color: 0x8d93a3, layer: 0 },
+  { id: 'fanstage',name: '吸引の段（MP8859 の基板）',      color: 0x2f5f8f, layer: 1 },
+  { id: 'impeller',name: '羽根（φ22・6 枚）',             color: 0x8fd0f0, layer: 1 },
+  { id: 'fanmotor',name: 'ファンのモーター（CL-0614）',    color: 0xc7ccd4, layer: 1 },
+  { id: 'main',    name: 'メイン基板',                     color: 0x1f6f4a, layer: 2 },
+  { id: 'sensor',  name: '壁センサ（発光・受光）',          color: 0xf2f2ea, layer: 2 },
+  { id: 'encoder', name: 'エンコーダ基板（つり下げ案）',    color: 0x2a8a5f, layer: 2 },
+  { id: 'battery', name: '電池（2S 100mAh × 2）',          color: 0xd9a33a, layer: 3 },
+];
+const groups = {};
+for (const g of GROUPS) {
+  groups[g.id] = new THREE.Group();
+  groups[g.id].userData = g;
+  scene.add(groups[g.id]);
+}
+
+function mat(color, opts = {}) {
+  return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.55, metalness: 0.05 }, opts));
+}
+function add(groupId, mesh, label, note) {
+  mesh.userData.label = label;
+  mesh.userData.note = note || '';
+  groups[groupId].add(mesh);
+  return mesh;
+}
+// 直方体：DXF の x0〜x1・y0〜y1、高さ z0〜z1
+function box(groupId, x0, x1, y0, y1, z0, z1, material, label, note) {
+  const g = new THREE.BoxGeometry(x1 - x0, z1 - z0, y1 - y0);
+  const m = new THREE.Mesh(g, material);
+  m.position.set(wx((x0 + x1) / 2), (z0 + z1) / 2, wz((y0 + y1) / 2));
+  return add(groupId, m, label, note);
+}
+// 上下を向いた円柱：中心 (x, y)、半径 r、高さ z0〜z1
+function cylZ(groupId, x, y, r, z0, z1, material, label, note, seg = 40) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, z1 - z0, seg), material);
+  m.position.set(wx(x), (z0 + z1) / 2, wz(y));
+  return add(groupId, m, label, note);
+}
+// 横（左右）を向いた円柱：x0〜x1、中心の y・高さ z、半径 r
+function cylX(groupId, x0, x1, y, z, r, material, label, note, seg = 40) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, x1 - x0, seg), material);
+  m.rotation.z = Math.PI / 2;
+  m.position.set(wx((x0 + x1) / 2), z, wz(y));
+  return add(groupId, m, label, note);
+}
+// 外形（DXF の点の並び）を厚さ z0〜z1 の板にする。holes は円の穴 [x, y, r] と多角形の穴
+function plate(groupId, pts, z0, z1, material, label, note, circles = [], polys = []) {
+  const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0] - CX, p[1] - AY)));
+  for (const c of circles) {
+    const h = new THREE.Path();
+    h.absarc(c[0] - CX, c[1] - AY, c[2], 0, Math.PI * 2, true);
+    s.holes.push(h);
+  }
+  for (const q of polys) s.holes.push(new THREE.Path(q.map(p => new THREE.Vector2(p[0] - CX, p[1] - AY))));
+  const g = new THREE.ExtrudeGeometry(s, { depth: z1 - z0, bevelEnabled: false, curveSegments: 32 });
+  const m = new THREE.Mesh(g, material);
+  m.rotation.x = -Math.PI / 2;   // 板の面を水平に（DXF の +y が 3D の -Z になる）
+  m.position.y = z0;
+  return add(groupId, m, label, note);
+}
+function rect(x0, x1, y0, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
+
+// ---- 寸法（床から [mm]。Mk3 の STEP の値）----
+const FAN = [13.4, -6.25];             // 吸い込みの穴・羽根・ファンのモーターの中心
+const FRAME_Z = [2.36, 2.96];          // 下フレーム（Mk3 のメイン基板と同じ高さ）
+const AXLE_Z = 7.57;                   // タイヤの軸（タイヤの半径）
+const MOTOR_Z = 8.21, MOTOR_Y = 12.83; // 走るモーターの軸
+const FANSTAGE_Z = [8.3, 8.9];         // 吸引の段（モーターの半分の高さ）
+const MAIN_Z = [13.3, 13.9];           // メイン基板（モーターマウントの上）
+const SCREWS = [[1.5, 1.25, 0.7], [25.3, 1.25, 0.7], [1.5, 18.75, 0.7], [25.3, 18.75, 0.7], [4.5, -15.75, 0.7], [22.3, -15.75, 0.7]];
+
+// 下フレーム：Mk3 のメイン基板の外形。吸い込みの穴 φ8 とねじの穴
+plate('frame', BOARD.outline, FRAME_Z[0], FRAME_Z[1], mat(0x2b2e33, { roughness: 0.35, metalness: 0.2 }),
+  '下フレーム', 'カーボン 0.6mm、2.36–2.96。外形は Mk3 のメイン基板と同じにした仮の形。真ん中の穴 φ8 から吸う',
+  [[FAN[0], FAN[1], 4.0], ...SCREWS]);
+
+// スカートの枠（Mk3 の長方形の枠。外側 20.5 × 42.8mm、壁 1.2mm）
+{
+  const m = mat(0x9fb3c8, { transparent: true, opacity: 0.55 });
+  const x0 = 3.15, x1 = 23.65, y0 = -14.1, y1 = 28.7, t = 1.2, z0 = 0.76, z1 = 2.36;
+  const note = 'Mk3 の長方形のスカート枠（内側 約 730mm²）。下に袋（フィルム）を貼る';
+  box('skirt', x0, x1, y0, y0 + t, z0, z1, m, 'スカートの枠', note);
+  box('skirt', x0, x1, y1 - t, y1, z0, z1, m, 'スカートの枠', note);
+  box('skirt', x0, x0 + t, y0, y1, z0, z1, m, 'スカートの枠', note);
+  box('skirt', x1 - t, x1, y0, y1, z0, z1, m, 'スカートの枠', note);
+}
+
+// 足回り（Mk3 と同じ）：タイヤ・ホイール・41T・ピニオン 11T・平行ピン・走るモーター
+{
+  const tire = mat(0x1b1c1e, { roughness: 0.9 });
+  const hub = mat(0xe8e8e4, { roughness: 0.6 });
+  const brass = mat(0xc8a55a, { roughness: 0.35, metalness: 0.6 });
+  const steel = mat(0xb9bec7, { roughness: 0.3, metalness: 0.7 });
+  for (const side of [{ x0: -6.3, x1: -2.8, g0: -2.8, g1: -0.8, p0: -2.4, p1: -0.4, m0: 0.9, m1: 12.9, pin0: -4.2, pin1: 1.8, name: '左' },
+                      { x0: 29.6, x1: 33.1, g0: 27.6, g1: 29.6, p0: 27.2, p1: 29.2, m0: 13.9, m1: 25.9, pin0: 25.0, pin1: 31.0, name: '右' }]) {
+    cylX('drive', side.x0, side.x1, AY, AXLE_Z, AXLE_Z, tire, `${side.name}のタイヤ`, 'φ15.1（Mk3 で合わせた値 14.65mm より少し大きい STEP の形）、幅 3.5mm。軸は床から 7.6');
+    cylX('drive', side.x0 - 0.05, side.x1 + 0.05, AY, AXLE_Z, 4.6, hub, `${side.name}のホイール`, 'Mk3 と同じ');
+    cylX('drive', side.g0, side.g1, AY, AXLE_Z, 6.45, brass, `${side.name}の平歯車 41T`, 'm0.3、減速比 41/11 ≒ 3.73', 48);
+    cylX('drive', side.pin0, side.pin1, AY, AXLE_Z, 1.5, steel, `${side.name}の車軸（平行ピン 3×6）`, '軸の端にエンコーダの磁石');
+    cylX('drive', side.p0, side.p1, MOTOR_Y, MOTOR_Z, 1.95, brass, `${side.name}のピニオン 11T`, 'm0.3');
+    cylX('drive', side.m0, side.m1, MOTOR_Y, MOTOR_Z, 4.0, steel, `${side.name}の走るモーター`, 'NFP-D0812（φ8）。軸は床から 8.2。この高さの半分くらいに吸引の段を置く');
+  }
+}
+
+// モーターマウント（仮の形）：車軸の軸受を持つ壁 ＋ モーターの上の橋。上にメイン基板を載せる
+{
+  const m = mat(0x8d93a3, { transparent: true, opacity: 0.45, roughness: 0.7 });
+  const note = '仮の形。下フレームに留め、上にメイン基板を載せ、横に吸引の段を留める';
+  box('mount', 0.0, 3.0, -0.5, 20.5, FRAME_Z[1], MAIN_Z[0], m, '左のモーターマウント', note);
+  box('mount', 23.8, 26.8, -0.5, 20.5, FRAME_Z[1], MAIN_Z[0], m, '右のモーターマウント', note);
+  box('mount', 3.0, 12.9, 8.6, 17.1, 12.3, MAIN_Z[0], m, '左のモーターマウント（上の橋）', note);
+  box('mount', 13.9, 23.8, 8.6, 17.1, 12.3, MAIN_Z[0], m, '右のモーターマウント（上の橋）', note);
+  box('mount', 0.0, 12.9, 8.6, 17.1, FRAME_Z[1], 4.1, m, '左のモーターマウント（モーターの下）', note);
+  box('mount', 13.9, 26.8, 8.6, 17.1, FRAME_Z[1], 4.1, m, '右のモーターマウント（モーターの下）', note);
+}
+
+// 吸引の段：MP8859 の基板（モーターの半分の高さ）と、その上の部品・支柱
+{
+  const pcb = mat(0x2f5f8f, { roughness: 0.6 });
+  plate('fanstage', rect(3.3, 23.5, -22.0, -1.0), FANSTAGE_Z[0], FANSTAGE_Z[1], pcb, '吸引の段（基板）',
+    '8.3–8.9。上の面に MP8859・コイル・コンデンサ。真ん中にファンのモーターの軸の穴', [[FAN[0], FAN[1], 1.0]]);
+  const z = FANSTAGE_Z[1];
+  const black = mat(0x18191b, { roughness: 0.5 });
+  box('fanstage', 6.5, 9.5, -15.0, -12.0, z, z + 0.9, black, 'MP8859', 'I2C で電圧を決める昇降圧（1〜20.47V・3A）、QFN 3 × 3mm');
+  box('fanstage', 16.0, 20.0, -15.5, -11.5, z, z + 2.1, mat(0x3a3d42, { roughness: 0.7 }), 'コイル 4.7µH', '飽和電流 4A 以上');
+  const cap = mat(0xc9a46b, { roughness: 0.6 });
+  for (let i = 0; i < 5; i++) box('fanstage', 6.5 + i * 2.8, 8.5 + i * 2.8, -19.4, -18.15, z, z + 1.25, cap, '出口のコンデンサ 22µF', 'セラミック、5 個');
+  box('fanstage', 5.0, 7.0, -8.0, -6.75, z, z + 1.25, cap, '入口のコンデンサ 22µF', '');
+  box('fanstage', 5.0, 7.0, -5.6, -4.35, z, z + 1.25, cap, '入口のコンデンサ 22µF', '');
+  box('fanstage', 18.6, 21.4, -3.6, -2.4, z, MAIN_Z[0], black, 'メイン基板とのつなぎ', 'VBAT・GND・SCL・SDA・EN の 5 本');
+  const post = mat(0x8d93a3, { roughness: 0.7 });
+  for (const p of [[4.5, -15.75], [22.3, -15.75]]) {
+    cylZ('fanstage', p[0], p[1], 1.4, FRAME_Z[1], FANSTAGE_Z[0], post, '支柱（仮）', '下フレームと吸引の段のあいだ');
+    cylZ('fanstage', p[0], p[1], 1.4, FANSTAGE_Z[1], MAIN_Z[0], post, '支柱（仮）', '吸引の段とメイン基板のあいだ');
+  }
+}
+
+// 羽根：φ22・6 枚（まっすぐで描いた）。下フレームと吸引の段のあいだで回る
+{
+  const acr = mat(0x8fd0f0, { transparent: true, opacity: 0.7, roughness: 0.2 });
+  const note = 'φ22・6 枚・高さ 約 3mm（Mk3 と同じ）。空気は羽根の先から横へ出る。小さくする案は φ12〜20';
+  cylZ('impeller', FAN[0], FAN[1], 11.0, 6.6, 7.2, acr, '羽根', note, 64);
+  cylZ('impeller', FAN[0], FAN[1], 2.0, 3.5, 7.7, acr, '羽根（ハブ）', note);
+  for (let k = 0; k < 6; k++) {
+    const a = k * Math.PI / 3;
+    const g = new THREE.BoxGeometry(6.9, 3.1, 0.6);
+    const m = new THREE.Mesh(g, acr);
+    const r = 4.1 + 6.9 / 2;
+    m.position.set(wx(FAN[0]) + r * Math.cos(a), 3.5 + 3.1 / 2, wz(FAN[1]) - r * Math.sin(a));
+    m.rotation.y = a;
+    add('impeller', m, '羽根', note);
+  }
+}
+
+// ファンのモーター：吸引の段の上に立て、軸は下へ。メイン基板の穴を通る
+{
+  const steel = mat(0xc7ccd4, { roughness: 0.3, metalness: 0.7 });
+  cylZ('fanmotor', FAN[0], FAN[1], 3.0, FANSTAGE_Z[1], FANSTAGE_Z[1] + 14.0, steel, 'ファンのモーター',
+    'CL-0614-10250-7（φ6 × 14mm、3.7V・46000rpm）。上の端は床から 22.9（Mk3 は 20.5）。メイン基板の穴を通る');
+  cylZ('fanmotor', FAN[0], FAN[1], 0.4, 4.4, FANSTAGE_Z[1], steel, 'ファンのモーターの軸', 'φ0.8・長さ 4.5mm。羽根のハブにさす');
+}
+
+// メイン基板：Mk3 と同じ外形。ファンのモーターの穴と、センサホルダの穴（Mk3）
+{
+  plate('main', BOARD.outline, MAIN_Z[0], MAIN_Z[1], mat(0x1f6f4a, { roughness: 0.6 }), 'メイン基板',
+    '13.3–13.9。モーターマウントの上に載せる。外形は Mk3 と同じにした仮の形', [[FAN[0], FAN[1], 3.4]], []);
+  const black = mat(0x18191b, { roughness: 0.5 });
+  const z = MAIN_Z[1];
+  box('main', 9.9, 16.9, -20.5, -13.5, z, z + 0.6, black, 'マイコン（位置は仮）', '');
+  box('main', 19.0, 21.5, -19.0, -16.0, z, z + 0.8, black, 'IMU（位置は仮）', '');
+  box('main', 4.0, 6.5, -12.0, -9.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '');
+  box('main', 20.3, 22.8, -12.0, -9.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '');
+}
+
+// 壁センサ：発光 SFH 4045N（横向き、メイン基板の上の面の縁）と、受光 AM2520PD1BT03（基板の裏）
+const beams = [];
+{
+  const led = mat(0xf2f2ea, { roughness: 0.2 });
+  const pd = mat(0x111111, { roughness: 0.4 });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.14, depthWrite: false });
+  // 位置は Mk3 のセンサホルダの穴の中心。向き（DXF の角度、0° が +x）は仮
+  const S = [
+    { x: 1.5,   y: -19.6, deg: 250, name: '左前の壁センサ' },
+    { x: 25.3,  y: -19.6, deg: 290, name: '右前の壁センサ' },
+    { x: -2.9,  y: -7.2,  deg: 200, name: '左の壁センサ' },
+    { x: 29.7,  y: -7.2,  deg: 340, name: '右の壁センサ' },
+  ];
+  for (const s of S) {
+    const a = s.deg * Math.PI / 180;
+    const e = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.2, 3.1), led);
+    e.position.set(wx(s.x), MAIN_Z[1] + 0.6, wz(s.y));
+    e.rotation.y = a + Math.PI / 2;
+    add('sensor', e, s.name + '（発光 SFH 4045N）', '横向きの LED。基板の縁に直接はんだ付け。向きは仮');
+    const r = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.8, 2.0), pd);
+    r.position.set(wx(s.x) - 2.6 * Math.sin(a), MAIN_Z[0] - 1.4, wz(s.y) - 2.6 * Math.cos(a));
+    r.rotation.y = a + Math.PI / 2;
+    add('sensor', r, s.name + '（受光 AM2520PD1BT03）', '基板の裏に付ける案。壁へ向ける方法はまだ決めていない');
+    // 光の向き（半分の角度 9° の円すい、長さ 60mm）
+    const len = 40, rad = Math.tan(9 * Math.PI / 180) * len;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, len, 24, 1, true), beamMat);
+    cone.geometry.translate(0, -len / 2, 0);
+    cone.geometry.rotateZ(Math.PI / 2);       // 円すいの先を原点に、+x へ広がる
+    cone.position.copy(e.position);
+    cone.rotation.y = a;
+    cone.userData.skipPick = true;
+    groups.sensor.add(cone);
+    beams.push(cone);
+  }
+}
+
+// エンコーダ基板：メイン基板からつり下げ、車軸の端の磁石に向ける案
+{
+  const pcb = mat(0x2a8a5f, { roughness: 0.6 });
+  const black = mat(0x18191b);
+  const mag = mat(0x9aa0a8, { metalness: 0.6, roughness: 0.3 });
+  box('encoder', 4.44, 5.04, 2.05, 8.05, 4.8, MAIN_Z[0], pcb, 'エンコーダ基板（左）', 'メイン基板からつり下げる案。AS5047P を車軸の端の磁石に向ける');
+  box('encoder', 21.76, 22.36, 2.05, 8.05, 4.8, MAIN_Z[0], pcb, 'エンコーダ基板（右）', 'メイン基板からつり下げる案');
+  box('encoder', 3.44, 4.44, 3.05, 7.05, AXLE_Z - 2.5, AXLE_Z + 2.5, black, 'AS5047P（左）', '');
+  box('encoder', 22.36, 23.36, 3.05, 7.05, AXLE_Z - 2.5, AXLE_Z + 2.5, black, 'AS5047P（右）', '');
+  cylX('encoder', 1.8, 2.8, AY, AXLE_Z, 1.5, mag, '磁石（左）', 'φ3、車軸の端');
+  cylX('encoder', 24.0, 25.0, AY, AXLE_Z, 1.5, mag, '磁石（右）', 'φ3、車軸の端');
+}
+
+// 電池：12 × 25 × 6mm を 2 本、メイン基板の上（今と同じく一番上）
+{
+  const m = mat(0xd9a33a, { roughness: 0.45 });
+  box('battery', 1.4, 13.2, -2.78, 22.22, MAIN_Z[1], MAIN_Z[1] + 6, m, '電池（左）', 'ヤシの木 100mAh（2 本で 2S、45C）');
+  box('battery', 13.6, 25.4, -2.78, 22.22, MAIN_Z[1], MAIN_Z[1] + 6, m, '電池（右）', 'ヤシの木 100mAh（2 本で 2S、45C）');
+}
+
+// ---- 一覧（チェックで表示を切り替える）----
+const list = document.getElementById('parts');
+for (const g of GROUPS) {
+  const id = 'show-' + g.id;
+  const label = document.createElement('label');
+  label.htmlFor = id;
+  const box = document.createElement('input');
+  box.type = 'checkbox'; box.id = id; box.checked = true;
+  box.addEventListener('change', () => { groups[g.id].visible = box.checked; });
+  const sw = document.createElement('span');
+  sw.className = 'sw'; sw.style.background = '#' + g.color.toString(16).padStart(6, '0');
+  const t = document.createElement('span'); t.textContent = g.name;
+  label.append(box, sw, t);
+  list.append(label);
+}
+
+// ---- 段を離して見る：段ごとに上へずらす ----
+const explode = document.getElementById('explode');
+function applyExplode() {
+  const k = Number(explode.value);
+  for (const g of GROUPS) groups[g.id].position.y = g.layer * 14 * k;
+}
+explode.addEventListener('input', applyExplode);
+document.getElementById('beam').addEventListener('change', e => { for (const b of beams) b.visible = e.target.checked; });
+
+// ---- 見る向き ----
+const VIEWS = {
+  iso:    { p: [70, 55, 85],  t: [0, 9, -2] },
+  front:  { p: [0, 10, 120],  t: [0, 10, 0] },
+  side:   { p: [120, 10, -2], t: [0, 10, -2] },
+  top:    { p: [0, 140, -1],  t: [0, 0, -2] },
+  bottom: { p: [0, -110, -1], t: [0, 0, -2] },
+};
+function setView(name) {
+  const v = VIEWS[name];
+  // 縦長の画面（スマートフォン）では、機体が切れないようにカメラを引く
+  const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+  const k = Math.max(1, 1.2 / aspect);
+  camera.position.set(v.t[0] + (v.p[0] - v.t[0]) * k, v.t[1] + (v.p[1] - v.t[1]) * k, v.t[2] + (v.p[2] - v.t[2]) * k);
+  controls.target.set(...v.t);
+  camera.up.set(0, 1, 0);
+  if (name === 'top') camera.up.set(0, 0, -1);
+  if (name === 'bottom') camera.up.set(0, 0, 1);
+  controls.update();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+setView('iso');
+
+// ---- 部品をタップすると名前を出す ----
+const pick = document.getElementById('pick');
+const ray = new THREE.Raycaster();
+let down = null;
+canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const r = canvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  const hits = ray.intersectObjects(scene.children, true).filter(h => h.object.userData.label && h.object.visible && h.object.parent.visible);
+  if (hits.length === 0) return;
+  const u = hits[0].object.userData;
+  pick.innerHTML = '';
+  const b = document.createElement('b'); b.textContent = u.label;
+  const s = document.createElement('span'); s.textContent = u.note || '';
+  pick.append(b, s);
+});
+
+// ---- 背景の色をテーマに合わせる ----
+function applyTheme() {
+  const c = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#e4e9e7';
+  scene.background = new THREE.Color(c);
+}
+applyTheme();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+// ---- 大きさに合わせて描く ----
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+renderer.setAnimationLoop(() => { resize(); controls.update(); renderer.render(scene, camera); });
+</script>
