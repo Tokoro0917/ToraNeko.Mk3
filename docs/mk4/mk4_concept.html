@@ -79,6 +79,7 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
 .srow input[type=range] { width: 100%; accent-color: var(--accent); }
 .srow .res { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card h2.sub { margin-top: 4px; }
+.srow .res.bad { color: #c62828; font-weight: 700; }
 .err { padding: 24px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
 </style>
@@ -111,9 +112,10 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
     <aside>
       <div class="card">
         <h2>壁センサの向き</h2>
-        <p class="hint">0° がまっすぐ前。「外へ」は自分の側の壁のほう、「内へ」は反対の壁のほうへ交差。光（半分の角度 9°）は迷路の壁・柱に当たった所で止めて描き、当たった所の距離を出す</p>
+        <p class="hint">0° がまっすぐ前。「外へ」は自分の側の壁のほう、「内へ」は反対の壁のほうへ交差。光（半分の角度 9°）は迷路の壁・柱に当たった所で止めて描き、当たった所の距離を出す。機体の部品に当たったら赤い点で「さえぎられる」と出す（光の真ん中の線だけで見ている）</p>
         <div class="btns" role="group" aria-label="向きの組み合わせ">
-          <button type="button" data-preset="first">最初の向き</button>
+          <button type="button" data-preset="mk3">Mk3 と同じ</button>
+          <button type="button" data-preset="first">縁は外へ 70°</button>
           <button type="button" data-preset="out">縁は外向き</button>
           <button type="button" data-preset="cross">KOGUMA のように交差</button>
         </div>
@@ -391,19 +393,22 @@ function spoke(groupId, a, r0, r1, w, z0, z1, material, label, note) {
   const z = MAIN_Z[1];
   box('main', 2.5, 9.5, -19.5, -12.5, z, z + 0.6, black, 'マイコン（位置は仮）', '');
   box('main', 18.0, 20.5, -17.0, -14.0, z, z + 0.8, black, 'IMU（位置は仮）', '');
-  box('main', 4.0, 6.5, -12.0, -9.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '');
-  box('main', 20.3, 22.8, -12.0, -9.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '');
+  box('main', -1.5, 1.0, -16.0, -13.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '縁の壁センサの光の通り道から外した');
+  box('main', 25.8, 28.3, -16.0, -13.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '縁の壁センサの光の通り道から外した');
 }
 
 // 壁センサ：発光 SFH 4045N（横向き、メイン基板の上の面の縁）と、受光 AM2520PD1BT03（基板の裏）
 // 向きは「前から外へ何度か」（0° がまっすぐ前、＋で外側、－で内側＝反対の壁のほうへ交差）。下の「壁センサの向き」で変えられる
+// 位置と向きは Mk3 と同じ（配置ガイド DXF のセンサホルダの穴の中心と、穴の辺の向き）：
+// 前の角の 2 つは前から外へ 20°、縁の 2 つは反対側へ向いて前へ 10° 傾く（内へ 80°。光軸が機体の真ん中で交差する）
 const SENSORS = [
   { id: 'fl', name: '左前の角', x: 1.5,  y: -21.5, side: 'L', theta: 20 },
   { id: 'fr', name: '右前の角', x: 25.3, y: -21.5, side: 'R', theta: 20 },
-  { id: 'l',  name: '左の縁',   x: -2.9, y: -7.2,  side: 'L', theta: 70 },
-  { id: 'r',  name: '右の縁',   x: 29.7, y: -7.2,  side: 'R', theta: 70 },
+  { id: 'l',  name: '左の縁',   x: -2.9, y: -7.2,  side: 'L', theta: -80 },
+  { id: 'r',  name: '右の縁',   x: 29.7, y: -7.2,  side: 'R', theta: -80 },
 ];
 const PRESETS = {
+  mk3:   { fl: 20, fr: 20, l: -80, r: -80 },   // Mk3 と同じ（前の角は外へ 20°、縁は交差）
   first: { fl: 20, fr: 20, l: 70, r: 70 },     // 最初に置いた向き
   out:   { fl: 10, fr: 10, l: 45, r: 45 },     // 前の角はほぼ前、縁は外へ斜め前
   cross: { fl: -50, fr: -50, l: 5, r: 5 },     // KOGUMA Mk4 のように、前の角は反対の壁へ交差、縁はほぼ前
@@ -542,7 +547,12 @@ const tmpP = new THREE.Vector3(), tmpD = new THREE.Vector3();
 const MAX_BEAM = 150;
 function updateBeams() {
   robot.updateMatrixWorld(true);
+  // 当たるもの：迷路の壁・柱と、機体の部品（壁センサの部品は除く）。機体の部品に当たったら「さえぎられる」
   const targets = mazeGroup.visible ? mazeGroup.children.filter(o => o.userData.label && o.userData.label !== '迷路の床') : [];
+  for (const g of GROUPS) {
+    if (g.id === 'sensor' || !groups[g.id].visible) continue;
+    for (const o of groups[g.id].children) if (o.userData.label) targets.push(o);
+  }
   for (const s of SENSORS) {
     s.emitter.getWorldPosition(tmpP);
     const a = dxfDeg(s) * Math.PI / 180;
@@ -556,8 +566,13 @@ function updateBeams() {
     s.dot.position.copy(end); s.dot.visible = !!hit;
     // 当たった所が、車軸（機体の原点）より何 mm 前か
     const ahead = end.z - robot.position.z;
-    s.result = hit ? `${hit.object.userData.label === '迷路の柱' ? '柱' : '壁'}まで ${len.toFixed(0)}mm（車軸より ${ahead.toFixed(0)}mm ${ahead >= 0 ? '前' : '後ろ'}）`
-                   : `${MAX_BEAM}mm 先まで当たらない`;
+    const lab = hit ? hit.object.userData.label : '';
+    const inMaze = lab === '迷路の柱' || lab === '迷路の壁';
+    s.blocked = hit && !inMaze;
+    s.dot.material.color.set(s.blocked ? 0xd11f1f : 0xff6a3d);
+    if (!hit) s.result = `${MAX_BEAM}mm 先まで当たらない`;
+    else if (inMaze) s.result = `${lab === '迷路の柱' ? '柱' : '壁'}まで ${len.toFixed(0)}mm（車軸より ${ahead.toFixed(0)}mm ${ahead >= 0 ? '前' : '後ろ'}）`;
+    else s.result = `${len.toFixed(0)}mm 先で「${lab}」にさえぎられる`;
   }
 }
 
@@ -584,6 +599,7 @@ function showSensorText() {
   for (const s of SENSORS) {
     s.valEl.textContent = `${s.theta > 0 ? '外へ ' : s.theta < 0 ? '内へ ' : ''}${Math.abs(s.theta)}°`;
     s.resEl.textContent = s.result || '';
+    s.resEl.classList.toggle('bad', !!s.blocked);
   }
 }
 document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
