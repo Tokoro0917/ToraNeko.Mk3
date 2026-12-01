@@ -74,7 +74,7 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
 <div class="wrap">
   <header>
     <h1>ToraNeko Mk4 暫定機体</h1>
-    <p>下フレーム（カーボン 0.6mm）・吸引の段・メイン基板・電池の 4 段。位置と大きさは Mk3 の STEP（v36）と配置ガイドの DXF から取り、箱と円柱で置いた暫定の形です。ドラッグで回転、ピンチ・ホイールで拡大、部品をタップすると名前が出ます。</p>
+    <p>下フレーム（カーボン 0.6mm）・走るモーターと吸引ファン（KOGUMA Mk4 の C 案にならった形）・メイン基板・電池。位置と大きさは Mk3 の STEP（v36）と配置ガイドの DXF から取り、箱と円柱で置いた暫定の形です。ドラッグで回転、ピンチ・ホイールで拡大、部品をタップすると名前が出ます。</p>
   </header>
   <div class="main">
     <div class="stage">
@@ -102,12 +102,13 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
       <div class="card">
         <h2>高さ（床から）</h2>
         <table>
-          <tr><td class="n">22.9</td><td>ファンのモーターの上の端（Mk3 は 20.5）</td></tr>
+          <tr><td class="n">21.8</td><td>ファンのモーターの上の端（Mk3 は 20.5）</td></tr>
           <tr><td class="n">13.9–19.9</td><td>電池 2 本（12 × 25 × 6mm、今と同じく一番上）</td></tr>
           <tr><td class="n">13.3–13.9</td><td>メイン基板（モーターマウントの上）</td></tr>
-          <tr><td class="n">8.2</td><td>走るモーターの軸（φ8）</td></tr>
-          <tr><td class="n">8.3–8.9</td><td>吸引の段（MP8859・コイル・コンデンサ）</td></tr>
-          <tr><td class="n">3.5–7.7</td><td>羽根（φ22・6 枚、Mk3 と同じ）</td></tr>
+          <tr><td class="n">7.8–21.8</td><td>ファンのモーター（ファンの台のハブに差す。軸は下へ）</td></tr>
+          <tr><td class="n">3.0–9.2</td><td>ファンの台：止まった輪（φ23〜24.6）と 4 本の腕</td></tr>
+          <tr><td class="n">3.5–7.1</td><td>羽根（C 案：φ20・9 枚・まっすぐ、外の壁つき）</td></tr>
+          <tr><td class="n">3.3–11.3</td><td>走るモーター（φ8。下フレームの 0.3mm 上。軸 7.3）</td></tr>
           <tr><td class="n">7.6</td><td>タイヤの軸（タイヤ φ15.1）</td></tr>
           <tr><td class="n">2.36–2.96</td><td>下フレーム（カーボン 0.6mm）</td></tr>
           <tr><td class="n">0.76–2.36</td><td>スカートの枠（Mk3 の長方形の枠）</td></tr>
@@ -118,8 +119,9 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
         <ul class="notes">
           <li>下フレームの外形は KOGUMA Mk4 にならった形（縦 64mm は今のまま、幅 40mm、前後の端 28mm）。肉抜きの窓はまだ入れていない</li>
           <li>メイン基板の外形も KOGUMA Mk4 の基板にならった形。<b>壁に下フレームが先に当たるように、下フレームより 1mm 内側</b>（縦 62mm・前の幅 38mm・後ろの幅 34mm）。肉抜きはまだ</li>
-          <li>モーターマウント・支柱・吸引の段の外形は、置けるかを見るための仮の形</li>
-          <li>羽根はまっすぐの 6 枚で描いた（Mk3 は曲がった羽根）</li>
+          <li>吸引の段（MP8859 の基板）はいったん外した。吸引の回路の置き場所はまだ</li>
+          <li>モーターマウント・支柱・ファンの台の耳は、置けるかを見るための仮の形</li>
+          <li>羽根は C 案（KOGUMA Mk4 の t24v6）を約 2/3 にした φ20・9 枚。大きさはまだ決めていない</li>
           <li>壁センサは Mk3 のセンサホルダの位置に置き、向きは仮。受光は基板の裏（向け方は未定）</li>
           <li>エンコーダ基板はメイン基板からつり下げた案</li>
           <li>マイコンなどの部品の位置は仮</li>
@@ -180,8 +182,8 @@ const GROUPS = [
   { id: 'skirt',   name: 'スカートの枠',                 color: 0x9fb3c8, layer: 0 },
   { id: 'drive',   name: '足回り（モーター・タイヤ・ギア）', color: 0xb9bec7, layer: 0 },
   { id: 'mount',   name: 'モーターマウント（仮の形）',     color: 0x8d93a3, layer: 0 },
-  { id: 'fanstage',name: '吸引の段（MP8859 の基板）',      color: 0x2f5f8f, layer: 1 },
-  { id: 'impeller',name: '羽根（φ22・6 枚）',             color: 0x8fd0f0, layer: 1 },
+  { id: 'fanmount',name: 'ファンの台（止まった輪・腕）',    color: 0x8d93a3, layer: 1 },
+  { id: 'impeller',name: '羽根（C 案・φ20・9 枚）',        color: 0x8fd0f0, layer: 1 },
   { id: 'fanmotor',name: 'ファンのモーター（CL-0614）',    color: 0xc7ccd4, layer: 1 },
   { id: 'main',    name: 'メイン基板',                     color: 0x1f6f4a, layer: 2 },
   { id: 'sensor',  name: '壁センサ（発光・受光）',          color: 0xf2f2ea, layer: 2 },
@@ -242,18 +244,19 @@ function plate(groupId, pts, z0, z1, material, label, note, circles = [], polys 
 function rect(x0, x1, y0, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
 
 // ---- 寸法（床から [mm]。Mk3 の STEP の値）----
-const FAN = [13.4, -6.25];             // 吸い込みの穴・羽根・ファンのモーターの中心
+const FAN = [13.4, -8.0];              // 吸い込みの穴・羽根・ファンのモーターの中心（C 案の輪がモーターマウントに当たらないよう Mk3 より 1.75mm 前）
 const FRAME_Z = [2.36, 2.96];          // 下フレーム（Mk3 のメイン基板と同じ高さ）
 const AXLE_Z = 7.57;                   // タイヤの軸（タイヤの半径）
-const MOTOR_Z = 8.21, MOTOR_Y = 12.83; // 走るモーターの軸
-const FANSTAGE_Z = [8.3, 8.9];         // 吸引の段（モーターの半分の高さ）
+// 走るモーターの軸：モーターの下を下フレームの 0.3mm 上まで下げた（下 3.26、軸 7.26）。
+// ピニオン 11T と 41T の軸のあいだは 7.8mm で決まっているので、前後の位置は y 12.79（Mk3 は 12.83）
+const MOTOR_Z = 7.26, MOTOR_Y = 12.79;
 const MAIN_Z = [13.3, 13.9];           // メイン基板（モーターマウントの上）
 const SCREWS = [[1.5, 1.25, 0.7], [25.3, 1.25, 0.7], [1.5, 18.75, 0.7], [25.3, 18.75, 0.7], [4.5, -15.75, 0.7], [22.3, -15.75, 0.7]];
 
 // 下フレーム：Mk3 のメイン基板の外形。吸い込みの穴 φ8 とねじの穴
 plate('frame', FRAME, FRAME_Z[0], FRAME_Z[1], mat(0x2b2e33, { roughness: 0.35, metalness: 0.2 }),
-  '下フレーム', 'カーボン 0.6mm、2.36–2.96。外形は KOGUMA Mk4 の形（前後の端を斜めに細く、タイヤの所を切り欠く）。縦 64mm は今のまま、幅 40mm、前後の端 28mm。上から見てメイン基板より 1mm 外に出ていて、壁に先に当たる。タイヤ（外側 x ±18.85）より 0.3mm 外。真ん中の穴 φ8 から吸う',
-  [[FAN[0], FAN[1], 4.0], ...SCREWS]);
+  '下フレーム', 'カーボン 0.6mm、2.36–2.96。外形は KOGUMA Mk4 の形（前後の端を斜めに細く、タイヤの所を切り欠く）。縦 64mm は今のまま、幅 40mm、前後の端 28mm。上から見てメイン基板より 1mm 外に出ていて、壁に先に当たる。タイヤ（外側 x ±18.85）より 0.3mm 外。真ん中の穴 φ10 から吸う（KOGUMA Mk4 は羽根 φ30 に φ15。同じ割合）',
+  [[FAN[0], FAN[1], 5.0], ...SCREWS]);
 
 // スカートの枠（Mk3 の長方形の枠。外側 20.5 × 42.8mm、壁 1.2mm）
 {
@@ -279,66 +282,69 @@ plate('frame', FRAME, FRAME_Z[0], FRAME_Z[1], mat(0x2b2e33, { roughness: 0.35, m
     cylX('drive', side.g0, side.g1, AY, AXLE_Z, 6.45, brass, `${side.name}の平歯車 41T`, 'm0.3、減速比 41/11 ≒ 3.73', 48);
     cylX('drive', side.pin0, side.pin1, AY, AXLE_Z, 1.5, steel, `${side.name}の車軸（平行ピン 3×6）`, '軸の端にエンコーダの磁石');
     cylX('drive', side.p0, side.p1, MOTOR_Y, MOTOR_Z, 1.95, brass, `${side.name}のピニオン 11T`, 'm0.3');
-    cylX('drive', side.m0, side.m1, MOTOR_Y, MOTOR_Z, 4.0, steel, `${side.name}の走るモーター`, 'NFP-D0812（φ8）。軸は床から 8.2。この高さの半分くらいに吸引の段を置く');
+    cylX('drive', side.m0, side.m1, MOTOR_Y, MOTOR_Z, 4.0, steel, `${side.name}の走るモーター`, 'NFP-D0812（φ8）。下フレームの 0.3mm 上まで下げた（下の端 3.3、軸 7.3、上の端 11.3）。Mk3 より約 1mm 低い');
   }
 }
 
 // モーターマウント（仮の形）：車軸の軸受を持つ壁 ＋ モーターの上の橋。上にメイン基板を載せる
+// モーターを下フレームぎりぎりまで下げたので、モーターの下にはマウントを入れない（上と横から持つ）
 {
   const m = mat(0x8d93a3, { transparent: true, opacity: 0.45, roughness: 0.7 });
-  const note = '仮の形。下フレームに留め、上にメイン基板を載せ、横に吸引の段を留める';
+  const note = '仮の形。下フレームに留め、上にメイン基板を載せる。モーターは上と横から持つ（下はフレームまで 0.3mm）';
   box('mount', 0.0, 3.0, -0.5, 20.5, FRAME_Z[1], MAIN_Z[0], m, '左のモーターマウント', note);
   box('mount', 23.8, 26.8, -0.5, 20.5, FRAME_Z[1], MAIN_Z[0], m, '右のモーターマウント', note);
-  box('mount', 3.0, 12.9, 8.6, 17.1, 12.3, MAIN_Z[0], m, '左のモーターマウント（上の橋）', note);
-  box('mount', 13.9, 23.8, 8.6, 17.1, 12.3, MAIN_Z[0], m, '右のモーターマウント（上の橋）', note);
-  box('mount', 0.0, 12.9, 8.6, 17.1, FRAME_Z[1], 4.1, m, '左のモーターマウント（モーターの下）', note);
-  box('mount', 13.9, 26.8, 8.6, 17.1, FRAME_Z[1], 4.1, m, '右のモーターマウント（モーターの下）', note);
-}
-
-// 吸引の段：MP8859 の基板（モーターの半分の高さ）と、その上の部品・支柱
-{
-  const pcb = mat(0x2f5f8f, { roughness: 0.6 });
-  plate('fanstage', rect(3.3, 23.5, -22.0, -1.0), FANSTAGE_Z[0], FANSTAGE_Z[1], pcb, '吸引の段（基板）',
-    '8.3–8.9。上の面に MP8859・コイル・コンデンサ。真ん中にファンのモーターの軸の穴', [[FAN[0], FAN[1], 1.0]]);
-  const z = FANSTAGE_Z[1];
-  const black = mat(0x18191b, { roughness: 0.5 });
-  box('fanstage', 6.5, 9.5, -15.0, -12.0, z, z + 0.9, black, 'MP8859', 'I2C で電圧を決める昇降圧（1〜20.47V・3A）、QFN 3 × 3mm');
-  box('fanstage', 16.0, 20.0, -15.5, -11.5, z, z + 2.1, mat(0x3a3d42, { roughness: 0.7 }), 'コイル 4.7µH', '飽和電流 4A 以上');
-  const cap = mat(0xc9a46b, { roughness: 0.6 });
-  for (let i = 0; i < 5; i++) box('fanstage', 6.5 + i * 2.8, 8.5 + i * 2.8, -19.4, -18.15, z, z + 1.25, cap, '出口のコンデンサ 22µF', 'セラミック、5 個');
-  box('fanstage', 5.0, 7.0, -8.0, -6.75, z, z + 1.25, cap, '入口のコンデンサ 22µF', '');
-  box('fanstage', 5.0, 7.0, -5.6, -4.35, z, z + 1.25, cap, '入口のコンデンサ 22µF', '');
-  box('fanstage', 18.6, 21.4, -3.6, -2.4, z, MAIN_Z[0], black, 'メイン基板とのつなぎ', 'VBAT・GND・SCL・SDA・EN の 5 本');
+  box('mount', 3.0, 12.9, 8.6, 17.0, 11.3, MAIN_Z[0], m, '左のモーターマウント（上の橋）', note);
+  box('mount', 13.9, 23.8, 8.6, 17.0, 11.3, MAIN_Z[0], m, '右のモーターマウント（上の橋）', note);
   const post = mat(0x8d93a3, { roughness: 0.7 });
-  for (const p of [[4.5, -15.75], [22.3, -15.75]]) {
-    cylZ('fanstage', p[0], p[1], 1.4, FRAME_Z[1], FANSTAGE_Z[0], post, '支柱（仮）', '下フレームと吸引の段のあいだ');
-    cylZ('fanstage', p[0], p[1], 1.4, FANSTAGE_Z[1], MAIN_Z[0], post, '支柱（仮）', '吸引の段とメイン基板のあいだ');
+  for (const p of [[3.0, -21.0], [23.8, -21.0]]) {
+    cylZ('mount', p[0], p[1], 1.4, FRAME_Z[1], MAIN_Z[0], post, '支柱（仮）', '下フレームとメイン基板の前のあいだ。ファンの輪をよけて前へ');
   }
 }
 
-// 羽根：φ22・6 枚（まっすぐで描いた）。下フレームと吸引の段のあいだで回る
+// 円の板（輪）：中心 (x, y)、内の半径 r0・外の半径 r1、高さ z0〜z1
+function ringZ(groupId, x, y, r0, r1, z0, z1, material, label, note) {
+  const pts = [];
+  for (let k = 0; k < 72; k++) { const a = k / 72 * Math.PI * 2; pts.push([x + r1 * Math.cos(a), y + r1 * Math.sin(a)]); }
+  return plate(groupId, pts, z0, z1, material, label, note, r0 > 0 ? [[x, y, r0]] : []);
+}
+// 中心から角度 a（DXF の角度、0° が +x）の向きに伸びる棒：半径 r0〜r1、幅 w、高さ z0〜z1
+function spoke(groupId, a, r0, r1, w, z0, z1, material, label, note) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(r1 - r0, z1 - z0, w), material);
+  const r = (r0 + r1) / 2;
+  m.position.set(wx(FAN[0]) + r * Math.cos(a), (z0 + z1) / 2, wz(FAN[1]) - r * Math.sin(a));
+  m.rotation.y = a;
+  return add(groupId, m, label, note);
+}
+
+// 羽根：C 案（KOGUMA Mk4 の羽根 t24v6 にならう）。φ20・9 枚・まっすぐ、羽根と一緒に回る外の壁、上の板
+// KOGUMA は φ30（羽の厚さ 0.6、高さ 3.9、上の板 0.8、外の壁 0.6、輪とのすき間 0.9）。機体の大きさに合わせて約 2/3 にした
 {
   const acr = mat(0x8fd0f0, { transparent: true, opacity: 0.7, roughness: 0.2 });
-  const note = 'φ22・6 枚・高さ 約 3mm（Mk3 と同じ）。空気は羽根の先から横へ出る。小さくする案は φ12〜20';
-  cylZ('impeller', FAN[0], FAN[1], 11.0, 6.6, 7.2, acr, '羽根', note, 64);
-  cylZ('impeller', FAN[0], FAN[1], 2.0, 3.5, 7.7, acr, '羽根（ハブ）', note);
-  for (let k = 0; k < 6; k++) {
-    const a = k * Math.PI / 3;
-    const g = new THREE.BoxGeometry(6.9, 3.1, 0.6);
-    const m = new THREE.Mesh(g, acr);
-    const r = 4.1 + 6.9 / 2;
-    m.position.set(wx(FAN[0]) + r * Math.cos(a), 3.5 + 3.1 / 2, wz(FAN[1]) - r * Math.sin(a));
-    m.rotation.y = a;
-    add('impeller', m, '羽根', note);
-  }
+  const note = 'C 案：φ20・9 枚・まっすぐ、高さ 3.0mm、外の壁（回る）0.6mm、上の板 0.6mm。下フレームから 0.5mm 上。空気は外の壁と止まった輪のあいだ（0.9mm）から上へ出る';
+  const z0 = 3.46, zb = 6.46, z1 = 7.06;
+  ringZ('impeller', FAN[0], FAN[1], 0, 10.6, zb, z1, acr, '羽根（上の板）', note);
+  ringZ('impeller', FAN[0], FAN[1], 10.0, 10.6, z0, zb, acr, '羽根（回る外の壁）', note);
+  cylZ('impeller', FAN[0], FAN[1], 1.6, z0, z1, acr, '羽根（ハブ）', note);
+  for (let k = 0; k < 9; k++) spoke('impeller', k * Math.PI * 2 / 9, 1.6, 10.0, 0.5, z0, zb, acr, '羽根', note);
 }
 
-// ファンのモーター：吸引の段の上に立て、軸は下へ。メイン基板の穴を通る
+// ファンの台（KOGUMA Mk4 のファンの台にならう）：止まった輪 ＋ 斜めの 4 本の腕 ＋ モーターのハブ。横の耳でモーターマウントに留める
+{
+  const resin = mat(0x8d93a3, { transparent: true, opacity: 0.6, roughness: 0.7 });
+  const note = 'ファンの台（止まった部品）。輪は回る外の壁から 0.9mm 外（内 φ23.0・外 φ24.6）、下フレームに載る。腕は斜め 45° の 4 本、真ん中のハブにファンのモーターを差す';
+  ringZ('fanmount', FAN[0], FAN[1], 11.5, 12.3, FRAME_Z[1], 9.2, resin, 'ファンの台（止まった輪）', note);
+  for (const deg of [45, 135, 225, 315]) spoke('fanmount', deg * Math.PI / 180, 3.4, 11.9, 1.6, 8.0, 9.2, resin, 'ファンの台（腕）', note);
+  ringZ('fanmount', FAN[0], FAN[1], 3.05, 4.0, 7.6, 11.0, resin, 'ファンの台（モーターのハブ）', note);
+  // 耳：輪からモーターマウントの前の端へ（留め方は仮）
+  for (const deg of [147.8, 32.2]) spoke('fanmount', deg * Math.PI / 180, 12.0, 14.4, 2.4, 7.6, 9.2, resin, 'ファンの台（耳）', '輪をモーターマウントの前の端に留める（仮）');
+}
+
+// ファンのモーター：ファンの台のハブに上から差し、軸は下へ。メイン基板の穴を通る
 {
   const steel = mat(0xc7ccd4, { roughness: 0.3, metalness: 0.7 });
-  cylZ('fanmotor', FAN[0], FAN[1], 3.0, FANSTAGE_Z[1], FANSTAGE_Z[1] + 14.0, steel, 'ファンのモーター',
-    'CL-0614-10250-7（φ6 × 14mm、3.7V・46000rpm）。上の端は床から 22.9（Mk3 は 20.5）。メイン基板の穴を通る');
-  cylZ('fanmotor', FAN[0], FAN[1], 0.4, 4.4, FANSTAGE_Z[1], steel, 'ファンのモーターの軸', 'φ0.8・長さ 4.5mm。羽根のハブにさす');
+  cylZ('fanmotor', FAN[0], FAN[1], 3.0, 7.8, 21.8, steel, 'ファンのモーター',
+    'CL-0614-10250-7（φ6 × 14mm、3.7V・46000rpm）。下の面は羽根の上の板の 0.74mm 上。上の端は床から 21.8（Mk3 は 20.5）。メイン基板の穴を通る');
+  cylZ('fanmotor', FAN[0], FAN[1], 0.4, 3.3, 7.8, steel, 'ファンのモーターの軸', 'φ0.8・長さ 4.5mm。羽根のハブにさす');
 }
 
 // メイン基板：Mk3 と同じ外形。ファンのモーターの穴と、センサホルダの穴（Mk3）
@@ -347,8 +353,8 @@ plate('frame', FRAME, FRAME_Z[0], FRAME_Z[1], mat(0x2b2e33, { roughness: 0.35, m
     '13.3–13.9。モーターマウントの上に載せる。外形は KOGUMA Mk4 の基板にならった形（前が広く、前の角に壁センサ、前と後ろの真ん中をえぐる）。壁に下フレームが先に当たるように、下フレームより 1mm 内側（縦 62mm・前の幅 38mm・後ろの幅 34mm）', [[FAN[0], FAN[1], 3.4]], []);
   const black = mat(0x18191b, { roughness: 0.5 });
   const z = MAIN_Z[1];
-  box('main', 9.9, 16.9, -17.5, -10.5, z, z + 0.6, black, 'マイコン（位置は仮）', '');
-  box('main', 18.5, 21.0, -16.5, -13.5, z, z + 0.8, black, 'IMU（位置は仮）', '');
+  box('main', 2.5, 9.5, -19.5, -12.5, z, z + 0.6, black, 'マイコン（位置は仮）', '');
+  box('main', 18.0, 20.5, -17.0, -14.0, z, z + 0.8, black, 'IMU（位置は仮）', '');
   box('main', 4.0, 6.5, -12.0, -9.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '');
   box('main', 20.3, 22.8, -12.0, -9.0, z, z + 0.8, black, 'モータードライバ（位置は仮）', '');
 }
