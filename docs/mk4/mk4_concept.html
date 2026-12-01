@@ -67,6 +67,18 @@ table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 td { padding: 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; padding-right: 10px; width: 1%; }
 .notes { margin: 0; padding-left: 1.1em; font-size: 0.85rem; color: var(--muted); display: grid; gap: 4px; }
+.hint { margin: 0 0 8px; font-size: 0.8rem; color: var(--muted); }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.btns button { font: 500 0.8rem var(--font-body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.btns button:hover { border-color: var(--accent); }
+.btns button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sensors { display: grid; gap: 10px; margin-bottom: 12px; }
+.srow { display: grid; gap: 2px; }
+.srow label { display: flex; justify-content: space-between; gap: 8px; font-size: 0.88rem; }
+.srow .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; color: var(--accent); }
+.srow input[type=range] { width: 100%; accent-color: var(--accent); }
+.srow .res { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.card h2.sub { margin-top: 4px; }
 .err { padding: 24px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
 </style>
@@ -97,6 +109,22 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
       </div>
     </div>
     <aside>
+      <div class="card">
+        <h2>壁センサの向き</h2>
+        <p class="hint">0° がまっすぐ前。「外へ」は自分の側の壁のほう、「内へ」は反対の壁のほうへ交差。光（半分の角度 9°）は迷路の壁・柱に当たった所で止めて描き、当たった所の距離を出す</p>
+        <div class="btns" role="group" aria-label="向きの組み合わせ">
+          <button type="button" data-preset="first">最初の向き</button>
+          <button type="button" data-preset="out">縁は外向き</button>
+          <button type="button" data-preset="cross">KOGUMA のように交差</button>
+        </div>
+        <div id="sensors" class="sensors"></div>
+        <h2 class="sub">機体の置き場所</h2>
+        <div class="btns" role="group" aria-label="機体の置き場所">
+          <button type="button" data-place="0">区画のまん中</button>
+          <button type="button" data-place="45">区画の境目</button>
+          <button type="button" data-place="90">1 区画前（左が開いた区画）</button>
+        </div>
+      </div>
       <div class="card">
         <h2>部品（チェックで表示）</h2>
         <div class="parts" id="parts"></div>
@@ -192,11 +220,16 @@ const GROUPS = [
   { id: 'encoder', name: 'エンコーダ基板（つり下げ案）',    color: 0x2a8a5f, layer: 2 },
   { id: 'battery', name: '電池（2S 100mAh × 2）',          color: 0xd9a33a, layer: 3 },
 ];
+// 機体全体のまとまり。配置ガイドの DXF は KiCad と同じく、上から見て +x が機体の右（エンコーダ U4 が右）。
+// 3D では前を +Z にすると機体の右は -X になるので、x を裏返す（scale.x = -1）。迷路の中で動かすときもこれを動かす
+const robot = new THREE.Group();
+robot.scale.x = -1;
+scene.add(robot);
 const groups = {};
 for (const g of GROUPS) {
   groups[g.id] = new THREE.Group();
   groups[g.id].userData = g;
-  scene.add(groups[g.id]);
+  robot.add(groups[g.id]);
 }
 
 function mat(color, opts = {}) {
@@ -363,40 +396,49 @@ function spoke(groupId, a, r0, r1, w, z0, z1, material, label, note) {
 }
 
 // 壁センサ：発光 SFH 4045N（横向き、メイン基板の上の面の縁）と、受光 AM2520PD1BT03（基板の裏）
-const beams = [];
+// 向きは「前から外へ何度か」（0° がまっすぐ前、＋で外側、－で内側＝反対の壁のほうへ交差）。下の「壁センサの向き」で変えられる
+const SENSORS = [
+  { id: 'fl', name: '左前の角', x: 1.5,  y: -21.5, side: 'L', theta: 20 },
+  { id: 'fr', name: '右前の角', x: 25.3, y: -21.5, side: 'R', theta: 20 },
+  { id: 'l',  name: '左の縁',   x: -2.9, y: -7.2,  side: 'L', theta: 70 },
+  { id: 'r',  name: '右の縁',   x: 29.7, y: -7.2,  side: 'R', theta: 70 },
+];
+const PRESETS = {
+  first: { fl: 20, fr: 20, l: 70, r: 70 },     // 最初に置いた向き
+  out:   { fl: 10, fr: 10, l: 45, r: 45 },     // 前の角はほぼ前、縁は外へ斜め前
+  cross: { fl: -50, fr: -50, l: 5, r: 5 },     // KOGUMA Mk4 のように、前の角は反対の壁へ交差、縁はほぼ前
+};
+// 「前から外へ θ°」を DXF の角度（0° が +x＝機体の右）にする。前は DXF の -y（270°）
+function dxfDeg(s) { return s.side === 'L' ? 270 - s.theta : 270 + s.theta; }
+const beamGroup = new THREE.Group();     // 光は迷路と同じ座標で描く（壁で止めるため）
+scene.add(beamGroup);
 {
   const led = mat(0xf2f2ea, { roughness: 0.2 });
   const pd = mat(0x111111, { roughness: 0.4 });
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.14, depthWrite: false });
-  // 位置は Mk3 のセンサホルダの穴の中心。向き（DXF の角度、0° が +x）は仮
-  const S = [
-    { x: 1.5,   y: -21.5, deg: 250, name: '左前の壁センサ' },
-    { x: 25.3,  y: -21.5, deg: 290, name: '右前の壁センサ' },
-    { x: -2.9,  y: -7.2,  deg: 200, name: '左の壁センサ' },
-    { x: 29.7,  y: -7.2,  deg: 340, name: '右の壁センサ' },
-  ];
-  for (const s of S) {
-    const a = s.deg * Math.PI / 180;
-    const e = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.2, 3.1), led);
-    e.position.set(wx(s.x), MAIN_Z[1] + 0.6, wz(s.y));
-    e.rotation.y = a + Math.PI / 2;
-    add('sensor', e, s.name + '（発光 SFH 4045N）', '横向きの LED。基板の縁に直接はんだ付け。向きは仮');
-    const r = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.8, 2.0), pd);
-    r.position.set(wx(s.x) - 2.6 * Math.sin(a), MAIN_Z[0] - 1.4, wz(s.y) - 2.6 * Math.cos(a));
-    r.rotation.y = a + Math.PI / 2;
-    add('sensor', r, s.name + '（受光 AM2520PD1BT03）', '基板の裏に付ける案。壁へ向ける方法はまだ決めていない');
-    // 光の向き（半分の角度 9° の円すい、長さ 60mm）
-    const len = 40, rad = Math.tan(9 * Math.PI / 180) * len;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, len, 24, 1, true), beamMat);
-    cone.geometry.translate(0, -len / 2, 0);
-    cone.geometry.rotateZ(Math.PI / 2);       // 円すいの先を原点に、+x へ広がる
-    cone.position.copy(e.position);
-    cone.rotation.y = a;
-    cone.userData.skipPick = true;
-    groups.sensor.add(cone);
-    beams.push(cone);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 24, 1, true);
+  coneGeo.translate(0, -0.5, 0);
+  coneGeo.rotateX(-Math.PI / 2);         // 先を原点に、+Z へ広がる（lookAt で向ける）
+  for (const s of SENSORS) {
+    s.emitter = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.2, 3.1), led);
+    s.emitter.position.set(wx(s.x), MAIN_Z[1] + 0.6, wz(s.y));
+    add('sensor', s.emitter, s.name + 'の壁センサ（発光 SFH 4045N）', '横向きの LED。基板の縁に直接はんだ付け。向きは「壁センサの向き」で変えられる');
+    s.receiver = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.8, 2.0), pd);
+    add('sensor', s.receiver, s.name + 'の壁センサ（受光 AM2520PD1BT03）', '基板の裏に付ける案。壁へ向ける方法はまだ決めていない');
+    s.cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.22, depthWrite: false }));
+    s.dot = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff6a3d }));
+    beamGroup.add(s.cone, s.dot);
   }
 }
+// 向き（θ）を部品の回転に入れる
+function placeSensors() {
+  for (const s of SENSORS) {
+    const a = dxfDeg(s) * Math.PI / 180;
+    s.emitter.rotation.y = a + Math.PI / 2;
+    s.receiver.position.set(wx(s.x) - 2.6 * Math.sin(a), MAIN_Z[0] - 1.4, wz(s.y) - 2.6 * Math.cos(a));
+    s.receiver.rotation.y = a + Math.PI / 2;
+  }
+}
+placeSensors();
 
 // エンコーダ基板：メイン基板からつり下げ、車軸の端の磁石に向ける案
 {
@@ -419,7 +461,7 @@ const beams = [];
 }
 
 // ---- 迷路（ハーフサイズ：区画 90mm、壁の厚さ 6mm・高さ 25mm、柱 6 × 6mm、床は黒）----
-// 3D の座標で置く（原点＝機体の車軸＝区画のまん中、+Z が機体の前）。L 字の通路：前に 1 区画進むと右へ曲がれる
+// 3D の座標で置く（原点＝区画のまん中、+Z が機体の前、-X が機体の右）。L 字の通路：前に 1 区画進むと左へ曲がれる
 const mazeGroup = new THREE.Group();
 scene.add(mazeGroup);
 {
@@ -446,12 +488,12 @@ scene.add(mazeGroup);
   }
   // 壁：[向き, 位置, 区間の中心]。'x' は x が一定の壁（前後に伸びる）、'z' は z が一定の壁（左右に伸びる）
   const WALLS = [
-    ['x', -45, 0], ['x', -45, 90],      // 機体の左の壁（今の区画と、その前の区画）
-    ['x', 45, 0],                       // 機体の右の壁（今の区画だけ。前の区画は右へ開いている）
+    ['x', -45, 0], ['x', -45, 90],      // 機体の右の壁（今の区画と、その前の区画）
+    ['x', 45, 0],                       // 機体の左の壁（今の区画だけ。前の区画は左へ開いている）
     ['z', -45, 0],                      // 後ろの壁（スタートの区画のように）
     ['z', 135, 0], ['z', 135, 90],      // 前の区画の、さらに前の壁
-    ['z', 45, 90],                      // 右の区画の手前の壁
-    ['x', 135, 90],                     // 右の区画の右の壁
+    ['z', 45, 90],                      // 左の区画の手前の壁
+    ['x', 135, 90],                     // 左の区画の左の壁
   ];
   for (const w of WALLS) {
     const len = CELL - T;
@@ -492,7 +534,67 @@ function applyExplode() {
   for (const g of GROUPS) groups[g.id].position.y = g.layer * 14 * k;
 }
 explode.addEventListener('input', applyExplode);
-document.getElementById('beam').addEventListener('change', e => { for (const b of beams) b.visible = e.target.checked; });
+document.getElementById('beam').addEventListener('change', e => { beamGroup.visible = e.target.checked; });
+
+// ---- 壁センサの光：発光から向きの方向へ線を伸ばし、迷路の壁・柱に当たった所で止める ----
+const beamRay = new THREE.Raycaster();
+const tmpP = new THREE.Vector3(), tmpD = new THREE.Vector3();
+const MAX_BEAM = 150;
+function updateBeams() {
+  robot.updateMatrixWorld(true);
+  const targets = mazeGroup.visible ? mazeGroup.children.filter(o => o.userData.label && o.userData.label !== '迷路の床') : [];
+  for (const s of SENSORS) {
+    s.emitter.getWorldPosition(tmpP);
+    const a = dxfDeg(s) * Math.PI / 180;
+    tmpD.set(Math.cos(a), 0, -Math.sin(a)).transformDirection(robot.matrixWorld);   // 機体の中の向き → 迷路の中の向き
+    beamRay.set(tmpP, tmpD); beamRay.far = MAX_BEAM;
+    const hit = beamRay.intersectObjects(targets, false)[0];
+    const len = hit ? hit.distance : MAX_BEAM;
+    const end = hit ? hit.point.clone() : tmpP.clone().addScaledVector(tmpD, MAX_BEAM);
+    const rad = Math.tan(9 * Math.PI / 180) * len;        // SFH 4045N の半分の角度 9°
+    s.cone.position.copy(tmpP); s.cone.scale.set(rad, rad, len); s.cone.lookAt(end);
+    s.dot.position.copy(end); s.dot.visible = !!hit;
+    // 当たった所が、車軸（機体の原点）より何 mm 前か
+    const ahead = end.z - robot.position.z;
+    s.result = hit ? `${hit.object.userData.label === '迷路の柱' ? '柱' : '壁'}まで ${len.toFixed(0)}mm（車軸より ${ahead.toFixed(0)}mm ${ahead >= 0 ? '前' : '後ろ'}）`
+                   : `${MAX_BEAM}mm 先まで当たらない`;
+  }
+}
+
+// ---- 壁センサの向きの操作（一覧の下）と、機体の置き場所 ----
+const sensorBox = document.getElementById('sensors');
+function buildSensorUI() {
+  sensorBox.innerHTML = '';
+  for (const s of SENSORS) {
+    const row = document.createElement('div'); row.className = 'srow';
+    const head = document.createElement('label'); head.htmlFor = 'th-' + s.id;
+    const nm = document.createElement('b'); nm.textContent = s.name;
+    s.valEl = document.createElement('span'); s.valEl.className = 'num';
+    head.append(nm, s.valEl);
+    const sl = document.createElement('input'); sl.type = 'range'; sl.id = 'th-' + s.id; sl.min = -80; sl.max = 90; sl.step = 1; sl.value = s.theta;
+    sl.addEventListener('input', () => { s.theta = Number(sl.value); placeSensors(); });
+    s.slider = sl;
+    s.resEl = document.createElement('span'); s.resEl.className = 'res';
+    row.append(head, sl, s.resEl);
+    sensorBox.append(row);
+  }
+}
+buildSensorUI();
+function showSensorText() {
+  for (const s of SENSORS) {
+    s.valEl.textContent = `${s.theta > 0 ? '外へ ' : s.theta < 0 ? '内へ ' : ''}${Math.abs(s.theta)}°`;
+    s.resEl.textContent = s.result || '';
+  }
+}
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+  const p = PRESETS[b.dataset.preset];
+  for (const s of SENSORS) { s.theta = p[s.id]; s.slider.value = s.theta; }
+  placeSensors();
+}));
+document.querySelectorAll('[data-place]').forEach(b => b.addEventListener('click', () => {
+  robot.position.z = Number(b.dataset.place);
+  setView(currentView);
+}));
 
 // ---- 見る向き ----
 const VIEWS = {
@@ -503,8 +605,12 @@ const VIEWS = {
   top:    { p: [0, 140, -1],  t: [0, 0, -2] },
   bottom: { p: [0, -110, -1], t: [0, 0, -2] },
 };
+let currentView = 'maze';
 function setView(name) {
-  const v = VIEWS[name];
+  currentView = name;
+  // 迷路のとき以外は、機体の置き場所（前後）についていく
+  const dz = name === 'maze' ? 0 : robot.position.z;
+  const v = { p: [VIEWS[name].p[0], VIEWS[name].p[1], VIEWS[name].p[2] + dz], t: [VIEWS[name].t[0], VIEWS[name].t[1], VIEWS[name].t[2] + dz] };
   // 縦長の画面（スマートフォン）では、機体が切れないようにカメラを引く
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
   const k = Math.max(1, 1.2 / aspect);
@@ -554,5 +660,5 @@ function resize() {
     camera.updateProjectionMatrix();
   }
 }
-renderer.setAnimationLoop(() => { resize(); controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { resize(); controls.update(); updateBeams(); showSensorText(); renderer.render(scene, camera); });
 </script>
