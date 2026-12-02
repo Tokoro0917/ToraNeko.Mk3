@@ -56,6 +56,16 @@
 /* ダイクストラの中だけで使う関数（move_from など）を、8 のテストで使うため、dijkstra.c をファイルごと取り込む。
  * そのため Makefile では dijkstra.c を別にコンパイルしない */
 #include "maze/dijkstra.c"
+#include "drv/irq.h"
+
+/* 割り込みを止める・戻す（drv/irq.h）。PC では割り込みがないので、何もしない */
+void irq_disable(void)
+{
+}
+
+void irq_enable(void)
+{
+}
 
 /* ---------------------------------------------------------------------------
  * テスト結果の数え方

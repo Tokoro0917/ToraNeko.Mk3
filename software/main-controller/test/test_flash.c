@@ -29,6 +29,22 @@
 #include "drv/led.h"
 #include "maze/maze_map.h"
 #include "sys/flash.h"
+#include "sys/scheduler.h"
+#include "drv/wall.h"
+
+/* 制御周期の割り込みと壁センサ（sys/flash.c が Flash を消す前に止めて待つ）。PC ではないので、何もしない */
+void scheduler_stop(void)
+{
+}
+
+void scheduler_start(void)
+{
+}
+
+bool wall_is_measuring(void)
+{
+  return false;
+}
 
 /* 迷路を保存したときに書く語の数（目印、大きさ、区画ごとに 5 語、確かめの数） */
 #define MAZE_WORD_COUNT (2 + MAZE_SIZE * MAZE_SIZE * 5 + 1)

@@ -14,7 +14,8 @@
  *      吸引なしでは 4000mm/s² で前後に滑っていて、500mm/s のターンの横向きの加速度 3000〜5800mm/s² では滑る）
  *   2. ジャイロのゼロ点を測り直す（約 0.5 秒。吸ったまま測る）
  *   3. そのターンの速さ（config/turn_params.h の *_SPEED_MM_S。組 1 は、ゆるいターン 800mm/s、きついターン 600mm/s。
- *      組 2 は 7 つとも 1000mm/s、組 3 はゆるいターン 1200mm/s・きついターン 1000mm/s。どの組かは config/turn_params.h の TURN_TEST_TURN_SET で選ぶ）まで
+ *      組 2 は 7 つとも 1000mm/s、組 3 はゆるいターン 1200mm/s・きついターン 1000mm/s。組 4〜6 は config/turn_params.h の
+ *      「■ ターンの組」。どの組かは config/turn_params.h の TURN_TEST_TURN_SET で選ぶ）まで
  *      速くしながら、ターンの始まりまで進む
  *        No.1〜4：スタート区画から、次の区画のまん中まで（START_OFFSET_MM + 1 区画 = 100mm）
  *        No.5〜7：区画の辺のまん中から、斜めに 1 つぶん（63.6mm）進んで、次の辺のまん中まで
@@ -200,10 +201,11 @@ void turn_test_run(int number)
   }
 
   run_fast_turn_t turn = turn_of_number(number);
-  float speed_mm_s = run_fast_turn_speed_mm_s(turn);
-
   bool start_on_diagonal = number >= 5;  /* No.5〜7 は北東を向けて置く */
   prepare(start_on_diagonal);
+  /* ターンの速さは、prepare() で走らせる組（TURN_TEST_TURN_SET）を選んだあとに読む
+   * （2026-12-02 まで先に読んでいたので、助走と止まるところだけ組 1 の速さになり、ターンの入口で速さが跳ねていた） */
+  float speed_mm_s = run_fast_turn_speed_mm_s(turn);
 
   /* ターンの始まりまで進む（No.1〜4 は区画のまん中から、No.5〜7 は斜めから入る） */
   if (number <= 4) {

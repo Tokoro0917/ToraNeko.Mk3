@@ -21,6 +21,16 @@
 
 #include "config/robot_params.h"
 #include "ctrl/trajectory.h"
+#include "drv/irq.h"
+
+/* 割り込みを止める・戻す（drv/irq.h）。PC では割り込みがないので、何もしない */
+void irq_disable(void)
+{
+}
+
+void irq_enable(void)
+{
+}
 
 #define MAX_STEPS 100000  /* これだけ回しても終わらなければ失敗（50 秒ぶん） */
 

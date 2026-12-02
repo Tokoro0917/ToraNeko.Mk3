@@ -31,7 +31,9 @@ uint32_t timebase_get_us(void)
 }
 
 /* wait_ms [ms] のあいだ待つ（そのあいだ、ほかのことはしない）。
- * HAL_Delay() は SysTick の数を見て待つ。割り込み（制御周期など）は、待っているあいだも動く */
+ * HAL_Delay() は SysTick の数を見て待つ。割り込み（制御周期など）は、待っているあいだも動く。
+ * HAL_Delay() は、少なくとも wait_ms 待つように 1ms 足して数えるので、実際は wait_ms〜wait_ms+1 ms 待つ
+ * （1ms を頼むと約 2ms。1ms ごとに何回も測るところは、そのぶん長くかかる） */
 void timebase_wait_ms(uint32_t wait_ms)
 {
   HAL_Delay(wait_ms);

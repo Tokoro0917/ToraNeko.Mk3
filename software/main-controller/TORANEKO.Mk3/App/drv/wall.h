@@ -13,12 +13,14 @@
 #ifndef DRV_WALL_H
 #define DRV_WALL_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define WALL_SENSOR_COUNT 4  /* 受光の数（回路図の Wallsen-1〜4） */
 
 void wall_init(void);
 void wall_start_measure(void);
+bool wall_is_measuring(void);
 
 /* 受光 num（1〜4、回路図の Wallsen-1〜4）の AD 値（0〜4095）。
  * 組A を点けたとき・組B を点けたとき・全部消したとき */

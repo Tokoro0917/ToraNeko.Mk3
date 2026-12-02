@@ -96,16 +96,22 @@ static void wait_between_frames(void)
   }
 }
 
+/* SPI のやり取りに失敗したら true にする（read_angle() が、読む前に false に戻して、読んだあとに見る） */
+static bool s_spi_failed = false;
+
 /* side のエンコーダと 1 回やり取りする（命令 command_high・command_low を送り、前の命令の答えを受け取る）。
- * 受け取った 16 ビットを返す */
+ * 受け取った 16 ビットを返す。SPI のやり取りに失敗したら s_spi_failed を true にする（受け取った値は 0 のまま） */
 static uint16_t exchange_frame(encoder_side_t side, uint8_t command_high, uint8_t command_low)
 {
   uint8_t send[2] = {command_high, command_low};
   uint8_t receive[2] = {0, 0};
 
   set_cs(side, true);
-  HAL_SPI_TransmitReceive(&hspi2, send, receive, 2, SPI_TIMEOUT_MS);
+  HAL_StatusTypeDef status = HAL_SPI_TransmitReceive(&hspi2, send, receive, 2, SPI_TIMEOUT_MS);
   set_cs(side, false);
+  if (status != HAL_OK) {
+    s_spi_failed = true;
+  }
   wait_between_frames();
 
   /* 上の 1 バイトを 256 倍して、下の 1 バイトを足すと、16 ビットの数になる */
@@ -134,8 +140,15 @@ static void read_and_clear_error(encoder_side_t side)
 /* side のエンコーダの今の角度（0〜16383）を読む。エラーなら false を返し、angle は変えない */
 static bool read_angle(encoder_side_t side, uint16_t *angle)
 {
+  s_spi_failed = false;
   exchange_frame(side, READ_ANGLE_COMMAND_HIGH, READ_ANGLE_COMMAND_LOW);                   /* 1 回目：角度を頼む（答えは捨てる） */
   uint16_t frame = exchange_frame(side, READ_ANGLE_COMMAND_HIGH, READ_ANGLE_COMMAND_LOW);  /* 2 回目：1 回目の答えを受け取る */
+
+  /* SPI のやり取りに失敗したら、受け取った値（0）を角度として使わない（使うと、回った量が最大で半回転飛ぶ） */
+  if (s_spi_failed) {
+    count_error(side);
+    return false;
+  }
 
   /* & は、決めたビットだけを取り出す計算。ERROR_FLAG のビットが 1 ならエラー */
   if ((frame & ERROR_FLAG) != 0) {

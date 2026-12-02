@@ -551,7 +551,7 @@ static float turn_voltage(void)
 /* 走行ログに、今の値を 1 行渡す */
 static void record_log(void)
 {
-  log_values_t values = {0};  /* {0} で、全部の値を 0 にしてから入れる（壁の制御の値は、まだないので 0 のまま） */
+  log_values_t values = {0};  /* {0} で、全部の値を 0 にしてから入れる（入れない列は 0 のまま） */
   values.distance_mm = odometry_get_distance_mm();
   values.speed_mm_s = odometry_get_speed_mm_s();
   values.speed_target_mm_s = target_speed_mm_s();

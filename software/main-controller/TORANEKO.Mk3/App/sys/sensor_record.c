@@ -20,9 +20,12 @@
 #include "ctrl/wall_dist.h"
 #include "drv/led.h"
 #include "drv/timebase.h"
+#include "drv/uart.h"
 #include "sys/ui.h"
 
-#define RECORD_COUNT 1000      /* 測る回数（1ms ごとに 1000 回で 1 秒） */
+#define SENSOR_PRINT_SPACE 400  /* sensor_record_print() が出す文字数より多めの数 [文字]。出す前に、送信待ちバッファにこれだけの空きを待つ */
+
+#define RECORD_COUNT 1000      /* 測る回数（1ms を頼んで 1000 回。待つ関数が 1ms 足すので、実際は約 2 秒。drv/timebase.c） */
 #define RECORD_INTERVAL_MS 1   /* 測る間隔 [ms]（壁センサは 0.5ms ごとに新しい値になる） */
 
 /* 1 つのセンサの記録 */
@@ -113,6 +116,8 @@ void sensor_record_print(void)
   if (!s_recorded) {
     return;
   }
+  /* 前に出したもの（走行ログなど）で送信待ちバッファが一杯でも文字を捨てないように、全部が入る空きを待つ（約 200 文字） */
+  uart_wait_free(SENSOR_PRINT_SPACE);
   printf("\r\n#BEGIN SENSOR n=%d\r\n", RECORD_COUNT);
   printf("sensor,average,min,max,mm\r\n");
   print_stat("FL", &s_front_left, wall_dist_front_left_mm(average_of(&s_front_left)));

@@ -27,7 +27,7 @@ float control_get_position_error_mm(void);
 float control_get_angle_error_deg(void);
 float control_get_heading_hold_omega_deg_s(void);  /* 向きを戻すために、最後に足した角速度 [deg/s]（テストで使う） */
 
-/* フェイルセーフで止めたわけ（最後に止めたもの。control_start() で「なし」に戻る） */
+/* フェイルセーフで止めたわけ（最後に止めたもの。control_start()・control_restart() で「なし」に戻る） */
 typedef enum {
   CONTROL_FAILSAFE_NONE,      /* まだ止めていない */
   CONTROL_FAILSAFE_POSITION,  /* 位置のずれが大きすぎた */

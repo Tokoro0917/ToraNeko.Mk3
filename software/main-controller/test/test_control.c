@@ -36,6 +36,16 @@
 #include "drv/wall.h"
 #include "sys/failsafe.h"
 #include "sys/log.h"
+#include "drv/irq.h"
+
+/* 割り込みを止める・戻す（drv/irq.h）。PC では割り込みがないので、何もしない */
+void irq_disable(void)
+{
+}
+
+void irq_enable(void)
+{
+}
 
 static int s_fail_count = 0;
 

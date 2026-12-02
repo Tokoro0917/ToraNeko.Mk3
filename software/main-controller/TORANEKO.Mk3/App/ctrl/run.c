@@ -519,8 +519,15 @@ static void align_to_front_wall(void)
 /* 前に壁があれば前壁合わせをして、直した向きを、まっすぐの向きにし直す（止まっているときに呼ぶ） */
 static void align_if_front_wall(void)
 {
+  /* フェイルセーフで止まったあとは何もしない（control_restart() が、止めたわけを「なし」に戻してしまうため） */
+  if (failsafe_is_stopped()) {
+    return;
+  }
   if (wall_ctrl_has_wall_front()) {
     align_to_front_wall();
+    if (failsafe_is_stopped()) {
+      return;
+    }
     control_restart();                   /* 直した向きを、まっすぐの向きにし直す */
     control_reset_heading_reference();   /* 前の壁で向きを合わせたので、今の向きを迷路の向きとみなす（ctrl/control.c） */
   }
@@ -644,7 +651,7 @@ void run_search_turn_back_at_center(void)
   }
   control_restart();  /* 止まっているので、制御を始め直す（迷路の向きの基準は、そのまま） */
   align_if_front_wall();  /* 前（スタート区画の南の壁）で、前後の位置と向きを直す */
-  pivot(90.0f);           /* 1 回目の 90°。前には、もとの右の壁（スタート区画の東の壁）が来る */
+  pivot(90.0f);           /* 1 回目の 90°（左回り）。前には、もとの左の壁（スタート区画の東の壁）が来る */
   align_if_front_wall();  /* 左右の位置を直す */
   pivot(90.0f);           /* 2 回目の 90°。これで反対（北）を向く */
   if (failsafe_is_stopped()) {
@@ -690,7 +697,7 @@ void run_search_go_from_center(run_turn_t turn)
   } else if (turn == RUN_TURN_RIGHT) {
     pivot(-90.0f);
   } else if (turn == RUN_TURN_BACK) {
-    pivot(90.0f);           /* 1 回目の 90°。前には、もとの右の壁が来る */
+    pivot(90.0f);           /* 1 回目の 90°（左回り）。前には、もとの左の壁が来る */
     align_if_front_wall();
     pivot(90.0f);           /* 2 回目の 90°。これで反対を向く */
   }
