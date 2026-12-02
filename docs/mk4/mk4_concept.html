@@ -79,6 +79,7 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
 .srow input[type=range] { width: 100%; accent-color: var(--accent); }
 .srow .res { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card h2.sub { margin-top: 4px; }
+.srow.tof { margin-bottom: 12px; font-size: 0.88rem; }
 .srow .res.bad { color: #c62828; font-weight: 700; }
 .err { padding: 24px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
@@ -120,6 +121,7 @@ td.n { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-al
           <button type="button" data-preset="cross">KOGUMA のように交差</button>
         </div>
         <div id="sensors" class="sensors"></div>
+        <div class="srow tof"><b>前の ToF（VL53L4CD、まっすぐ前）</b><span id="tofres" class="res"></span></div>
         <h2 class="sub">機体の置き場所</h2>
         <div class="btns" role="group" aria-label="機体の置き場所">
           <button type="button" data-place="0">区画のまん中</button>
@@ -445,6 +447,20 @@ function placeSensors() {
 }
 placeSensors();
 
+// 前だけ見る ToF 距離センサ VL53L4CD（4.4 × 2.4 × 1mm、上向きの部品なので、前のえぐれの所に立てた小さな基板に付ける案）
+// 視野 18°（半分 9°）、1〜1300mm、I2C（アドレス 0x29。MP8859 の 0x60 と同じ線に並べられる）
+const TOF = { x: 13.4, y: -20.0, z: 14.5 };
+{
+  const pcb = mat(0x1f6f4a, { roughness: 0.6 });
+  box('sensor', 10.4, 16.4, -19.0, -18.4, MAIN_Z[1], MAIN_Z[1] + 5.5, pcb, 'ToF を立てる小さな基板（案）', '前のえぐれの所にメイン基板と直角に立てる。VL53L4CD を前へ向ける');
+  TOF.mesh = box('sensor', 11.2, 15.6, -20.0, -19.0, TOF.z - 1.2, TOF.z + 1.2, mat(0x101010, { roughness: 0.3 }), '前の ToF 距離センサ（VL53L4CD）',
+    '前だけ見る。視野 18°、1〜1300mm（白い壁）、100Hz まで、I2C。中心は床から 14.5mm。視野の下の端は約 92mm 先で床に届く。横の壁・柱が視野に入るのは約 265mm 先から');
+  TOF.cone = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 32, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x3d8bff, transparent: true, opacity: 0.16, depthWrite: false }));
+  TOF.dot = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color: 0x3d8bff }));
+  beamGroup.add(TOF.cone, TOF.dot);
+}
+
 // エンコーダ基板：メイン基板からつり下げ、車軸の端の磁石に向ける案
 {
   const pcb = mat(0x2a8a5f, { roughness: 0.6 });
@@ -574,6 +590,26 @@ function updateBeams() {
     else if (inMaze) s.result = `${lab === '迷路の柱' ? '柱' : '壁'}まで ${len.toFixed(0)}mm（車軸より ${ahead.toFixed(0)}mm ${ahead >= 0 ? '前' : '後ろ'}）`;
     else s.result = `${len.toFixed(0)}mm 先で「${lab}」にさえぎられる`;
   }
+  // 前の ToF：真ん中の線を前へ伸ばし、迷路の壁・柱か機体の部品に当たった所まで（描くのは 400mm まで）
+  {
+    tmpP.set(wx(TOF.x), TOF.z, wz(TOF.y - 1.0)).applyMatrix4(robot.matrixWorld);
+    tmpD.set(0, 0, 1).transformDirection(robot.matrixWorld);
+    beamRay.set(tmpP, tmpD); beamRay.far = 1300;
+    const hit = beamRay.intersectObjects(targets, false)[0];
+    const len = hit ? hit.distance : 400;
+    const end = tmpP.clone().addScaledVector(tmpD, Math.min(len, 400));
+    const rad = Math.tan(9 * Math.PI / 180) * Math.min(len, 400);
+    TOF.cone.position.copy(tmpP); TOF.cone.scale.set(rad, rad, Math.min(len, 400)); TOF.cone.lookAt(end);
+    TOF.dot.position.copy(end); TOF.dot.visible = !!hit && len <= 400;
+    const lab = hit ? hit.object.userData.label : '';
+    const ahead = (hit ? hit.point.z : end.z) - robot.position.z;
+    let t;
+    if (!hit) t = '1300mm 先まで当たらない';
+    else if (lab === '迷路の壁' || lab === '迷路の柱') t = `前の${lab === '迷路の柱' ? '柱' : '壁'}まで ${len.toFixed(0)}mm（車軸より ${ahead.toFixed(0)}mm 前。${(ahead / 90).toFixed(1)} 区画）`;
+    else t = `${len.toFixed(0)}mm 先で「${lab}」にさえぎられる`;
+    if (len > 265 && hit) t += '。横の壁・柱が視野に入る距離なので、値が乱れるかも';
+    TOF.result = t;
+  }
 }
 
 // ---- 壁センサの向きの操作（一覧の下）と、機体の置き場所 ----
@@ -601,6 +637,7 @@ function showSensorText() {
     s.resEl.textContent = s.result || '';
     s.resEl.classList.toggle('bad', !!s.blocked);
   }
+  document.getElementById('tofres').textContent = TOF.result || '';
 }
 document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
   const p = PRESETS[b.dataset.preset];
