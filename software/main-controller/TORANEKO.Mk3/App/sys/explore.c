@@ -433,7 +433,10 @@ static explore_result_t finish_at_start(void)
     s_dir = DIR_NORTH;
     run_search_back_to_wall();  /* お尻を後ろの壁に当てる（走り出す前の置き方と同じにする） */
     if (failsafe_is_stopped()) {
-      return finish_early(EXPLORE_RESULT_FAILSAFE);  /* 下がる途中で止まった（「うまくいった」にしない） */
+      /* 下がる途中で止まった（「うまくいった」にしない）。壁はスタート区画に着く前に見たものなので、
+       * finish_early() のように最後の 5 区画を戻さず、そのまま保存する */
+      flash_save_maze();
+      return EXPLORE_RESULT_FAILSAFE;
     }
   }
   flash_save_maze();  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */

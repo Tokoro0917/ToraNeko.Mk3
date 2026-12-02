@@ -116,7 +116,7 @@ void scheduler_stop(void)
   HAL_TIM_Base_Stop_IT(&htim11);
 }
 
-/* 前に取り出してからの記録を stats に入れて、記録を 0 から取り直す。メインの処理（app.c）から呼ぶ */
+/* 前に取り出してからの記録を stats に入れて、記録を 0 から取り直す。メインの処理から呼ぶ（今は呼んでいるところがない。先頭のコメント） */
 void scheduler_take_stats(scheduler_stats_t *stats)
 {
   /* 写しているあいだに割り込みが入ると、半分だけ新しい記録になるので、割り込みを少しのあいだ止める。

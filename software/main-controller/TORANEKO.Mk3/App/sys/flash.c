@@ -50,7 +50,7 @@
 #include "maze/maze_map.h"
 #include "sys/scheduler.h"
 
-#define WALL_IDLE_WAIT_LOOPS 200000  /* Flash を消す前に、壁センサの測定が終わるのを待つ回数の上限（100MHz で数 ms） */
+#define WALL_IDLE_WAIT_LOOPS 200000  /* Flash を消す前に、壁センサの測定が終わるのを待つ回数の上限（Debug のビルドで数十 ms） */
 
 #define GOAL_MARK_OLD 0x474F4131  /* 2026-11-10 より前の形（ゴールだけ）の目印（"GOA1" の文字コード） */
 #define GOAL_MARK_V2 0x474F4132   /* 2026-11-10 の途中の形（ゴールと倍率）の目印（"GOA2" の文字コード） */
@@ -102,7 +102,7 @@ static void start_writing(flash_area_t area)
   s_sum = 0;
   scheduler_stop();
   /* 測定は 0.2ms ほどで終わる（DMA の割り込みで進むので、ここで待っていても進む）。
-   * 万一終わらなくても止まり続けないように、WALL_IDLE_WAIT_LOOPS 回（数 ms）で待つのをやめる */
+   * 万一終わらなくても止まり続けないように、WALL_IDLE_WAIT_LOOPS 回（数十 ms）で待つのをやめる */
   int wait_count = 0;
   while (wall_is_measuring() && wait_count < WALL_IDLE_WAIT_LOOPS) {
     wait_count = wait_count + 1;

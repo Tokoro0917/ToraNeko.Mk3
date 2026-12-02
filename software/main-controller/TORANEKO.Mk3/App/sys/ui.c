@@ -265,6 +265,11 @@ static void wait_switch_released(void)
  * （2026-12-02 のレビューで見つけた。それまでは、機体を持ち上げるまで止まったままだった） */
 static void wait_hand_gone_or_switch(void)
 {
+  /* スイッチを押したままここに来たとき（決定のスイッチを押したまま、前の壁を手と読んだときなど）は、離したら進む */
+  if (s_switch_state) {
+    wait_switch_released();
+    return;
+  }
   int stable_count = 0;
   while (stable_count < HAND_STABLE_COUNT) {
     if (ui_switch_pushed()) {
