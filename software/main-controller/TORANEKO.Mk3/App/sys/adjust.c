@@ -472,6 +472,11 @@ void adjust_uturn(void)
 {
   imu_remeasure_offset();  /* ジャイロのゼロ点を測り直す（約 0.5 秒） */
   log_start(UTURN_LOG_INTERVAL_MS);
+  /* 今の向きを迷路の向きの基準にして、制御を始める（run_search_go_from_center() は control_restart() で、基準を
+   * そのまま使うので、ここで決めておかないと、前に走らせたモードの基準が残る。2026-12-02 のレビューで、
+   * モード3 No.5〜9 のあとだと基準が 45° ずれたまま走るのを見つけた） */
+  control_start();
+  control_set_heading_hold(true);  /* 探索と同じく、使える横の壁がないときは向きを迷路の向きに戻す */
   control_set_wall_control(true);  /* 探索と同じく、横の壁に沿って走る補正を入れる */
   run_search_go_from_center(RUN_TURN_NONE);   /* 次の区画の入口へ（前に壁がなければ、そのまま発進） */
   run_search_stop_at_center();                /* 行き止まりの区画のまん中で止まる */

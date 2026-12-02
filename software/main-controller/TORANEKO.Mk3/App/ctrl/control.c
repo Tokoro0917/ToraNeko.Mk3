@@ -568,6 +568,7 @@ static void record_log(void)
     values.wall_error = s_heading_error_deg;
     values.wall_p = -s_heading_hold_omega_deg_s;
     values.wall_d = 0.0f;
+    values.wall_used = 0;  /* 向きを戻している行は wall が 0（logs/README.md。ターンの調整では、壁が見えていても戻すため） */
   }
   values.angle_deg = imu_get_angle_deg() - s_start_angle_deg;
   values.angle_target_deg = s_target_heading_deg - s_start_angle_deg;  /* 目標の向き（angle の列と同じく、始めたときを 0°） */
@@ -590,9 +591,9 @@ static void record_log(void)
     values.sensor_right = wall_ctrl_get_front_right();   /* sensor_R の列に右前の値 */
     values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();
     values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();
-    values.wall_used = s_diag_used;
-    /* 向きを戻しているあいだは、上で入れた向きの値をそのまま残す（そのとき斜めの補正は 0） */
+    /* 向きを戻しているあいだは、上で入れた向きの値（wall は 0）をそのまま残す（そのとき斜めの補正は 0） */
     if (!s_heading_hold_active) {
+      values.wall_used = s_diag_used;
       values.wall_error = s_diag_error;
       values.wall_p = -s_diag_omega_deg_s;  /* 曲げた角速度（横の壁の補正の P 項と同じ向き。+ なら右へ曲げた） */
       values.wall_d = 0.0f;
