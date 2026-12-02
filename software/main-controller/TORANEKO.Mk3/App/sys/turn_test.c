@@ -218,7 +218,7 @@ void turn_test_run(int number)
   }
 
   run_one_turn(turn);
-  run_fast_end_open_area();  /* 止まるところでは、今までどおり向きを戻さない（止まったときの向きでターンを見る） */
+  run_fast_end_open_area();  /* 止まるところでは、今までどおり迷路の向きへは戻さない（ターンのずれは走行ログで見る。先頭のコメント） */
 
   /* 止まる */
   if (ends_on_diag(turn)) {

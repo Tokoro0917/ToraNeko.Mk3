@@ -761,7 +761,7 @@ void run_fast_start_open_area(bool start_on_diagonal)
 }
 
 /* 広いところで走っているとき（ターンの調整）に、このあとの直進では、向きを戻すのをやめる（今までどおりにする）。
- * ターンのあとの止まるところで使う（止まったときの向きで、ターンの向きのずれを見るため。sys/turn_test.c） */
+ * ターンのあとの止まるところで使う（作者の案。ただし角度のフィードバックで、止まるまでに向きのずれはほとんど直る。sys/turn_test.c） */
 void run_fast_end_open_area(void)
 {
   s_open_area = false;

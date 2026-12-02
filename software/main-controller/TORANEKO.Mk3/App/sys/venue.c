@@ -54,7 +54,7 @@
 
 #define VENUE_PRINT_SPACE 500  /* venue_print() が出す文字数より多めの数 [文字]。出す前に、送信待ちバッファにこれだけの空きを待つ */
 
-#define MEASURE_COUNT       1000   /* 測る回数（1ms を頼んで 1000 回。待つ関数が 1ms 足すので、実際は約 2 秒。drv/timebase.c） */
+#define MEASURE_COUNT       1000   /* 測る回数（1ms ごとに 1000 回で 1 秒） */
 #define MEASURE_INTERVAL_MS 1      /* 測る間隔 [ms] */
 #define MEASURE_WAIT_MS     2000   /* 決定してから測り始めるまで待つ時間 [ms]（スイッチから手を離して、機体が落ち着くまで） */
 #define SCALE_MIN           0.5f   /* これより小さい倍率は、壁がない・遠いとみなして使わない */

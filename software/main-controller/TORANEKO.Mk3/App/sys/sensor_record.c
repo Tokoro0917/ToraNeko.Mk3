@@ -25,7 +25,7 @@
 
 #define SENSOR_PRINT_SPACE 400  /* sensor_record_print() が出す文字数より多めの数 [文字]。出す前に、送信待ちバッファにこれだけの空きを待つ */
 
-#define RECORD_COUNT 1000      /* 測る回数（1ms を頼んで 1000 回。待つ関数が 1ms 足すので、実際は約 2 秒。drv/timebase.c） */
+#define RECORD_COUNT 1000      /* 測る回数（1ms ごとに 1000 回で 1 秒） */
 #define RECORD_INTERVAL_MS 1   /* 測る間隔 [ms]（壁センサは 0.5ms ごとに新しい値になる） */
 
 /* 1 つのセンサの記録 */

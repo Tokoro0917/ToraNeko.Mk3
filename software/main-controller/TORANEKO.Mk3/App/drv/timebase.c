@@ -30,13 +30,18 @@ uint32_t timebase_get_us(void)
   return __HAL_TIM_GET_COUNTER(&htim5);  /* TIM5 の今の数（カウンタ）を読む */
 }
 
-/* wait_ms [ms] のあいだ待つ（そのあいだ、ほかのことはしない）。
- * HAL_Delay() は SysTick の数を見て待つ。割り込み（制御周期など）は、待っているあいだも動く。
- * HAL_Delay() は、少なくとも wait_ms 待つように 1ms 足して数えるので、実際は wait_ms〜wait_ms+1 ms 待つ
- * （1ms を頼むと約 2ms。1ms ごとに何回も測るところは、そのぶん長くかかる） */
+/* wait_ms [ms] のあいだ待つ（そのあいだ、ほかのことはしない）。割り込み（制御周期など）は、待っているあいだも動く。
+ * SysTick の ms の数が wait_ms だけ進むまで待つ。呼んだのが ms の区切りの途中なら、最初の 1ms は短くなる
+ * （wait_ms − 1 〜 wait_ms ms 待つ）。続けて呼ぶと、2 回目からは区切りから数えるので、ちょうど wait_ms ずつになる
+ * （1ms ごとに 1000 回測ると、ちょうど約 1 秒）。
+ * 2026-12-02 まで使っていた HAL_Delay() は、1ms 足して数えるので、1ms を頼むと約 2ms 待っていた */
 void timebase_wait_ms(uint32_t wait_ms)
 {
-  HAL_Delay(wait_ms);
+  uint32_t start_ms = timebase_get_ms();
+  /* 引き算で経った時間を出す（uint32_t の数が 0 に戻っても、引き算なら正しい経過時間になる） */
+  while (timebase_get_ms() - start_ms < wait_ms) {
+    /* SysTick の割り込みが ms を数えるのを待つ */
+  }
 }
 
 /* マイコンのクロック周波数 [Hz]。クロック設定が正しければ 100000000（100MHz） */
