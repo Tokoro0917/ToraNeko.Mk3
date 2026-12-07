@@ -429,11 +429,14 @@ def angle_difference_deg(a_deg, b_deg):
 def read_video_markers(path, thresh, fps_override):
     """動画の全部のコマで、カメラの位置と機体のマーカーを探す。
     ([(コマの番号, マーカーのまん中の x, y [mm], 向き [deg]), ...], フレームレート) を返す。
+    機体の ARマーカーが 1 コマでも見つかったら、機体に貼ってあるのは ARマーカーなので、白い丸 2 つの結果は使わない
+    （ARマーカーがぶれて読めないコマで、ARマーカーの白いマスを白い丸と見まちがえるため）。
     1 コマめの確かめ用の写真も保存する"""
     lens = read_lens(path)
     detector = make_aruco_detector()
     video, fps = open_video(path, fps_override)
-    found = []
+    aruco_found = []                   # 機体の ARマーカーで求めた位置
+    dots_found = []                    # 白い丸 2 つで求めた位置
     pose = None                        # いちばん新しいカメラの位置（ARマーカーが隠れたコマでは、前のを使う）
     frame_index = 0
     pose_count = 0
@@ -455,12 +458,12 @@ def read_video_markers(path, thresh, fps_override):
         if pose is not None:
             # 機体の ARマーカーがあれば、それを使う。なければ白い丸 2 つを探す
             if ROBOT_ARUCO_ID in markers:
-                found.append(robot_aruco_to_maze(frame_index, lens, pose, markers[ROBOT_ARUCO_ID]))
+                aruco_found.append(robot_aruco_to_maze(frame_index, lens, pose, markers[ROBOT_ARUCO_ID]))
                 aruco_count += 1
             else:
                 dots = find_robot_marker(gray, thresh, maze_area_polygon(lens, pose))
                 if dots is not None:
-                    found.append(marker_to_maze(frame_index, lens, pose, dots))
+                    dots_found.append(marker_to_maze(frame_index, lens, pose, dots))
                     dots_count += 1
         frame_index += 1
     video.release()
@@ -469,7 +472,11 @@ def read_video_markers(path, thresh, fps_override):
     if pose_count == 0:
         print("  迷路の ARマーカーが 1 つも見つかりません。四すみのうち 3 つ以上が写るように撮ってください", file=sys.stderr)
         sys.exit(1)
-    return found, fps
+    if aruco_count > 0:
+        if dots_count > 0:
+            print(f"  機体に ARマーカーが貼ってあるので、白い丸 2 つの {dots_count} コマは使わない")
+        return aruco_found, fps
+    return dots_found, fps
 
 
 def check_size(lens, gray, path):
