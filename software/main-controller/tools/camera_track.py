@@ -4,6 +4,12 @@ camera_track.py
 カメラで撮った動画から、機体の電池の上に貼ったマーカー（tools/camera_marker.svg）を探して、
 機体の本当の位置と向き（軌跡）を出す。新しい機体のメモ（docs/next-machine.md）の「5.」の検証 C1 用。
 
+機体のマーカーは 2 種類あり、どちらを貼ってもよい（camera_marker.svg の上の段と下の段）。
+  ・ARマーカー（10 番）：見まちがいがなく、向きも正確。ただし小さいので、迷路を画面いっぱいに近く写し、
+    シャッターを速く（1/1000 秒より速く。スロー撮影で部屋を明るくする）しないと読めない
+  ・白い丸 2 つ：ぶれや、小さく写っても見つけやすい
+  ARマーカーが見つかったコマはそちらを使い、見つからないコマだけ白い丸 2 つを探す。
+
 迷路の四すみに ARマーカー（tools/camera_aruco.svg）を置いておくと、1 コマごとに
 「カメラが迷路のどこにあって、どちらを向いているか」がわかる。だから、真上からでなく斜めからでも撮れるし、
 三脚が少し動いても大丈夫。レンズのゆがみは、チェッカーボード（tools/camera_checker.svg）で 1 回だけ測って直す。
@@ -34,8 +40,8 @@ camera_track.py
 ■ しくみ
   ・レンズ：チェッカーボードの角（大きさがわかっている格子の点）がどう写るかから、焦点距離とゆがみを求める（OpenCV の calibrateCamera）
   ・カメラの位置と向き：四すみの ARマーカーの角（迷路の上の場所がわかっている 16 点）がどう写るかから求める（OpenCV の solvePnP）
-  ・機体のマーカー：白い丸 2 つの組を探す。写真の点からカメラを通る線を引き、マーカーの高さ（ROBOT_MARKER_HEIGHT_MM）の
-    面と交わる所を位置とする。だから、斜めから撮っても、マーカーが床から浮いているぶんのずれ（視差）は入らない
+  ・機体のマーカー：ARマーカー（10 番）の 4 つの角か、白い丸 2 つの組を探す。写真の点からカメラを通る線を引き、
+    マーカーの高さ（ROBOT_MARKER_HEIGHT_MM）の面と交わる所を位置とする。だから、斜めから撮っても、マーカーが床から浮いているぶんのずれ（視差）は入らない
   ・マーカーは回る中心（車軸のまん中）からずれて貼ってある。その場で 180° 回る前と後のマーカーのまん中の、
     ちょうど真ん中が回る中心なので、そこからずれを求めて（offset）、走りのときに引く
 """
@@ -77,6 +83,7 @@ MAZE_ARUCO = {
 }
 
 # 機体のマーカーの形（camera_marker.svg と合わせる）
+ROBOT_ARUCO_ID = 10                # 機体の ARマーカーの番号（上の辺が機体の前）
 FRONT_DOT_MM = 6.5                 # 前の丸の直径 [mm]
 REAR_DOT_MM = 4.5                  # 後ろの丸の直径 [mm]
 DOT_SPACING_MM = 15.0              # 2 つの丸の中心の間 [mm]
@@ -211,7 +218,25 @@ def make_aruco_detector():
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     parameters = cv2.aruco.DetectorParameters()
     parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    # 機体の ARマーカーは小さく写るので、まわりの長さが写真の幅の 1% のものまで探す（ふつうは 3%）
+    parameters.minMarkerPerimeterRate = 0.01
     return cv2.aruco.ArucoDetector(dictionary, parameters)
+
+
+def detect_aruco(gray, detector):
+    """写真の ARマーカーを全部探す。{番号: [(x, y) の角 4 つ], ...}（画素。絵の 左上 → 右上 → 右下 → 左下 の順）を返す"""
+    corners_list, ids, _rejected = detector.detectMarkers(gray)
+    markers = {}
+    if ids is None:
+        return markers
+    # 番号の並び。OpenCV の版によって [[0], [3], ...] と [0, 3, ...] の形があるので、1 列にそろえる
+    numbers = ids.flatten()
+    for i in range(len(numbers)):
+        corners = []
+        for corner in corners_list[i][0]:
+            corners.append((float(corner[0]), float(corner[1])))
+        markers[int(numbers[i])] = corners
+    return markers
 
 
 def aruco_corners_mm(center):
@@ -228,24 +253,18 @@ def aruco_corners_mm(center):
     ]
 
 
-def find_camera_pose(gray, lens, detector):
-    """写真の ARマーカーから、カメラの位置と向きを求める。
+def find_camera_pose(markers, lens):
+    """四すみの ARマーカーから、カメラの位置と向きを求める。
     見つかれば {"rvec", "tvec", "count"}（count は使ったマーカーの数）、足りなければ None"""
-    corners_list, ids, _rejected = detector.detectMarkers(gray)
-    if ids is None:
-        return None
-    # 番号の並び。OpenCV の版によって [[0], [3], ...] と [0, 3, ...] の形があるので、1 列にそろえる
-    numbers = ids.flatten()
     maze_points = []
     image_points = []
     count = 0
-    for i in range(len(numbers)):
-        number = int(numbers[i])
+    for number in markers:
         if number not in MAZE_ARUCO:
             continue
         count += 1
         maze_points.extend(aruco_corners_mm(MAZE_ARUCO[number]))
-        for corner in corners_list[i][0]:
+        for corner in markers[number]:
             image_points.append([corner[0], corner[1]])
     if count < MIN_ARUCO_FOR_POSE:
         return None
@@ -417,26 +436,35 @@ def read_video_markers(path, thresh, fps_override):
     pose = None                        # いちばん新しいカメラの位置（ARマーカーが隠れたコマでは、前のを使う）
     frame_index = 0
     pose_count = 0
+    aruco_count = 0
+    dots_count = 0
     while True:
         ok, frame = video.read()
         if not ok:
             break
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         check_size(lens, gray, path)
-        new_pose = find_camera_pose(gray, lens, detector)
+        markers = detect_aruco(gray, detector)
+        new_pose = find_camera_pose(markers, lens)
         if new_pose is not None:
             pose = new_pose
             pose_count += 1
         if frame_index == 0:
-            save_check_image(path, frame, lens, pose, thresh)
+            save_check_image(path, frame, lens, pose, markers, thresh)
         if pose is not None:
-            marker = find_robot_marker(gray, thresh, maze_area_polygon(lens, pose))
-            if marker is not None:
-                found.append(marker_to_maze(frame_index, lens, pose, marker))
+            # 機体の ARマーカーがあれば、それを使う。なければ白い丸 2 つを探す
+            if ROBOT_ARUCO_ID in markers:
+                found.append(robot_aruco_to_maze(frame_index, lens, pose, markers[ROBOT_ARUCO_ID]))
+                aruco_count += 1
+            else:
+                dots = find_robot_marker(gray, thresh, maze_area_polygon(lens, pose))
+                if dots is not None:
+                    found.append(marker_to_maze(frame_index, lens, pose, dots))
+                    dots_count += 1
         frame_index += 1
     video.release()
-    print(f"{os.path.basename(path)}: {frame_index} コマ中、迷路の ARマーカーが {pose_count} コマ、"
-          f"機体のマーカーが {len(found)} コマで見つかった（{fps:.1f}fps）")
+    print(f"{os.path.basename(path)}: {frame_index} コマ中、迷路の ARマーカーが {pose_count} コマで見つかった（{fps:.1f}fps）")
+    print(f"  機体のマーカー：ARマーカーで {aruco_count} コマ、白い丸 2 つで {dots_count} コマ")
     if pose_count == 0:
         print("  迷路の ARマーカーが 1 つも見つかりません。四すみのうち 3 つ以上が写るように撮ってください", file=sys.stderr)
         sys.exit(1)
@@ -460,9 +488,26 @@ def marker_to_maze(frame_index, lens, pose, marker):
     return (frame_index, center_x, center_y, heading_deg(front_x, front_y, rear_x, rear_y))
 
 
-def save_check_image(path, frame, lens, pose, thresh):
+def robot_aruco_to_maze(frame_index, lens, pose, corners):
+    """機体の ARマーカーの 4 つの角（画素）を、マーカーの高さの面の mm に直す。(コマの番号, まん中の x, y, 向き) を返す。
+    マーカーの絵の上の辺が機体の前なので、下の辺のまん中 → 上の辺のまん中 の向きが、機体の向き"""
+    points = []
+    for corner in corners:
+        points.append(picture_to_maze(lens, pose, corner[0], corner[1], ROBOT_MARKER_HEIGHT_MM))
+    top_left, top_right, bottom_right, bottom_left = points
+    front_x = (top_left[0] + top_right[0]) / 2.0
+    front_y = (top_left[1] + top_right[1]) / 2.0
+    rear_x = (bottom_left[0] + bottom_right[0]) / 2.0
+    rear_y = (bottom_left[1] + bottom_right[1]) / 2.0
+    center_x = (front_x + rear_x) / 2.0
+    center_y = (front_y + rear_y) / 2.0
+    return (frame_index, center_x, center_y, heading_deg(front_x, front_y, rear_x, rear_y))
+
+
+def save_check_image(path, frame, lens, pose, markers, thresh):
     """1 コマめに、迷路の区画の線（床の高さ。緑）と、機体のマーカーを探す範囲（青）と、
-    見つけた丸（前は赤、後ろは水色）を描いて保存する。線が床の線と重なっていれば、レンズとカメラの位置が合っている"""
+    見つけたもの（ARマーカーはむらさきの枠。白い丸は前が赤、後ろが水色）を描いて保存する。
+    線が床の線と重なっていれば、レンズとカメラの位置が合っている"""
     image = frame.copy()
     check_path = os.path.splitext(path)[0] + "_check.png"
     if pose is None:
@@ -476,13 +521,18 @@ def save_check_image(path, frame, lens, pose, thresh):
         draw_maze_line(image, lens, pose, (0.0, line_mm, 0.0), (size_mm, line_mm, 0.0))
     polygon = maze_area_polygon(lens, pose)
     cv2.polylines(image, [polygon], True, (255, 120, 0), 1)
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    marker = find_robot_marker(gray, thresh, polygon)
-    if marker is not None:
-        cv2.circle(image, (int(marker[0]), int(marker[1])), 6, (0, 0, 255), 2)
-        cv2.circle(image, (int(marker[2]), int(marker[3])), 6, (255, 255, 0), 2)
+    if ROBOT_ARUCO_ID in markers:
+        outline = numpy.array(markers[ROBOT_ARUCO_ID], dtype=numpy.int32)
+        cv2.polylines(image, [outline], True, (255, 0, 255), 2)
+    else:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        dots = find_robot_marker(gray, thresh, polygon)
+        if dots is not None:
+            cv2.circle(image, (int(dots[0]), int(dots[1])), 6, (0, 0, 255), 2)
+            cv2.circle(image, (int(dots[2]), int(dots[3])), 6, (255, 255, 0), 2)
     cv2.imwrite(check_path, image)
-    print(f"  確かめ用の写真: {check_path}（緑＝区画の線、青＝探す範囲、赤・水色の丸＝見つけた前・後ろの丸）")
+    print(f"  確かめ用の写真: {check_path}（緑＝区画の線、青＝探す範囲、むらさきの枠＝機体の ARマーカー、"
+          f"赤・水色の丸＝白い丸の前・後ろ）")
 
 
 def draw_maze_line(image, lens, pose, start_mm, end_mm):
