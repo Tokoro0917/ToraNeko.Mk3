@@ -389,7 +389,7 @@ def save_track_csv(path, track):
 
 
 def save_track_image(path, track):
-    """上から見た軌跡の図を保存する。灰色の線が区画の境目、黒い線が軌跡、短い赤い線が機体の向き（10 コマおき）"""
+    """上から見た軌跡の図を保存する。灰色の線が区画の境目、黒い線が軌跡、赤い点と短い線が 10 コマおきの位置と機体の向き"""
     xs = [row[2] for row in track]
     ys = [row[3] for row in track]
     # 軌跡が入る区画の範囲（まわりに 1 区画ずつ足す）
@@ -415,12 +415,13 @@ def save_track_image(path, track):
         cv2.line(image, to_px(left_mm, grid_y), to_px(right_mm, grid_y), (200, 200, 200), 1)
         grid_y += CELL_MM
     for i in range(1, len(track)):
-        cv2.line(image, to_px(track[i - 1][2], track[i - 1][3]), to_px(track[i][2], track[i][3]), (0, 0, 0), 1)
+        cv2.line(image, to_px(track[i - 1][2], track[i - 1][3]), to_px(track[i][2], track[i][3]), (0, 0, 0), 2)
     for i in range(0, len(track), 10):
         x_mm, y_mm, angle = track[i][2], track[i][3], track[i][4]
-        tip_x = x_mm - 10.0 * math.sin(math.radians(angle))
-        tip_y = y_mm + 10.0 * math.cos(math.radians(angle))
-        cv2.line(image, to_px(x_mm, y_mm), to_px(tip_x, tip_y), (0, 0, 220), 1)
+        tip_x = x_mm - 15.0 * math.sin(math.radians(angle))
+        tip_y = y_mm + 15.0 * math.cos(math.radians(angle))
+        cv2.circle(image, to_px(x_mm, y_mm), 3, (0, 0, 220), -1)
+        cv2.line(image, to_px(x_mm, y_mm), to_px(tip_x, tip_y), (0, 0, 220), 2)
     cv2.circle(image, to_px(track[0][2], track[0][3]), 4, (0, 160, 0), -1)
     cv2.imwrite(path, image)
     print(f"保存した: {path}（緑の点が最初）")
