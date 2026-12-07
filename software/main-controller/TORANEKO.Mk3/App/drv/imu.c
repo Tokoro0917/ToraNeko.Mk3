@@ -189,7 +189,8 @@ void imu_update(void)
     return;
   }
 
-  s_gyro_z_dps = raw_dps - s_gyro_offset_dps;
+  /* ゼロ点を引いてから、倍率のずれを直す（config/robot_params.h の GYRO_SCALE。モード6 No.7 で測る） */
+  s_gyro_z_dps = (raw_dps - s_gyro_offset_dps) * GYRO_SCALE;
   /* 角度 = 角速度 × 時間 を足していく（1 回は 1 / CTRL_FREQ_HZ 秒 = 0.5ms） */
   s_angle_deg = s_angle_deg + s_gyro_z_dps / CTRL_FREQ_HZ;
 }
