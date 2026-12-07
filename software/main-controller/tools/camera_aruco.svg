@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  camera_aruco.svg
+  4 × 4 の迷路の四すみに置く ARマーカー（OpenCV の ArUco、DICT_4X4_50 の 0〜3 番）。tools/camera_track.py で読む。
+  カード 1 枚は 50mm 角で、まん中に 40mm 角のマーカー（まわり 5mm は白い余白。読むのに要る）。
+  ・「実際のサイズ（100%）」で印刷し、50mm の線を定規で確かめる
+  ・カードの灰色の線で切る。赤い三角の角を、迷路の外側の壁の角（外の面どうしの角）に当てる
+  ・「北 ↑」を迷路の北（y が増える向き）に向ける
+  ・置く場所を変えたら、camera_track.py の MAZE_ARUCO を書きかえる
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">
+  <rect x="0" y="0" width="210" height="297" fill="#ffffff"/>
+  <text x="20" y="20" font-size="6" font-family="sans-serif" fill="#000">ToraNeko 迷路の四すみの ARマーカー（camera_track.py 用）</text>
+  <text x="20" y="29" font-size="4" font-family="sans-serif" fill="#000">灰色の線で切る。赤い三角の角を、迷路の外側の壁の角に当てる。「北 ↑」を迷路の北に向ける。</text>
+  <text x="20" y="35" font-size="4" font-family="sans-serif" fill="#000">「実際のサイズ（100%）」で印刷し、下の線が 50mm かを定規で確かめる。</text>
+  <!-- 2 番（北西） -->
+  <rect x="40" y="60" width="50.0" height="50.0" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="45.0000" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="65.0000" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="71.6667" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="71.6667" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="65.0000" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="65.0000" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="71.6667" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <polygon points="90.0,110.0 84.0,110.0 90.0,104.0" fill="#e3120b"/>
+  <text x="40" y="57" font-size="4" font-family="sans-serif" fill="#000">2 番：北西　北 ↑</text>
+  <!-- 3 番（北東） -->
+  <rect x="120" y="60" width="50.0" height="50.0" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="125.0000" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="65.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="71.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="78.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="85.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="91.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="98.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <polygon points="120,110.0 126,110.0 120,104.0" fill="#e3120b"/>
+  <text x="120" y="57" font-size="4" font-family="sans-serif" fill="#000">3 番：北東　北 ↑</text>
+  <!-- 0 番（南西） -->
+  <rect x="40" y="160" width="50.0" height="50.0" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="45.0000" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="65.0000" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="71.6667" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="178.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="178.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="65.0000" y="178.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="178.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="71.6667" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="45.0000" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="51.6667" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="58.3333" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="65.0000" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="71.6667" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="78.3333" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <polygon points="90.0,160 84.0,160 90.0,166" fill="#e3120b"/>
+  <text x="40" y="157" font-size="4" font-family="sans-serif" fill="#000">0 番：南西　北 ↑</text>
+  <!-- 1 番（南東） -->
+  <rect x="120" y="160" width="50.0" height="50.0" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="125.0000" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="165.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="171.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="178.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="178.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="185.0000" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="191.6667" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="125.0000" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="131.6667" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="138.3333" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="145.0000" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="151.6667" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <rect x="158.3333" y="198.3333" width="6.6867" height="6.6867" fill="#000000"/>
+  <polygon points="120,160 126,160 120,166" fill="#e3120b"/>
+  <text x="120" y="157" font-size="4" font-family="sans-serif" fill="#000">1 番：南東　北 ↑</text>
+  <line x1="40" y1="240" x2="90" y2="240" stroke="#000" stroke-width="0.5"/>
+  <line x1="40" y1="237" x2="40" y2="243" stroke="#000" stroke-width="0.5"/>
+  <line x1="90" y1="237" x2="90" y2="243" stroke="#000" stroke-width="0.5"/>
+  <text x="56" y="236" font-size="4" font-family="sans-serif" fill="#000">50mm</text>
+</svg>
