@@ -48,8 +48,11 @@
 #include "ctrl/wall_ctrl.h"
 #include "drv/led.h"
 #include "drv/timebase.h"
+#include "drv/uart.h"
 #include "sys/flash.h"
 #include "sys/ui.h"
+
+#define VENUE_PRINT_SPACE 500  /* venue_print() が出す文字数より多めの数 [文字]。出す前に、送信待ちバッファにこれだけの空きを待つ */
 
 #define MEASURE_COUNT       1000   /* 測る回数（1ms ごとに 1000 回で 1 秒） */
 #define MEASURE_INTERVAL_MS 1      /* 測る間隔 [ms] */
@@ -129,7 +132,7 @@ void venue_measure_scale_run(void)
   bool usable = scale_is_usable(scale.front_left) && scale_is_usable(scale.left)
                 && scale_is_usable(scale.right) && scale_is_usable(scale.front_right);
   if (!usable) {
-    printf("\r\nSENSOR_SCALE NG: FL %.2f L %.2f R %.2f FR %.2f（%.1f〜%.1f の外がある。保存しない）\r\n",
+    printf("\r\nSENSOR_SCALE NG: FL %.2f L %.2f R %.2f FR %.2f (out of %.1f-%.1f, not saved)\r\n",
            scale.front_left, scale.left, scale.right, scale.front_right, SCALE_MIN, SCALE_MAX);
     ui_signal_error();
     return;
@@ -149,7 +152,7 @@ void venue_measure_reference_run(void)
 
   /* 左右とも壁があるか（倍率で直した値で、壁のあり・なしのしきい値と比べる。測り終わったときの値で見る） */
   if (!wall_ctrl_has_wall_left() || !wall_ctrl_has_wall_right()) {
-    printf("\r\nWALL_REFERENCE NG: L %.1f R %.1f（左右の壁が読めない。保存しない）\r\n", s_measured_left, s_measured_right);
+    printf("\r\nWALL_REFERENCE NG: L %.1f R %.1f (walls not seen on both sides, not saved)\r\n", s_measured_left, s_measured_right);
     ui_signal_error();
     return;
   }
@@ -206,6 +209,8 @@ void venue_print(void)
   if (s_measured) {
     measured_flag = 1;
   }
+  /* 前に出したもの（走行ログなど）で送信待ちバッファが一杯でも文字を捨てないように、全部が入る空きを待つ（約 300 文字） */
+  uart_wait_free(VENUE_PRINT_SPACE);
   printf("\r\n#BEGIN CENTER measured=%d\r\n", measured_flag);
   printf("sensor,scale,measured,home\r\n");
   print_scale_row("FL", scale.front_left, s_measured_front_left, WALL_HOME_EDGE_FRONT_LEFT);

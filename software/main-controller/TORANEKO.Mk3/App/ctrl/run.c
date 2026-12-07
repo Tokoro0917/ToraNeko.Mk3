@@ -519,8 +519,15 @@ static void align_to_front_wall(void)
 /* 前に壁があれば前壁合わせをして、直した向きを、まっすぐの向きにし直す（止まっているときに呼ぶ） */
 static void align_if_front_wall(void)
 {
+  /* フェイルセーフで止まったあとは何もしない（control_restart() が、止めたわけを「なし」に戻してしまうため） */
+  if (failsafe_is_stopped()) {
+    return;
+  }
   if (wall_ctrl_has_wall_front()) {
     align_to_front_wall();
+    if (failsafe_is_stopped()) {
+      return;
+    }
     control_restart();                   /* 直した向きを、まっすぐの向きにし直す */
     control_reset_heading_reference();   /* 前の壁で向きを合わせたので、今の向きを迷路の向きとみなす（ctrl/control.c） */
   }
@@ -644,7 +651,7 @@ void run_search_turn_back_at_center(void)
   }
   control_restart();  /* 止まっているので、制御を始め直す（迷路の向きの基準は、そのまま） */
   align_if_front_wall();  /* 前（スタート区画の南の壁）で、前後の位置と向きを直す */
-  pivot(90.0f);           /* 1 回目の 90°。前には、もとの右の壁（スタート区画の東の壁）が来る */
+  pivot(90.0f);           /* 1 回目の 90°（左回り）。前には、もとの左の壁（スタート区画の東の壁）が来る */
   align_if_front_wall();  /* 左右の位置を直す */
   pivot(90.0f);           /* 2 回目の 90°。これで反対（北）を向く */
   if (failsafe_is_stopped()) {
@@ -690,7 +697,7 @@ void run_search_go_from_center(run_turn_t turn)
   } else if (turn == RUN_TURN_RIGHT) {
     pivot(-90.0f);
   } else if (turn == RUN_TURN_BACK) {
-    pivot(90.0f);           /* 1 回目の 90°。前には、もとの右の壁が来る */
+    pivot(90.0f);           /* 1 回目の 90°（左回り）。前には、もとの左の壁が来る */
     align_if_front_wall();
     pivot(90.0f);           /* 2 回目の 90°。これで反対を向く */
   }
@@ -754,7 +761,7 @@ void run_fast_start_open_area(bool start_on_diagonal)
 }
 
 /* 広いところで走っているとき（ターンの調整）に、このあとの直進では、向きを戻すのをやめる（今までどおりにする）。
- * ターンのあとの止まるところで使う（止まったときの向きで、ターンの向きのずれを見るため。sys/turn_test.c） */
+ * ターンのあとの止まるところで使う（作者の案。ただし角度のフィードバックで、止まるまでに向きのずれはほとんど直る。sys/turn_test.c） */
 void run_fast_end_open_area(void)
 {
   s_open_area = false;
@@ -824,6 +831,20 @@ typedef struct {
   float post_mm;            /* 後距離（計算の値 + 実機で足す分） */
 } fast_turn_values_t;
 
+/* 大回り・斜めのターンで、曲がる角度から引く分 [deg]。今の目標の向きの迷路の向き（45° ごと）からのずれを、
+ * ±TURN_HEADING_FIX_LIMIT_DEG の中にしたもの（+ なら左を向いている。ctrl/control.c） */
+static float heading_fix_for_turn_deg(void)
+{
+  float error_deg = control_get_heading_error_45_deg();
+  if (error_deg > TURN_HEADING_FIX_LIMIT_DEG) {
+    error_deg = TURN_HEADING_FIX_LIMIT_DEG;
+  }
+  if (error_deg < -TURN_HEADING_FIX_LIMIT_DEG) {
+    error_deg = -TURN_HEADING_FIX_LIMIT_DEG;
+  }
+  return error_deg;
+}
+
 /* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。
  * 前距離・後距離はまっすぐなので、加速度は何でもよい（速さは変わらない）。横の壁に沿って走る補正は入れない。
  * そのターンの速さ（turn.design_speed_mm_s）より遅いとき（最短走行で 500mm/s で曲がるとき、スタートの直後で
@@ -848,7 +869,11 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left)
   if (failsafe_is_stopped()) {
     return;
   }
-  trajectory_start_slalom(angle_deg, speed_mm_s, turn.omega_deg_s * ratio, turn.alpha_deg_s2 * ratio * ratio);
+  /* 曲がる角度を、今の目標の向きの迷路の向きからのずれの分だけ直して、ターンが迷路の向きでちょうど終わるようにする
+   * （config/turn_params.h の TURN_HEADING_FIX_LIMIT_DEG。KOGUMA-Mk4 の App/ctrl/run.c の fast_turn() から）。
+   * たとえば左を向いて（+1.5°）いて左に 90° 曲がるときは、88.5° だけ曲がる */
+  float heading_fix_deg = heading_fix_for_turn_deg();
+  trajectory_start_slalom(angle_deg - heading_fix_deg, speed_mm_s, turn.omega_deg_s * ratio, turn.alpha_deg_s2 * ratio * ratio);
   wait_until_done();
   if (failsafe_is_stopped()) {
     return;

@@ -169,8 +169,15 @@ void imu_update(void)
   uint8_t send[7] = {READ_FLAG + REG_OUTZ_L_G, 0, 0, 0, 0, 0, 0};
   uint8_t receive[7] = {0, 0, 0, 0, 0, 0, 0};
   set_cs(true);
-  HAL_SPI_TransmitReceive(&hspi1, send, receive, 7, SPI_TIMEOUT_MS);
+  HAL_StatusTypeDef status = HAL_SPI_TransmitReceive(&hspi1, send, receive, 7, SPI_TIMEOUT_MS);
   set_cs(false);
+  if (status != HAL_OK) {
+    /* やり取りに失敗したら、受け取った値（0）を使わず、前の値のまま（角度は前の角速度で進める）にする */
+    if (s_offset_ready) {
+      s_angle_deg = s_angle_deg + s_gyro_z_dps / CTRL_FREQ_HZ;
+    }
+    return;
+  }
 
   /* receive[0] は番号を送っているあいだのもの。[1][2] 角速度 Z、[3][4] 加速度 X、[5][6] 加速度 Y */
   float raw_dps = GYRO_Z_SIGN * to_signed(receive[1], receive[2]) * GYRO_DPS_PER_LSB;

@@ -18,6 +18,7 @@ void control_set_on_diagonal(bool on);
 void control_set_diag_control(bool on);
 void control_reset_heading_reference(void);
 void control_turn_heading_reference(float angle_deg);
+float control_get_heading_error_45_deg(void);
 void control_set_heading_auto_reset(bool on);
 void control_set_front_align(bool on);
 bool control_is_running(void);
@@ -27,7 +28,7 @@ float control_get_position_error_mm(void);
 float control_get_angle_error_deg(void);
 float control_get_heading_hold_omega_deg_s(void);  /* 向きを戻すために、最後に足した角速度 [deg/s]（テストで使う） */
 
-/* フェイルセーフで止めたわけ（最後に止めたもの。control_start() で「なし」に戻る） */
+/* フェイルセーフで止めたわけ（最後に止めたもの。control_start()・control_restart() で「なし」に戻る） */
 typedef enum {
   CONTROL_FAILSAFE_NONE,      /* まだ止めていない */
   CONTROL_FAILSAFE_POSITION,  /* 位置のずれが大きすぎた */

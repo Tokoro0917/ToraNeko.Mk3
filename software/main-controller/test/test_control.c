@@ -17,6 +17,7 @@
  *      斜めの直進では、柱や壁が見えていないときに、45° ずらした向き（45°・135° …）へ戻す。
  *      壁を見ないで戻すとき（ターンの調整）は、補正を切っていても戻す。基準の向きを 45° 回すと、置いた向きが斜めになる
  *   8. 目標の向き：スタートを 0° として持ち続ける。ターンで回り足りなかった分は、次の直進でも角度のずれとして残り、戻す
+ *   9. 45° ごとの迷路の向きからのずれ（大回り・斜めのターンで、曲がる角度を直すのに使う）
  */
 #include <math.h>
 #include <stdbool.h>
@@ -36,6 +37,16 @@
 #include "drv/wall.h"
 #include "sys/failsafe.h"
 #include "sys/log.h"
+#include "drv/irq.h"
+
+/* 割り込みを止める・戻す（drv/irq.h）。PC では割り込みがないので、何もしない */
+void irq_disable(void)
+{
+}
+
+void irq_enable(void)
+{
+}
 
 static int s_fail_count = 0;
 
@@ -64,6 +75,17 @@ float odometry_get_speed_mm_s(void)
 float odometry_get_distance_mm(void)
 {
   return s_fake_distance_mm;
+}
+
+/* 左右のタイヤの速さ（走行ログに残すだけなので、テストでは測った速さと同じ） */
+float odometry_get_left_speed_mm_s(void)
+{
+  return s_fake_speed_mm_s;
+}
+
+float odometry_get_right_speed_mm_s(void)
+{
+  return s_fake_speed_mm_s;
 }
 
 static float s_fake_angle_deg = 0.0f;  /* 仮のジャイロが答える角度（テストで決める） */
@@ -570,6 +592,33 @@ static void test_target_heading(void)
   s_fake_angle_deg = 0.0f;
 }
 
+/* 9. 45° ごとの迷路の向きからのずれ（目標の向きで見る） */
+static void test_heading_error_45(void)
+{
+  printf("[9] 目標の向きの、45° ごとの迷路の向きからのずれ（大回り・斜めのターンで、曲がる角度を直すのに使う）\n");
+  /* 制御を 0° で始めると、目標の向きも迷路の向きの基準も 0°。基準を回して、目標の向きをずらしたのと同じにする */
+  s_fake_angle_deg = 0.0f;
+  reset();
+  control_turn_heading_reference(-1.5f);  /* 基準が −1.5° → 目標の向き 0° は、北から +1.5° */
+  float straight_left = control_get_heading_error_45_deg();
+  reset();
+  control_turn_heading_reference(-43.0f);  /* 目標の向き 0° は、基準から 43°（斜め 45° から −2°） */
+  float diagonal_right = control_get_heading_error_45_deg();
+  reset();
+  control_turn_heading_reference(91.0f);  /* 目標の向き 0° は、基準から −91°（東 −90° から −1°） */
+  float west_right = control_get_heading_error_45_deg();
+  /* ジャイロの角度は見ない（ジャイロと目標の差は、角度のフィードバックが直すため） */
+  reset();
+  s_fake_angle_deg = 2.0f;
+  float gyro_only = control_get_heading_error_45_deg();
+  s_fake_angle_deg = 0.0f;
+  printf("  +1.5° → %.2f、43° → %.2f、−91° → %.2f、ジャイロだけ 2° → %.2f\n", straight_left, diagonal_right, west_right, gyro_only);
+  check(nearly_equal(straight_left, 1.5f), "目標の向きが北から +1.5° なら、+1.5（左を向いている）");
+  check(nearly_equal(diagonal_right, -2.0f), "目標の向きが 43° なら、斜め（45°）から −2°（右を向いている）");
+  check(nearly_equal(west_right, -1.0f), "目標の向きが −91° なら、東（−90°）から −1°");
+  check(nearly_equal(gyro_only, 0.0f), "ジャイロだけがずれていても（目標の向きは 0°）、ずれは 0");
+}
+
 int main(void)
 {
   test_normal();
@@ -580,6 +629,7 @@ int main(void)
   test_diag_control();
   test_heading_hold();
   test_target_heading();
+  test_heading_error_45();
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

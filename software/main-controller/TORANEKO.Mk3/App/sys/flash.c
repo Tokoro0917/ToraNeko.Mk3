@@ -45,8 +45,12 @@
 
 #include "ctrl/wall_ctrl.h"
 #include "drv/flash_memory.h"
+#include "drv/wall.h"
 #include "drv/led.h"
 #include "maze/maze_map.h"
+#include "sys/scheduler.h"
+
+#define WALL_IDLE_WAIT_LOOPS 200000  /* Flash を消す前に、壁センサの測定が終わるのを待つ回数の上限（Debug のビルドで数十 ms） */
 
 #define GOAL_MARK_OLD 0x474F4131  /* 2026-11-10 より前の形（ゴールだけ）の目印（"GOA1" の文字コード） */
 #define GOAL_MARK_V2 0x474F4132   /* 2026-11-10 の途中の形（ゴールと倍率）の目印（"GOA2" の文字コード） */
@@ -86,13 +90,25 @@ static void show_saving(bool on)
  * 順に書く・読む
  * ------------------------------------------------------------------------- */
 
-/* 保存場所 area を消して、先頭から書き始める */
+/* 保存場所 area を消して、先頭から書き始める。
+ * 消しているあいだ（1〜2 秒）は CPU が止まり、割り込みも動かない。壁センサの測定の途中（LED を点けているところ）で
+ * 止まると、LED が点いたままになり、続けて流してよい電流（100mA）より大きい電流が 1〜2 秒流れる。
+ * そこで、制御周期の割り込みを止めて、測定が終わる（LED が消える）のを待ってから消し、消し終わったら動かし直す
+ * （2026-12-02 のレビューで見つけた） */
 static void start_writing(flash_area_t area)
 {
   s_area = area;
   s_index = 0;
   s_sum = 0;
+  scheduler_stop();
+  /* 測定は 0.2ms ほどで終わる（DMA の割り込みで進むので、ここで待っていても進む）。
+   * 万一終わらなくても止まり続けないように、WALL_IDLE_WAIT_LOOPS 回（数十 ms）で待つのをやめる */
+  int wait_count = 0;
+  while (wall_is_measuring() && wait_count < WALL_IDLE_WAIT_LOOPS) {
+    wait_count = wait_count + 1;
+  }
   s_write_ok = flash_memory_erase(area);
+  scheduler_start();
 }
 
 /* 次の語に数を 1 つ書いて、合計に足す */

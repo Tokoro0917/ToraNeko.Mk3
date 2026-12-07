@@ -252,15 +252,18 @@ static void print_search_wait(void)
 {
   uint32_t wait_us = run_get_longest_wait_us();
   if (wait_us > 0) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);  /* 前に出した一覧で送信待ちバッファが一杯でも、文字を捨てないように */
     printf("Search: longest wait between moves %lu us\r\n", wait_us);
   }
   if (run_get_front_correction_count() > 0) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Search: front correction %d times, average %.1f mm, min %.1f mm, max %.1f mm (applied=%d)\r\n",
            run_get_front_correction_count(), run_get_front_correction_average_mm(), run_get_front_correction_min_mm(),
            run_get_front_correction_max_mm(), FRONT_CORRECTION_ENABLE);
     print_front_correction_list();
   }
   if (wall_ctrl_get_too_close_count() > 0) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Search: side wall too close %d times, nearest %.1f mm (aligned=%d)\r\n",
            wall_ctrl_get_too_close_count(), wall_ctrl_get_too_close_min_mm(), SIDE_ALIGN_ENABLE);
   }
@@ -271,23 +274,29 @@ static void print_search_wait(void)
 static void print_move_result(void)
 {
   if (s_result.kind == RESULT_STRAIGHT) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Straight: target %.1f mm, encoder %.1f mm, angle %.2f deg\r\n",
            s_result.target, s_result.moved_mm, s_result.turned_deg);
   } else if (s_result.kind == RESULT_PIVOT) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Pivot: target %.1f deg, gyro %.2f deg, moved %.2f mm\r\n",
            s_result.target, s_result.turned_deg, s_result.moved_mm);
   } else if (s_result.kind == RESULT_SLALOM) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Slalom: target %.1f deg, gyro %.2f deg, encoder %.1f mm\r\n",
            s_result.target, s_result.turned_deg, s_result.moved_mm);
   } else if (s_result.kind == RESULT_ACCEL) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Accel test (suction %.1f V): accel %.0f mm/s2, target %.1f mm, encoder %.1f mm, angle %.2f deg\r\n",
            s_result.suction_v, s_result.target, ACCEL_TEST_DISTANCE_MM, s_result.moved_mm, s_result.turned_deg);
   } else {
     return;  /* 調整の動きは、まだ何も走らせていない */
   }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
   printf("  position error %.2f mm, angle error %.2f deg\r\n",
          s_result.position_error_mm, s_result.angle_error_deg);
   if (s_result.failsafe) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("  stopped by failsafe\r\n");
   }
 }
@@ -297,12 +306,16 @@ static void print_failsafe_reason(void)
 {
   control_failsafe_reason_t reason = control_get_failsafe_reason();
   if (reason == CONTROL_FAILSAFE_POSITION) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Failsafe: position error too large\r\n");
   } else if (reason == CONTROL_FAILSAFE_ANGLE) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Failsafe: angle error too large\r\n");
   } else if (reason == CONTROL_FAILSAFE_SLOW) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Failsafe: much slower than target (hit something)\r\n");
   } else if (reason == CONTROL_FAILSAFE_STALL) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Failsafe: not moving while running (pushing a wall)\r\n");
   }
 }
@@ -317,10 +330,12 @@ void adjust_print_last_result(void)
       && control_get_failsafe_reason() == CONTROL_FAILSAFE_NONE) {
     return;
   }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
   printf("\r\n#BEGIN RESULT\r\n");
   print_move_result();
   print_search_wait();
   print_failsafe_reason();
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
   printf("#END RESULT\r\n");
 }
 
@@ -457,6 +472,11 @@ void adjust_uturn(void)
 {
   imu_remeasure_offset();  /* ジャイロのゼロ点を測り直す（約 0.5 秒） */
   log_start(UTURN_LOG_INTERVAL_MS);
+  /* 今の向きを迷路の向きの基準にして、制御を始める（run_search_go_from_center() は control_restart() で、基準を
+   * そのまま使うので、ここで決めておかないと、前に走らせたモードの基準が残る。2026-12-02 のレビューで、
+   * モード3 No.5〜9 のあとだと基準が 45° ずれたまま走るのを見つけた） */
+  control_start();
+  control_set_heading_hold(true);  /* 探索と同じく、使える横の壁がないときは向きを迷路の向きに戻す */
   control_set_wall_control(true);  /* 探索と同じく、横の壁に沿って走る補正を入れる */
   run_search_go_from_center(RUN_TURN_NONE);   /* 次の区画の入口へ（前に壁がなければ、そのまま発進） */
   run_search_stop_at_center();                /* 行き止まりの区画のまん中で止まる */

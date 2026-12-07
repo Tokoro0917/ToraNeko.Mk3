@@ -14,7 +14,7 @@
  *
  * ■ 処理時間の記録
  * 毎回、TIM5（µs）で「始まった時刻」と「終わった時刻」を読み、かかった時間と、前の回からの間隔を記録する。
- * app.c が 1 秒ごとに scheduler_take_stats() で取り出して、シリアルに出す。
+ * scheduler_take_stats() で取り出せる（今は、どこからも呼んでいない。処理時間を調べたくなったら、メインの処理から呼んで出す）。
  *
  * ■ 割り込みの中で気をつけること
  * - 割り込みの中では printf や待ち（timebase_wait_ms）を使わない。SysTick（ms を数える割り込み）は
@@ -101,7 +101,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   }
 }
 
-/* 制御周期の割り込みを始める。timebase_init() のあとに 1 回だけ呼ぶ */
+/* 制御周期の割り込みを始める。timebase_init() のあとに呼ぶ（scheduler_stop() で止めたあと、また動かすときも呼ぶ） */
 void scheduler_start(void)
 {
   /* 何回数えたら割り込むか（周期）を CTRL_FREQ_HZ から決める。2kHz なら 1000000 ÷ 2000 = 500 回。
@@ -110,7 +110,13 @@ void scheduler_start(void)
   HAL_TIM_Base_Start_IT(&htim11);  /* _IT は「割り込みありで」動かす */
 }
 
-/* 前に取り出してからの記録を stats に入れて、記録を 0 から取り直す。メインの処理（app.c）から呼ぶ */
+/* 制御周期の割り込みを止める（Flash を消す前。sys/flash.c）。また動かすときは scheduler_start() を呼ぶ */
+void scheduler_stop(void)
+{
+  HAL_TIM_Base_Stop_IT(&htim11);
+}
+
+/* 前に取り出してからの記録を stats に入れて、記録を 0 から取り直す。メインの処理から呼ぶ（今は呼んでいるところがない。先頭のコメント） */
 void scheduler_take_stats(scheduler_stats_t *stats)
 {
   /* 写しているあいだに割り込みが入ると、半分だけ新しい記録になるので、割り込みを少しのあいだ止める。

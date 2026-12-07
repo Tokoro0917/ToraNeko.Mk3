@@ -124,6 +124,15 @@ void wall_start_measure(void)
   start_conversion_after_wait();
 }
 
+/* 測定の途中か（LED を点けているかもしれないあいだは true）。Flash を消す前に、終わるのを待つのに使う（sys/flash.c） */
+bool wall_is_measuring(void)
+{
+  if (s_stage == STAGE_IDLE) {
+    return false;
+  }
+  return true;
+}
+
 /* AD 変換の結果を DMA が書き終えたときに、HAL が呼ぶ関数（流れは先頭のコメント） */
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {

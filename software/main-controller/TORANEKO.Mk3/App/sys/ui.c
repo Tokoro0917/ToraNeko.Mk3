@@ -251,21 +251,6 @@ void ui_wait_ms(uint32_t wait_ms)
  * 待つ
  * ------------------------------------------------------------------------- */
 
-/* 前センサに手がかざされる（want_hand が true）、または手が離れる（false）まで待つ。
- * HAND_STABLE_COUNT 回続けて同じ値を読んだら、そうなったとみなす */
-static void wait_hand(bool want_hand)
-{
-  int stable_count = 0;
-  while (stable_count < HAND_STABLE_COUNT) {
-    if (wall_ctrl_is_hand_front() == want_hand) {
-      stable_count = stable_count + 1;
-    } else {
-      stable_count = 0;
-    }
-    ui_wait_ms(UI_POLL_MS);
-  }
-}
-
 /* スイッチが離されるまで待つ（離されたかは ui_switch_pushed() が覚えている s_switch_state で見る） */
 static void wait_switch_released(void)
 {
@@ -275,11 +260,37 @@ static void wait_switch_released(void)
   }
 }
 
+/* 前センサから手が離れる（HAND_STABLE_COUNT 回続けて「手なし」を読む）か、スイッチが押されて離されるまで待つ。
+ * 区画のまん中で前に壁があると、前センサは壁を手と読むので、手が離れたことがわからない。そのときはスイッチで進める
+ * （2026-12-02 のレビューで見つけた。それまでは、機体を持ち上げるまで止まったままだった） */
+static void wait_hand_gone_or_switch(void)
+{
+  /* スイッチを押したままここに来たとき（決定のスイッチを押したまま、前の壁を手と読んだときなど）は、離したら進む */
+  if (s_switch_state) {
+    wait_switch_released();
+    return;
+  }
+  int stable_count = 0;
+  while (stable_count < HAND_STABLE_COUNT) {
+    if (ui_switch_pushed()) {
+      wait_switch_released();
+      return;
+    }
+    if (wall_ctrl_is_hand_front()) {
+      stable_count = 0;
+    } else {
+      stable_count = stable_count + 1;
+    }
+    ui_wait_ms(UI_POLL_MS);
+  }
+}
+
 /* スタート待ち（MODES.md の 2 の 3〜5）。走り出してよくなったら true、選び直すなら false。
  *   1. 選んだモードと No. を点滅させて、前センサに手がかざされるのを待つ。
  *      スイッチを短く押して離したら false（選び直し）。SWITCH_START_MS 以上押し続けたら、手のかわりにスタートする
  *      （区画のまん中で前に壁があると、前センサは壁を見ていて、手をかざして離したのがわからない。2026-11-02 に足した）
- *   2. 手がかざされたら（スイッチを押し続けたら）7 個全部を点けて、手が離れる（スイッチが離される）のを待つ
+ *   2. 手がかざされたら（スイッチを押し続けたら）7 個全部を点けて、手が離れる（スイッチが離される）のを待つ。
+ *      手がかざされたときは、スイッチを押して離しても進む（前に壁があると、壁を手と読んで、ここから進めないため）
  *   3. 全部消して、1 秒待ってから true（このあいだに、走り出す処理がジャイロの 0 点を測り直す） */
 bool ui_wait_start(int mode, int number)
 {
@@ -326,9 +337,9 @@ bool ui_wait_start(int mode, int number)
     ui_wait_ms(UI_POLL_MS);
   }
 
-  /* 2. 全部点けて、手が離れるのを待つ */
+  /* 2. 全部点けて、手が離れる（またはスイッチが押されて離される）のを待つ */
   ui_all_on();
-  wait_hand(false);
+  wait_hand_gone_or_switch();
 
   /* 3. 全部消して、1 秒待つ */
   ui_all_off();

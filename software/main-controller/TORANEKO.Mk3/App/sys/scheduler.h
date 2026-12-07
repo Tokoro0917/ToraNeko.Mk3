@@ -16,6 +16,7 @@ typedef struct {
 } scheduler_stats_t;
 
 void scheduler_start(void);
+void scheduler_stop(void);
 void scheduler_take_stats(scheduler_stats_t *stats);
 
 #endif /* SYS_SCHEDULER_H */

@@ -56,6 +56,7 @@ set(APP_SOURCES
     App/drv/fan.c
     App/drv/flash_memory.c
     App/drv/imu.c
+    App/drv/irq.c
     App/drv/led.c
     App/drv/motor.c
     App/drv/switch.c

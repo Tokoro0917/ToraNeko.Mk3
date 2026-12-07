@@ -38,8 +38,8 @@
  * No.4〜12 は「直線 ＋ ターン 1 つ」ごとの時間で数える（KOGUMA の #100）ので、ターンの種類ごとの時間の違いまで比べる。
  * 時間を数えるときは、どのターンも FAST_TURN_SPEED_MM_S（500mm/s）で曲がるとして数える（本当はターンごとに速さが違うが、
  * 直線の時間が前後のターンの速さで変わり、ダイクストラで数えにくいため。ターンの形はどれも同じなので、選ぶ道はあまり変わらない）。
- * No.6 は、ターンが 7 つとも 1000mm/s なので、T1000_PATH_TURN_SPEED_MM_S（1000mm/s）で数える。
- * No.7 は、いちばん遅いターン（きついターン）の 1000mm/s で数える（T1200_PATH_TURN_SPEED_MM_S）。
+ * No.6〜12 は、その組のいちばん遅いターンの速さで数える（No.6 は T1000_、No.7・8 は T1200_、No.9・10 は T1300_、
+ * No.11・12 は T1400_PATH_TURN_SPEED_MM_S。config/turn_params.h）。
  *
  * ■ ゴールで止まるところ（2026-11-10。作者の案。No.1〜12 とも）
  * 経路は、ゴールの最初の区画のまん中で終わる。ゴールは 2×2 なので、そこから同じ向きにもう 1 区画進んでも、まだゴールの中にいる。
@@ -343,8 +343,8 @@ static float diag_accel_mm_s2(int number)
   return set_diag_accel_mm_s2(number);
 }
 
-/* No. ごとの、ターンの値の組（No.6 は組 2〈7 つとも 1000mm/s〉、No.7 は組 3〈ゆるいターン 1200mm/s・きついターン 1000mm/s〉、
- * ほかは組 1。ctrl/run.c の run_fast_set_turn_set()） */
+/* No. ごとの、ターンの値の組（No.6 は組 2、No.7・8 は組 3、No.9・10 は組 5、No.11・12 は組 6、ほかは組 1。
+ * 組の中身は config/turn_params.h の「■ ターンの組」。ctrl/run.c の run_fast_set_turn_set()） */
 static int turn_set_of(int number)
 {
   if (number == 6) {
@@ -714,7 +714,7 @@ shortest_result_t shortest_run(int number, int goal_x, int goal_y)
   if (uses_diagonal(number)) {
     start_suction(number);
   }
-  run_fast_set_turn_set(turn_set_of(number));  /* No.6 は組 2、No.7 は組 3 で曲がる */
+  run_fast_set_turn_set(turn_set_of(number));  /* No. ごとの組で曲がる（turn_set_of()） */
   run_fast_start();  /* ジャイロのゼロ点を測り直してから、制御を始める（No.4〜12 は、吸ったまま測る） */
   if (uses_diagonal(number)) {
     run_diagonal_path(number);
