@@ -491,7 +491,7 @@ def marker_to_maze(frame_index, lens, pose, marker):
 
 def robot_aruco_to_maze(frame_index, lens, pose, corners):
     """機体の ARマーカーの 4 つの角（画素）を、マーカーの高さの面の mm に直す。(コマの番号, まん中の x, y, 向き) を返す。
-    マーカーの絵の上の辺が機体の前なので、下の辺のまん中 → 上の辺のまん中 の向きが、機体の向き"""
+    マーカーの絵の上の辺が機体の前。向きは「下の辺 → 上の辺」と「左の辺 → 右の辺」の 2 とおりで求めて合わせる"""
     points = []
     for corner in corners:
         points.append(picture_to_maze(lens, pose, corner[0], corner[1], ROBOT_MARKER_HEIGHT_MM))
@@ -502,7 +502,20 @@ def robot_aruco_to_maze(frame_index, lens, pose, corners):
     rear_y = (bottom_left[1] + bottom_right[1]) / 2.0
     center_x = (front_x + rear_x) / 2.0
     center_y = (front_y + rear_y) / 2.0
-    return (frame_index, center_x, center_y, heading_deg(front_x, front_y, rear_x, rear_y))
+    # 向きは 2 とおりで求めて、足し合わせる（角の位置の小さなずれが打ち消し合う。
+    # 下の辺 → 上の辺だけで求めると、にせの動画で機体の向きによって 1° くらいずれた）
+    # 1) 下の辺のまん中 → 上の辺のまん中（前向き）
+    forward_x = front_x - rear_x
+    forward_y = front_y - rear_y
+    # 2) 左の辺のまん中 → 右の辺のまん中（右向き）を、左に 90° 回して前向きにする。
+    #    (右向きの x, y) を左に 90° 回すと (−y, x) になる
+    left_x = (top_left[0] + bottom_left[0]) / 2.0
+    left_y = (top_left[1] + bottom_left[1]) / 2.0
+    right_x = (top_right[0] + bottom_right[0]) / 2.0
+    right_y = (top_right[1] + bottom_right[1]) / 2.0
+    forward_x = forward_x - (right_y - left_y)
+    forward_y = forward_y + (right_x - left_x)
+    return (frame_index, center_x, center_y, heading_deg(center_x + forward_x, center_y + forward_y, center_x, center_y))
 
 
 def save_check_image(path, frame, lens, pose, markers, thresh):
