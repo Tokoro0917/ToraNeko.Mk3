@@ -45,6 +45,16 @@
  * 長いので、横の壁に沿う補正を入れる（2026-11-21。作者の依頼。距離はエンコーダで測るので、補正を入れても距離の測り方は変わらない）。
  * 走行ログは 3ms ごとなので、途中で記録がいっぱいになるが、走りは続ける
  *
+ * ■ モード6 No.7 ジャイロの倍率を測る（adjust_gyro_scale。2026-12-07。KOGUMA-Mk4 の BRINGUP.md の 7 章から）
+ *   1. 机の上に、まっすぐな板か定規を置き、機体のお尻（または横）をぴったり当てて置く。スタート待ちの手は、機体に触らずにかざす
+ *   2. 走り出す合図のあと、ジャイロのゼロ点を測る（約 0.5 秒。動かさない）。測り終わると、LED が全部消える
+ *   3. 機体を机に置いたまま、上から見て左回りに 10 回転させる（手で、ゆっくり。速さは何でもよい）。1 回転ごとに LED が 1 個ずつ点く
+ *      （7 回転より先は 7 個のまま）
+ *   4. もう一度、同じ板にぴったり当てて、スイッチをそっと押す。そのときのジャイロの角度を覚える
+ *   5. 倍率 = 今の倍率 × 3600 ÷ 測った角度。モード7 No.1 の RESULT に「Gyro scale: turned … deg, scale now …, new scale …」と出るので、
+ *      new scale を config/robot_params.h の GYRO_SCALE に書いて、書き込み直す。もう一度測って、turned が 3600 ± 4（0.1%）に入ればよい
+ *   右回り（角度が −）でも測れる（倍率は角度の大きさで出す）。5 回転（1800°）より少ないときは、測り直す（RESULT に NG と出す）
+ *
  * ■ モード6 No.2 壁に沿って直進（adjust_straight_along_wall）
  * 区画のまん中から 4 区画（360mm）を、探索の速さ（300mm/s）で、横の壁に沿って走る補正を入れて走って止まる。
  *   - 左右に壁がある通路で、少し左か右に寄せて（または少し斜めに）置いて走らせ、まん中に戻るかを見る
@@ -91,6 +101,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "config/robot_params.h"
 #include "config/run_params.h"
 #include "ctrl/control.h"
 #include "ctrl/odometry.h"
@@ -109,6 +120,9 @@
 #include "sys/ui.h"
 
 #define RESULT_LINE_LENGTH_MAX 120  /* RESULT の 1 行の長さの上限 [文字]。出す前に、送信待ちバッファにこれだけの空きを待つ */
+#define GYRO_SCALE_TURN_DEG     3600.0f  /* ジャイロの倍率を測るときに、手で回す角度 [deg]（10 回転） */
+#define GYRO_SCALE_MIN_TURN_DEG 1800.0f  /* これより少ししか回していなければ、倍率を出さない [deg]（5 回転） */
+#define GYRO_SCALE_POLL_MS      20       /* 回した数を LED に出し直す間隔 [ms] */
 
 #define STRAIGHT_DISTANCE_MM  280.0f   /* 走る距離 [mm]（スタートから 4 区画目のまん中まで：10 + 3 × 90） */
 #define STRAIGHT_LONG_DISTANCE_MM 1360.0f  /* 長い直進で走る距離 [mm]（スタートから 16 区画目のまん中まで：10 + 15 × 90。モード6 No.6） */
@@ -137,6 +151,7 @@ typedef enum {
   RESULT_PIVOT,      /* その場旋回 */
   RESULT_SLALOM,     /* スラローム */
   RESULT_ACCEL,      /* 加速度テスト（吸引あり・なし） */
+  RESULT_GYRO_SCALE, /* ジャイロの倍率（モード6 No.7） */
 } result_kind_t;
 
 typedef struct {
@@ -270,6 +285,25 @@ static void print_search_wait(void)
   print_edge_list();
 }
 
+/* ジャイロの倍率（モード6 No.7）の結果を 1 行出す。手で回した角度と、今の倍率と、新しい倍率 */
+static void print_gyro_scale_result(void)
+{
+  float turned_deg = s_result.turned_deg;
+  if (turned_deg < 0.0f) {
+    turned_deg = -turned_deg;  /* 右回りでも、大きさで比べる */
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  if (turned_deg < GYRO_SCALE_MIN_TURN_DEG) {
+    printf("Gyro scale: turned %.1f deg (NG: turn 10 times and measure again), scale now %.5f\r\n",
+           s_result.turned_deg, GYRO_SCALE);
+    return;
+  }
+  /* 新しい倍率 = 今の倍率 × 本当に回った角度（3600°）÷ ジャイロで測った角度 */
+  float new_scale = GYRO_SCALE * GYRO_SCALE_TURN_DEG / turned_deg;
+  printf("Gyro scale: turned %.1f deg (target 3600.0), scale now %.5f, new scale %.5f\r\n",
+         s_result.turned_deg, GYRO_SCALE, new_scale);
+}
+
 /* 最後に走らせた動き（直進・その場旋回・スラローム）の結果を出す。まだ何も走らせていなければ何も出さない */
 static void print_move_result(void)
 {
@@ -285,6 +319,9 @@ static void print_move_result(void)
     uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Slalom: target %.1f deg, gyro %.2f deg, encoder %.1f mm\r\n",
            s_result.target, s_result.turned_deg, s_result.moved_mm);
+  } else if (s_result.kind == RESULT_GYRO_SCALE) {
+    print_gyro_scale_result();
+    return;  /* 走っていないので、位置・角度のずれは出さない */
   } else if (s_result.kind == RESULT_ACCEL) {
     uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Accel test (suction %.1f V): accel %.0f mm/s2, target %.1f mm, encoder %.1f mm, angle %.2f deg\r\n",
@@ -584,6 +621,46 @@ void adjust_suction_force(void)
     }
   }
   fan_stop();
+  ui_all_off();
+  ui_signal_ok();
+}
+
+/* ---------------------------------------------------------------------------
+ * モード6 No.7 ジャイロの倍率を測る（2026-12-07。流れは先頭のコメント）
+ * ------------------------------------------------------------------------- */
+
+/* 何回転したか（turned_deg の大きさ ÷ 360 の整数部分）だけ、LED を 1 から点ける（7 回転より先は 7 個のまま） */
+static void show_turn_count(float turned_deg)
+{
+  if (turned_deg < 0.0f) {
+    turned_deg = -turned_deg;
+  }
+  int turns = (int)(turned_deg / 360.0f);  /* (int) で小数を切り捨てる（3.9 回転なら 3） */
+  for (int led = 1; led <= 7; led++) {
+    if (led <= turns) {
+      led_set(led, true);
+    } else {
+      led_set(led, false);
+    }
+  }
+}
+
+/* モード6 No.7：ジャイロのゼロ点を測り、手で回した角度を、スイッチが押されるまで数える。押されたときの角度を覚える */
+void adjust_gyro_scale(void)
+{
+  ui_all_off();
+  imu_remeasure_offset();  /* 動かさずにゼロ点を測る（約 0.5 秒）。角度は 0 に戻る */
+  while (!ui_switch_pushed()) {
+    show_turn_count(imu_get_angle_deg());
+    ui_wait_ms(GYRO_SCALE_POLL_MS);
+  }
+  s_result.kind = RESULT_GYRO_SCALE;
+  s_result.target = GYRO_SCALE_TURN_DEG;
+  s_result.turned_deg = imu_get_angle_deg();
+  s_result.moved_mm = 0.0f;
+  s_result.position_error_mm = 0.0f;
+  s_result.angle_error_deg = 0.0f;
+  s_result.failsafe = false;
   ui_all_off();
   ui_signal_ok();
 }
