@@ -55,6 +55,8 @@ typedef struct {
   float battery_v;           /* 電池の電圧 [V] */
   float accel_y_mm_s2;       /* IMU の前後の加速度 Y [mm/s²]（前に速くなるときに + か - かは、加速度テストで確かめる） */
   float angle_target_deg;    /* 目標の向き [deg]（angle と同じく、制御を始めたときを 0°。ctrl/control.c の「目標の向き」） */
+  float left_speed_mm_s;     /* 左のタイヤの速さ [mm/s]（エンコーダ） */
+  float right_speed_mm_s;    /* 右のタイヤの速さ [mm/s]（エンコーダ） */
   log_phase_t phase;         /* 何の動作中か */
 } log_values_t;
 

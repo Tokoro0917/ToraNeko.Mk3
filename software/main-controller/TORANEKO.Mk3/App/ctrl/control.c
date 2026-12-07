@@ -239,6 +239,19 @@ void control_reset_heading_reference(void)
   s_heading_reference_deg = s_heading_reference_deg + heading_error_from_grid_deg(angle_deg);
 }
 
+/* 今の目標の向きの、いちばん近い迷路の向き（基準の向きから 45° ごと。縦横と斜め）からのずれ [deg]（+ なら左を向いている）。
+ * 大回り・斜めのターンを始めるときに、曲がる角度をこの分だけ直して、ターンが迷路の向きでちょうど終わるようにする（ctrl/run.c）。
+ * KOGUMA-Mk4 の App/ctrl/control.c の control_get_heading_error_45_deg() から持ってきた（2026-12-07）。
+ * Mk4 はジャイロの角度で見るが、ToraNeko は目標の向きで見る。ジャイロの角度と目標の向きの差（角度のずれ）は、
+ * 角度のフィードバック（ANGLE_KI）がこれから直すので、ジャイロで見ると、その分を二重に直してしまうため。
+ * 目標の向きで見ると、ターンのあとの目標の向きがちょうど迷路の向きになり、機体はフィードバックでそこへ向く */
+float control_get_heading_error_45_deg(void)
+{
+  float turned_deg = s_target_heading_deg - s_heading_reference_deg;
+  float eighth_count = roundf(turned_deg / 45.0f);  /* roundf は、いちばん近い整数にする（math.h） */
+  return turned_deg - eighth_count * 45.0f;
+}
+
 /* 迷路の向きの基準を、angle_deg だけ回す（+ なら左へ）。斜めに置いて始めるとき（ターンの調整）に、
  * 置いた向きを「迷路の北」ではなく「斜め」とするために使う（ctrl/run.c） */
 void control_turn_heading_reference(float angle_deg)
@@ -572,6 +585,8 @@ static void record_log(void)
   }
   values.angle_deg = imu_get_angle_deg() - s_start_angle_deg;
   values.angle_target_deg = s_target_heading_deg - s_start_angle_deg;  /* 目標の向き（angle の列と同じく、始めたときを 0°） */
+  values.left_speed_mm_s = odometry_get_left_speed_mm_s();    /* 左右のタイヤの速さ（滑ったのか、電圧が足りなかったのかを見る） */
+  values.right_speed_mm_s = odometry_get_right_speed_mm_s();
   values.sensor_left = wall_ctrl_get_left();
   values.sensor_right = wall_ctrl_get_right();
   values.voltage_left_v = s_left_voltage_v;

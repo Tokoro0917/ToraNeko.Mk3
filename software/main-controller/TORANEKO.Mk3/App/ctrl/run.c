@@ -831,6 +831,20 @@ typedef struct {
   float post_mm;            /* 後距離（計算の値 + 実機で足す分） */
 } fast_turn_values_t;
 
+/* 大回り・斜めのターンで、曲がる角度から引く分 [deg]。今の目標の向きの迷路の向き（45° ごと）からのずれを、
+ * ±TURN_HEADING_FIX_LIMIT_DEG の中にしたもの（+ なら左を向いている。ctrl/control.c） */
+static float heading_fix_for_turn_deg(void)
+{
+  float error_deg = control_get_heading_error_45_deg();
+  if (error_deg > TURN_HEADING_FIX_LIMIT_DEG) {
+    error_deg = TURN_HEADING_FIX_LIMIT_DEG;
+  }
+  if (error_deg < -TURN_HEADING_FIX_LIMIT_DEG) {
+    error_deg = -TURN_HEADING_FIX_LIMIT_DEG;
+  }
+  return error_deg;
+}
+
 /* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。
  * 前距離・後距離はまっすぐなので、加速度は何でもよい（速さは変わらない）。横の壁に沿って走る補正は入れない。
  * そのターンの速さ（turn.design_speed_mm_s）より遅いとき（最短走行で 500mm/s で曲がるとき、スタートの直後で
@@ -855,7 +869,11 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left)
   if (failsafe_is_stopped()) {
     return;
   }
-  trajectory_start_slalom(angle_deg, speed_mm_s, turn.omega_deg_s * ratio, turn.alpha_deg_s2 * ratio * ratio);
+  /* 曲がる角度を、今の目標の向きの迷路の向きからのずれの分だけ直して、ターンが迷路の向きでちょうど終わるようにする
+   * （config/turn_params.h の TURN_HEADING_FIX_LIMIT_DEG。KOGUMA-Mk4 の App/ctrl/run.c の fast_turn() から）。
+   * たとえば左を向いて（+1.5°）いて左に 90° 曲がるときは、88.5° だけ曲がる */
+  float heading_fix_deg = heading_fix_for_turn_deg();
+  trajectory_start_slalom(angle_deg - heading_fix_deg, speed_mm_s, turn.omega_deg_s * ratio, turn.alpha_deg_s2 * ratio * ratio);
   wait_until_done();
   if (failsafe_is_stopped()) {
     return;
