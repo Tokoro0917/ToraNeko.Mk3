@@ -1,0 +1,3 @@
+#BEGIN RESULT
+Gyro scale: turned 3598.1 deg (target 3600.0), scale now 1.00397, new scale 1.00450
+#END RESULT
