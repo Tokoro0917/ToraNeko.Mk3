@@ -54,6 +54,11 @@
  *   5. 倍率 = 今の倍率 × 3600 ÷ 測った角度。モード7 No.1 の RESULT に「Gyro scale: turned … deg, scale now …, new scale …」と出るので、
  *      new scale を config/robot_params.h の GYRO_SCALE に書いて、書き込み直す。もう一度測って、turned が 3600 ± 4（0.1%）に入ればよい
  *   右回り（角度が −）でも測れる（倍率は角度の大きさで出す）。5 回転（1800°）より少ないときは、測り直す（RESULT に NG と出す）
+ *   6. 2026-12-08 から、次の行に「Wheels: left … mm, right … mm, tread from wheels … mm」も出す。回しているあいだに左右のタイヤが
+ *      進んだ距離と、そこから求めたトレッド幅（(右 − 左) ÷ 回った角度 [rad]）。走行ログでは、ターン中の左右の速さの差が
+ *      トレッド幅 25mm で考えた値の 1.47 倍あったので、手で回したときにどうなるかを見る（25mm くらいなら、モーターで回すときだけ
+ *      タイヤが前後に滑っている。36〜37mm なら、手で回しても同じ）。タイヤが机に付いたまま転がるように回す（持ち上げたり、
+ *      タイヤを机にこすりつけたりしない）
  *
  * ■ モード6 No.2 壁に沿って直進（adjust_straight_along_wall）
  * 区画のまん中から 4 区画（360mm）を、探索の速さ（300mm/s）で、横の壁に沿って走る補正を入れて走って止まる。
@@ -123,6 +128,7 @@
 #define GYRO_SCALE_TURN_DEG     3600.0f  /* ジャイロの倍率を測るときに、手で回す角度 [deg]（10 回転） */
 #define GYRO_SCALE_MIN_TURN_DEG 1800.0f  /* これより少ししか回していなければ、倍率を出さない [deg]（5 回転） */
 #define GYRO_SCALE_POLL_MS      20       /* 回した数を LED に出し直す間隔 [ms] */
+#define DEG_TO_RAD_VALUE        0.0174533f  /* 1° は何ラジアンか（円周率 ÷ 180） */
 
 #define STRAIGHT_DISTANCE_MM  280.0f   /* 走る距離 [mm]（スタートから 4 区画目のまん中まで：10 + 3 × 90） */
 #define STRAIGHT_LONG_DISTANCE_MM 1360.0f  /* 長い直進で走る距離 [mm]（スタートから 16 区画目のまん中まで：10 + 15 × 90。モード6 No.6） */
@@ -163,9 +169,11 @@ typedef struct {
   float angle_error_deg;    /* 終わったときの角度のずれ [deg] */
   bool failsafe;            /* フェイルセーフで止まったか */
   float suction_v;          /* 走ったときの吸引の電圧 [V]（加速度テストだけ。吸引なしなら 0） */
+  float left_moved_mm;      /* 左のタイヤだけで進んだ距離 [mm]（ジャイロの倍率だけ。トレッド幅を見る） */
+  float right_moved_mm;     /* 右のタイヤだけで進んだ距離 [mm]（同じ） */
 } run_result_t;
 
-static run_result_t s_result = {RESULT_NONE, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f};
+static run_result_t s_result = {RESULT_NONE, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f};
 
 /* 今の動き（直進・スラローム）が終わるまで、休まずに待つ。止まらずに次の動きへつなぐときに使う。
  * ui_wait_ms() で 10ms ずつ待つと、そのあいだに機体が 3mm（300mm/s のとき）進んでしまい、
@@ -285,6 +293,21 @@ static void print_search_wait(void)
   print_edge_list();
 }
 
+/* ジャイロの倍率（モード6 No.7）で、手で回したあいだの左右のタイヤの距離と、そこから求めたトレッド幅を 1 行出す。
+ * タイヤが滑らずに転がれば、右 − 左 = トレッド幅 × 回った角度 [rad] になる（左回りなら右が前・左が後ろに回る）。
+ * なので、トレッド幅 = (右 − 左) ÷ 回った角度 [rad]。TREAD_MM（25mm）と同じくらいなら、タイヤの間隔どおりに転がっている。
+ * 2026-12-08 の走行ログでは、ターン中の「左右の速さの差 ÷ 25mm」がジャイロの 1.47 倍あった。手で回しても同じなら
+ * タイヤが床に触れている所の問題、25mm くらいなら、モーターで回すときだけタイヤが前後に滑っている */
+static void print_wheel_tread_result(void)
+{
+  float turned_rad = s_result.turned_deg * DEG_TO_RAD_VALUE;
+  float wheel_difference_mm = s_result.right_moved_mm - s_result.left_moved_mm;
+  float tread_from_wheels_mm = wheel_difference_mm / turned_rad;
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Wheels: left %.1f mm, right %.1f mm, tread from wheels %.2f mm (TREAD_MM %.1f)\r\n",
+         s_result.left_moved_mm, s_result.right_moved_mm, tread_from_wheels_mm, TREAD_MM);
+}
+
 /* ジャイロの倍率（モード6 No.7）の結果を 1 行出す。手で回した角度と、今の倍率と、新しい倍率 */
 static void print_gyro_scale_result(void)
 {
@@ -302,6 +325,7 @@ static void print_gyro_scale_result(void)
   float new_scale = GYRO_SCALE * GYRO_SCALE_TURN_DEG / turned_deg;
   printf("Gyro scale: turned %.1f deg (target 3600.0), scale now %.5f, new scale %.5f\r\n",
          s_result.turned_deg, GYRO_SCALE, new_scale);
+  print_wheel_tread_result();
 }
 
 /* 最後に走らせた動き（直進・その場旋回・スラローム）の結果を出す。まだ何も走らせていなければ何も出さない */
@@ -650,6 +674,8 @@ void adjust_gyro_scale(void)
 {
   ui_all_off();
   imu_remeasure_offset();  /* 動かさずにゼロ点を測る（約 0.5 秒）。角度は 0 に戻る */
+  float start_left_mm = odometry_get_left_distance_mm();    /* 回し始める前の、左右のタイヤの距離を覚えておく */
+  float start_right_mm = odometry_get_right_distance_mm();
   while (!ui_switch_pushed()) {
     show_turn_count(imu_get_angle_deg());
     ui_wait_ms(GYRO_SCALE_POLL_MS);
@@ -661,6 +687,8 @@ void adjust_gyro_scale(void)
   s_result.position_error_mm = 0.0f;
   s_result.angle_error_deg = 0.0f;
   s_result.failsafe = false;
+  s_result.left_moved_mm = odometry_get_left_distance_mm() - start_left_mm;
+  s_result.right_moved_mm = odometry_get_right_distance_mm() - start_right_mm;
   ui_all_off();
   ui_signal_ok();
 }
