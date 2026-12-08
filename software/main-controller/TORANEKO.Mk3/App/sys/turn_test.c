@@ -64,6 +64,13 @@
  * (0, 0) の東・(1, 0) の北・(1, 1) の東・(2, 1) の北・(2, 2) の東・(3, 2) の北）には壁を置かず、7 区画のほかの辺には
  * 全部壁を置く。止まるのは (3, 2) の北の辺のまん中。
  * 迷路の外の壁（南の端）にお尻が当たるので、迷路の角ではなく、まん中のあいているところに作る。
+ *
+ * ■ 滑りを測る走行（No.10〜12。2026-12-08。作者の依頼。akiaki96 さんの Qiita の記事「スラロームの調整」のやり方）
+ * 大回り 90°・180° を、決めた速さより遅く走らせる。遅く走っても、fast_turn() が同じ形で曲がる（ctrl/run.c）ので、
+ * 滑らなければ止まる位置は No.1・2 と同じになる。速さを変えたときの止まる位置のずれから、滑りの式の係数を
+ * tools/turn_fit.py で求め、7 つのターンの前距離・後距離に足す分を計算する（MODES.md のモード3）。
+ *   No.10：大回り 90° を 300mm/s   No.11：大回り 90° を 500mm/s   No.12：大回り 180° を 300mm/s
+ * 置き方・止まれば合っている位置は No.1・2 と同じ。走行ログは 2ms ごと（2 秒ぶん。遅いので 1ms では止まるまで残らない）。
  */
 #include "sys/turn_test.h"
 
@@ -86,6 +93,10 @@
 #define TURN_TEST_SUCTION_WAIT_MS 500      /* 吸引を上げてから、走り出す前に待つ時間 [ms]（ファンの回り方を落ち着かせる） */
 #define DIAG_TEST_STEPS           6        /* 斜めの直進のテスト（No.8・9）で進む、斜めの直進の数（6 つで 382mm） */
 #define DIAG_TEST_SPEED_MM_S      SHORTEST4_DIAG_MAX_SPEED_MM_S  /* 同じく、速さ [mm/s]（最短走行 No.4 の斜めと同じ 800） */
+#define SLIP_TEST_LOG_INTERVAL_MS 2        /* 滑りを測る走行（No.10〜12）の走行ログの間隔 [ms]。遅く走るので 1 秒では
+                                              止まるまで残らない。2ms で 2 秒ぶん */
+#define SLIP_TEST_SLOW_MM_S       300.0f   /* 滑りを測る走行の、遅いほうの速さ [mm/s]（No.10・12） */
+#define SLIP_TEST_MIDDLE_MM_S     500.0f   /* 同じく、まん中の速さ [mm/s]（No.11） */
 
 /* 吸引を上げ、制御とログを始める（まだ動かない）。start_on_diagonal は、北東を向けて置いたか（No.5〜9） */
 static void prepare(bool start_on_diagonal)
@@ -191,9 +202,39 @@ static void run_diag_test(bool use_correction)
   signal_end();
 }
 
-/* モード3 No.number のターンを走らせる（流れは先頭のコメント）。No.8・9 は斜めの直進のテスト */
+/* No.10〜12：滑りを測る走行（先頭のコメントの「■ 滑りを測る走行」）。
+ * 大回り turn（90° か 180°）を、決めた速さより遅い speed_mm_s で、左に 1 つ走る。置き方・止まる位置は No.1・2 と同じ */
+static void run_slip_test(run_fast_turn_t turn, float speed_mm_s)
+{
+  prepare(false);
+  log_start(SLIP_TEST_LOG_INTERVAL_MS);  /* 遅いので、止まるまで残るように 2ms ごとにし直す */
+  approach_from_start(speed_mm_s);
+  /* 決めた速さより遅いので、fast_turn() が最高角速度を k 倍・角加速度を k² 倍にして、同じ形で曲がる（ctrl/run.c） */
+  run_fast_turn(turn, true, speed_mm_s);
+  run_fast_end_open_area();
+  stop_after_cell(speed_mm_s);
+  fan_stop();
+  run_fast_set_diag_correction(true);  /* ふつうの「入れる」に戻す（最短走行のため） */
+  run_fast_set_turn_set(1);            /* 組 1 に戻す */
+  signal_end();
+}
+
+/* モード3 No.number のターンを走らせる（流れは先頭のコメント）。No.8・9 は斜めの直進のテスト、
+ * No.10〜12 は滑りを測る走行 */
 void turn_test_run(int number)
 {
+  if (number == 10) {
+    run_slip_test(RUN_FAST_TURN_BIG90, SLIP_TEST_SLOW_MM_S);
+    return;
+  }
+  if (number == 11) {
+    run_slip_test(RUN_FAST_TURN_BIG90, SLIP_TEST_MIDDLE_MM_S);
+    return;
+  }
+  if (number == 12) {
+    run_slip_test(RUN_FAST_TURN_BIG180, SLIP_TEST_SLOW_MM_S);
+    return;
+  }
   if (number == 8) {
     run_diag_test(false);
     return;

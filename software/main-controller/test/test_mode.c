@@ -1005,8 +1005,8 @@ static void test_turn_test(void)
   mode_run_once();
 
   check(s_turn_test_count == 1 && s_turn_test_number == 7, "モード3 No.7 で、ターンのテストが No.7 で 1 回呼ばれる");
-  check(mode_has_action(3, 1) && mode_has_action(3, 9) && !mode_has_action(3, 10) && !mode_has_action(3, 0),
-        "モード3 は No.1〜9 だけ決定できる（No.8・9 は斜めの直進のテスト）");
+  check(mode_has_action(3, 1) && mode_has_action(3, 12) && !mode_has_action(3, 13) && !mode_has_action(3, 0),
+        "モード3 は No.1〜12 だけ決定できる（No.8・9 は斜めの直進のテスト、No.10〜12 は滑りを測る走行）");
 
   /* 壁切れ・柱の見え方テスト（モード5 No.4〜6）も、スタート待ちのあとに、選んだ No. で走る */
   reset_world();

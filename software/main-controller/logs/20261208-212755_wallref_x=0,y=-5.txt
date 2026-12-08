@@ -1,0 +1,6 @@
+# memo: x=0,y=-5
+#BEGIN WALLREF set=1
+sensor,raw,home
+L,1189.4,1460
+R,861.1,815
+#END WALLREF

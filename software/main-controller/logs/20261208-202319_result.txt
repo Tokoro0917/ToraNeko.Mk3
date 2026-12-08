@@ -1,0 +1,3 @@
+#BEGIN RESULT
+Failsafe: much slower than target (hit something)
+#END RESULT
