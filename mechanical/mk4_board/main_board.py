@@ -78,7 +78,7 @@ PCB_DENSITY = 1.87       # 基板の密度 [g/cm³]（ガラスエポキシ ＋ 
 TIRE_R = 7.75
 TIRE_X = [(-6.3, -2.8), (29.6, 33.1)]
 GEAR_X = [(-2.8, -0.8), (27.6, 29.6)]
-GEAR_TIP_R = 6.45
+GEAR_TIP_R = 6.75       # 43T の歯先の半径（m0.3 × 45 ÷ 2。2026-12-11 に 41T から 43T にした）
 BATTERIES = [(1.4, 13.2, -2.78, 22.22), (13.6, 25.4, -2.78, 22.22)]   # 電池 x0, x1, y0, y1（暫定の 3D と同じ。基板の上）
 ENCODER_BOARDS = [(0.0, 0.6, 2.0, 8.0), (26.2, 26.8, 2.0, 8.0)]      # エンコーダの基板（../mk4_drive/drive.py。基板の裏に立てる）
 # 壁センサの LED（SFH 4045N。横向きに光る）の、光が出る点と光の向き
@@ -126,7 +126,7 @@ BEAM_LENGTH = 40.0             # 光のぶつかりを確かめる長さ [mm]
 FRAME_STEP = OUT.parent / "mk4_frame" / "lower_frame.step"
 OTHER_STEPS = [
     (OUT.parent / "mk4_drive" / "wheel.step", "ホイール（左）", True),
-    (OUT.parent / "mk4_drive" / "drive_parts.step", "足回りの部品（タイヤ・41T・モーターなど）", False),
+    (OUT.parent / "mk4_drive" / "drive_parts.step", "足回りの部品（タイヤ・43T・モーターなど）", False),
     (OUT.parent / "mk4_drive" / "motor_mount_left.step", "モーターマウント（左）", False),
     (OUT.parent / "mk4_drive" / "motor_mount_right.step", "モーターマウント（右）", False),
     (OUT.parent / "mk4_fan" / "fan_stand.step", "ファンの台", False),
@@ -226,19 +226,19 @@ def tire_at_board_height(x0, x1):
 
 
 def gear_at_board_height(x0, x1):
-    """基板の下の面の高さで、41T の歯先が占める所。"""
+    """基板の下の面の高さで、43T の歯先が占める所。"""
     below = BOARD_BOTTOM_Z - (TIRE_R)
     half = math.sqrt(GEAR_TIP_R ** 2 - below ** 2)
     return box(x0, AXLE_Y - half, x1, AXLE_Y + half)
 
 
 def check_clearance(shape):
-    """上から見て、タイヤ・41T と基板のすき間を出す（基板の下の面の高さで）。"""
+    """上から見て、タイヤ・43T と基板のすき間を出す（基板の下の面の高さで）。"""
     print("基板の下の面の高さで、上から見たすき間")
     for x0, x1 in TIRE_X:
         print(f"  タイヤ（x {x0}〜{x1}）と基板：{shape.distance(tire_at_board_height(x0, x1)):.2f}mm")
     for x0, x1 in GEAR_X:
-        print(f"  41T（x {x0}〜{x1}）と基板：{shape.distance(gear_at_board_height(x0, x1)):.2f}mm")
+        print(f"  43T（x {x0}〜{x1}）と基板：{shape.distance(gear_at_board_height(x0, x1)):.2f}mm")
 
 
 def light_direction(angle_deg):
@@ -422,7 +422,7 @@ def draw_preview(shape):
     ax.set_xlabel("x [mm]（+ が機体の右）")
     ax.set_ylabel("y [mm]（- が前）")
     ax.set_title("Mk4 メイン基板（4 層・0.8mm）の外形", fontsize=11)
-    note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：41T　緑の点線：モーターマウント\n"
+    note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：43T　緑の点線：モーターマウント\n"
             "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　灰の丸：ファンのモーター　橙：ファンの台の輪\n"
             "×と線：壁センサの LED と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）\n"
             "青の点と破線：受光（HST9-B400。基板の裏）と、その向き　桃の形：LED・ToF（基板の上）　白い点線の形：受光（基板の裏）")

@@ -48,7 +48,7 @@ PCB_DENSITY = 1.87       # 基板（../mk4_board/main_board.py と同じ）
 ACRYLIC_DENSITY = 1.18   # DMM の高精細アクリル（../mk4_drive/drive.py と同じ。仮）
 RESIN_DENSITY = 1.15     # 光造形の樹脂（../mk4_fan/fan.py と同じ）
 PLA_DENSITY = 1.24       # FDM の PLA（スカートの枠）
-BRASS_DENSITY = 8.5      # 真鍮（41T・ピニオン）
+BRASS_DENSITY = 8.5      # 真鍮（43T・ピニオン）
 STEEL_DENSITY = 7.8      # 鉄（軸受）
 MAGNET_DENSITY = 7.5     # ネオジム磁石
 TIRE_DENSITY = 1.15      # タイヤ（ウレタン・シリコーンのふつうの値。仮）
@@ -169,7 +169,7 @@ def drive_parts_one_side(side_name, wheel_shape, mount, drive_shapes):
                           ACRYLIC_DENSITY, f"CAD（アクリル {ACRYLIC_DENSITY}）"))
     parts.append(cad_part(f"タイヤ（{side_name}）", "足回り", drive_shapes["タイヤ"],
                           TIRE_DENSITY, f"CAD仮（{TIRE_DENSITY} と置いた）"))
-    parts.append(cad_part(f"41T（{side_name}）", "足回り", drive_shapes["41T"],
+    parts.append(cad_part(f"43T（{side_name}）", "足回り", drive_shapes["43T"],
                           BRASS_DENSITY, f"CAD仮（真鍮 {BRASS_DENSITY}。歯の代わりにピッチ円）"))
     parts.append(cad_part(f"ピニオン（{side_name}）", "足回り", drive_shapes["ピニオン"],
                           BRASS_DENSITY, f"CAD仮（真鍮 {BRASS_DENSITY}。歯の代わりにピッチ円）"))
