@@ -1,7 +1,8 @@
 """Mk4 の走るモーターの減速比を決めるための計算。
 
 使い方:  python3 gear_ratio.py   （matplotlib が必要）
-出力:    ターミナルに、歯車の組み合わせごとの「入るか」と「最高速・出せる加速度・電流」の表
+出力:    ターミナルに、歯車の組み合わせごとの「入るか」（タイヤ・ピニオンの軸・エンコーダ・DMM の高精細アクリルで歯が作れるか）と
+         「最高速・出せる加速度・電流」の表
          gear_ratio.png … 速さと、モーターで出せる加速度のグラフ（減速比ごと）
 
 【もとにした値】Mk3 の実機で測った値（docs/next-machine.md の「参考：Mk3 の足回りで出せる上限」）
@@ -51,7 +52,11 @@ ROTOR_INERTIAS_G_CM2 = [0.0, 0.05]
 # (モジュール, ピニオンの歯数, 大きい歯車の歯数, 説明)
 CANDIDATES = [
     (0.3, 11, 41, "Mk3 と同じ"),
+    (0.3, 11, 42, ""),
     (0.3, 9, 41, "ピニオンを転位で小さく"),
+    (0.35, 10, 36, ""),
+    (0.4, 9, 31, ""),
+    (0.4, 10, 31, ""),
     (0.25, 11, 49, ""),
     (0.25, 10, 50, ""),
     (0.2, 13, 62, "玄3 のピニオン"),
@@ -65,6 +70,9 @@ TIRE_TO_GEAR_TIP = 1.1           # タイヤの外の半径と、大きい歯車
 MOTOR_R = 4.05                   # 走るモーターの半径（Mk3 の STEP）
 ENCODER_IC_HALF = 2.0            # 車軸のまわりの、エンコーダの IC の大きさの半分（Mk3 と同じ置き方）
 MIN_GAP = 0.3                    # 部品どうしに残したいすき間 [mm]
+# DMM.make「高精細アクリル｜MJT｜3500HDMax」のデザインガイドライン（REV010）の値。大きい歯車（ホイールと一体）をこれで作る
+# 「浮き彫りのディティールの最小値 0.5mm（幅と高さの両方共）」。歯は面から出た形なので、この値と比べる
+PRINT_DETAIL_MIN = 0.5
 
 
 def motor_rad_s_per_v():
@@ -147,6 +155,10 @@ def check_fit(module, pinion, gear):
     root_d = module * (pinion - 2.5)
     if root_d < MOTOR_SHAFT_D + 2 * PINION_MIN_WALL:
         problems.append(f"ピニオンの歯の根元 φ{root_d:.2f} が細い（軸 φ{MOTOR_SHAFT_D}）")
+    tooth_height = 2.25 * module                  # 歯の高さ（歯先から根元まで）
+    tooth_thickness = math.pi * module / 2        # 歯の厚さ（真ん中の高さ＝ピッチ円の所で）
+    if tooth_height < PRINT_DETAIL_MIN or tooth_thickness < PRINT_DETAIL_MIN:
+        problems.append(f"歯（高さ {tooth_height:.2f}・厚さ {tooth_thickness:.2f}）が DMM の目安 {PRINT_DETAIL_MIN} より細い")
     center = module * (pinion + gear) / 2
     need = MOTOR_R + ENCODER_IC_HALF + MIN_GAP
     if center < need:
