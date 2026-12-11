@@ -333,14 +333,15 @@ function cadMesh(part, unit) {
 }
 
 // 壁センサ：LED SFH 4045N（横向き、メイン基板の上の面）と、受光 HST9-B400（横向き、メイン基板の裏）。
-// 位置は CAD（mechanical/mk4_board/main_board.py の WALL_SENSORS・WALL_RECEIVERS）と同じ。x, y はレンズの先の点
+// 位置は CAD（mechanical/mk4_board/main_board.py の WALL_SENSORS・WALL_RECEIVERS）と同じ。x, y はレンズの先の点。
+// 受光は LED の真裏（基板の裏の同じ所）に置く（2026-12-11 に作者が決めた）
 // 向きは「前から外へ何度か」（0° がまっすぐ前、＋で外側、－で内側＝反対の壁のほうへ交差）。右の「壁センサの向き」で変えられる
 // （変えても CAD は変わらない。試すため）。CAD の向き：縁の 2 つは前へ 10° 外へ開き、角の 2 つは反対の壁へ内へ 70°（Mk3 と同じ並び）
 const SENSORS = [
-  { id: 'lf', name: '左の縁（前の壁を見る）',  x: -3.6, y: -10.9, rx: -2.1, ry: -18.9, side: 'L', theta: 10 },
-  { id: 'rf', name: '右の縁（前の壁を見る）',  x: 30.4, y: -10.9, rx: 28.9, ry: -18.9, side: 'R', theta: 10 },
-  { id: 'ls', name: '左の角（右の壁を見る）',  x: 5.5,  y: -20.5, rx: 2.5,  ry: -23.5, side: 'L', theta: -70 },
-  { id: 'rs', name: '右の角（左の壁を見る）',  x: 21.3, y: -20.5, rx: 24.3, ry: -23.5, side: 'R', theta: -70 },
+  { id: 'lf', name: '左の縁（前の壁を見る）',  x: -3.6, y: -10.9, side: 'L', theta: 10 },
+  { id: 'rf', name: '右の縁（前の壁を見る）',  x: 30.4, y: -10.9, side: 'R', theta: 10 },
+  { id: 'ls', name: '左の角（右の壁を見る）',  x: 5.5,  y: -20.5, side: 'L', theta: -70 },
+  { id: 'rs', name: '右の角（左の壁を見る）',  x: 21.3, y: -20.5, side: 'R', theta: -70 },
 ];
 const PRESETS = {
   cad:   { lf: 10, rf: 10, ls: -70, rs: -70 },   // CAD の向き（Mk3 と同じ並び）
@@ -363,7 +364,7 @@ const PD_BOX = [3.2, 1.6, 2.55];         // 受光の幅・高さ・奥行き
     s.emitter = new THREE.Mesh(new THREE.BoxGeometry(LED_BOX[0], LED_BOX[1], LED_BOX[2]), led);
     add('sensor', s.emitter, s.name + 'の LED（SFH 4045N）', '横向きの LED。メイン基板の上の面に付け、レンズの先を基板の縁に合わせる。向きは「壁センサの向き」で変えられる');
     s.receiver = new THREE.Mesh(new THREE.BoxGeometry(PD_BOX[0], PD_BOX[1], PD_BOX[2]), pd);
-    add('sensor', s.receiver, s.name + 'の受光（HST9-B400）', '横向きの受光。メイン基板の裏に付ける（上からの照明の光を基板がさえぎる）。レンズの先を基板の縁に合わせる');
+    add('sensor', s.receiver, s.name + 'の受光（HST9-B400）', '横向きの受光。LED の真裏（メイン基板の裏）に付ける。上からの照明の光と、LED から直接来る光を基板がさえぎる。レンズの先を基板の縁に合わせる');
     s.cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.22, depthWrite: false }));
     s.dot = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff6a3d }));
     beamGroup.add(s.cone, s.dot);
@@ -376,7 +377,7 @@ function placeSensors() {
     const dx = Math.cos(a), dy = Math.sin(a);   // 上から見た光の向き（CAD の x, y）
     s.emitter.position.set(wx(s.x - dx * LED_BOX[2] / 2), MAIN_Z[1] + LED_BOX[1] / 2, wz(s.y - dy * LED_BOX[2] / 2));
     s.emitter.rotation.y = a + Math.PI / 2;
-    s.receiver.position.set(wx(s.rx - dx * PD_BOX[2] / 2), MAIN_Z[0] - PD_BOX[1] / 2, wz(s.ry - dy * PD_BOX[2] / 2));
+    s.receiver.position.set(wx(s.x - dx * PD_BOX[2] / 2), MAIN_Z[0] - PD_BOX[1] / 2, wz(s.y - dy * PD_BOX[2] / 2));
     s.receiver.rotation.y = a + Math.PI / 2;
   }
 }
