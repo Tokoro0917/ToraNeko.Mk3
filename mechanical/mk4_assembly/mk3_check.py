@@ -49,14 +49,14 @@ def mk3_rows():
     rows.append(from_volume("吸引ファン（アクリル）", 1, 424.3, a.ACRYLIC_DENSITY, "CAD"))
     rows.append(from_volume("スカートの枠（長方形）", 1, 367.0, a.PLA_DENSITY, "CAD"))
     rows.append(from_volume("バッテリーホルダー", 1, 1039.8, a.PLA_DENSITY, "CAD（使っていたとして）"))
-    rows.append(row("電池 × 2", 2 * a.BATTERY_G, "仮（assembly.py と同じ）"))
-    rows.append(row("モーター × 2", 2 * a.MOTOR_G, "仮（assembly.py と同じ）"))
-    rows.append(row("ファンのモーター", a.FAN_MOTOR_G, "仮（assembly.py と同じ）"))
-    rows.append(row("エンコーダ基板 × 2", 2 * a.ENCODER_BOARD_G, "仮（assembly.py と同じ）"))
-    rows.append(row("基板の部品", a.BOARD_PARTS_G, "仮（assembly.py と同じ）"))
+    rows.append(row("電池 × 2", 2 * a.BATTERY_G, "assembly.py と同じ"))
+    rows.append(row("モーター × 2", 2 * a.MOTOR_G, "assembly.py と同じ"))
+    rows.append(row("ファンのモーター", a.FAN_MOTOR_G, "assembly.py と同じ"))
+    rows.append(row("エンコーダ基板 × 2", 2 * a.ENCODER_BOARD_G, "assembly.py と同じ"))
+    rows.append(row("基板の部品", a.BOARD_PARTS_G, "assembly.py と同じ"))
     rows.append(row(f"ねじ × {MK3_SCREW_COUNT}", MK3_SCREW_COUNT * a.SCREW_G, "仮"))
-    rows.append(row("線", a.WIRES_G, "仮（assembly.py と同じ）"))
-    rows.append(row("両面テープ・スカートの袋など", a.OTHERS_G, "仮（assembly.py と同じ）"))
+    rows.append(row("線", a.WIRES_G, "assembly.py と同じ"))
+    rows.append(row("両面テープ・スカートの袋など", a.OTHERS_G, "assembly.py と同じ"))
     return rows
 
 
@@ -74,6 +74,6 @@ if __name__ == "__main__":
     total_g = print_rows(mk3_rows())
     print(f"  合計 {total_g:.2f}g（測った重さ {MK3_MEASURED_G:.0f}g との差 {total_g - MK3_MEASURED_G:+.2f}g）")
     if total_g > MK3_MEASURED_G:
-        print("  → 見積もりのほうが重い。仮の値（電池・モーター・基板の部品など）が大きすぎるかもしれない")
+        print("  → 見積もりのほうが重い。仮の値（電池・基板の部品など）か、Mk3 の部品の密度が大きすぎるかもしれない")
     else:
         print("  → 見積もりのほうが軽い。仮の値が小さすぎるか、数えていない部品がある")

@@ -13,6 +13,7 @@
 【重さの出し方】部品ごとに、次の 3 つのどれかで出す。表の「出し方」の列に書く。
   CAD    … CAD の体積 × 材料の密度。形が決まっているので、ほぼこのとおりになる
   CAD仮  … CAD の体積 × 仮の密度（材料が決まっていない・中が空いているなど）。少しずれる
+  データシート … 買う部品で、メーカーが重さを出しているもの
   仮     … 買う部品で、重さがわからないもの。似た部品から決めた仮の値。Mk3 の部品を測ったら（W1）直す
 """
 from pathlib import Path
@@ -51,11 +52,13 @@ MAGNET_DENSITY = 7.5     # ネオジム磁石
 TIRE_DENSITY = 1.15      # タイヤ（ウレタン・シリコーンのふつうの値。仮）
 BEARING_FILL = 0.6       # 軸受は、内輪と外輪のあいだに玉と空きがあるので、管の体積の 6 割を鉄とする（仮）
 
-# 買う部品の、仮の重さ [g]（Mk3 の部品を測ったら直す。docs/next-machine.md の W1）
-MOTOR_G = 2.9            # 走るモーター NFP-D0812（φ8・長さ 12.5）。φ8・長さ 16.8 のコアレスモーターが 3.9g
-                         # （Precision Microdrives 108-201）なので、長さの比で 3.9 × 12.5 / 16.8
-FAN_MOTOR_G = 1.6        # ファンのモーター CL-0614（φ6・長さ 12）。上の 108-201 の体積の比で 3.9 × 339 / 844
-BATTERY_G = 4.0          # 電池 1 本（12 × 25 × 6mm）。docs/next-machine.md の 2 つ目で仮に置いた値（S4 で測る）
+# 買う部品の重さ [g]（データシートの値と、仮の値。Mk3 の部品を測ったら直す。docs/next-machine.md の W1）
+MOTOR_G = 2.3            # 走るモーター NFP-D0812（φ8.1・長さ 12.5）。メーカー（NFP）のデータシートの表の値
+                         # （nfpshop.com の NFP-D0812 のページ。2026-12-11 に調べた）
+FAN_MOTOR_G = 1.63       # ファンのモーター CL-0614。メーカー（Chaoli）の CL-0614 のページの値（約 1.63g。2026-12-11）
+BATTERY_G = 2.8          # 電池 1 本（ヤシの木 100mAh、12 × 25 × 6mm）。この電池の重さは見つからなかったので、
+                         # ほぼ同じ大きさ（22.7 × 14.3 × 6mm）の 1 セル 100mAh の値 2.78g から（仮。S4 で測る）。
+                         # はかりで測った 1 セル 100mAh の例は 2.41〜3.45g（2026-12-11 に調べた）
 ENCODER_BOARD_G = 0.2    # エンコーダの基板 1 枚（AS5047P・コンデンサ・線を含む）
 BOARD_PARTS_G = 2.0      # メイン基板に載せる部品（マイコン・ジャイロ・モーターのドライバ・ファンの昇圧・壁センサ・
                          # コネクタ・はんだ）
@@ -148,8 +151,8 @@ def frame_and_board_parts():
     skirt = load_step("skirt_slider", "skirt_frame_rect.step").translate(SKIRT_MOVE)
     parts.append(cad_part("スカートの枠（Mk3 の長方形の枠）", "フレーム", skirt,
                           PLA_DENSITY, f"CAD（PLA {PLA_DENSITY}）"))
-    parts.append(fixed_part("電池（左）", "電池", battery_shape(*BATTERIES[0]), BATTERY_G, "仮（1 本 4g と置いた）"))
-    parts.append(fixed_part("電池（右）", "電池", battery_shape(*BATTERIES[1]), BATTERY_G, "仮（1 本 4g と置いた）"))
+    parts.append(fixed_part("電池（左）", "電池", battery_shape(*BATTERIES[0]), BATTERY_G, "仮（似た電池の値）"))
+    parts.append(fixed_part("電池（右）", "電池", battery_shape(*BATTERIES[1]), BATTERY_G, "仮（似た電池の値）"))
     return parts
 
 
@@ -172,7 +175,7 @@ def drive_parts_one_side(side_name, wheel_shape, mount, drive_shapes):
     parts.append(cad_part(f"磁石（{side_name}）", "足回り", drive_shapes["磁石"],
                           MAGNET_DENSITY, f"CAD（ネオジム {MAGNET_DENSITY}）"))
     parts.append(fixed_part(f"モーター（{side_name}）", "モーター", drive_shapes["モーター"],
-                            MOTOR_G, "仮（φ8 のコアレスの重さから）"))
+                            MOTOR_G, "データシート（NFP）"))
     # エンコーダは IC と基板を 1 つの形にまとめる（重さは 1 枚ぶんで決めた値）
     encoder = drive_shapes["エンコーダの IC"].union(drive_shapes["エンコーダの基板"])
     parts.append(fixed_part(f"エンコーダの基板（{side_name}）", "基板", encoder,
@@ -201,7 +204,7 @@ def fan_parts():
                           RESIN_DENSITY, f"CAD（樹脂 {RESIN_DENSITY}）"))
     parts.append(cad_part("ファンの台", "ファン", load_step("mk4_fan", "fan_stand.step"),
                           RESIN_DENSITY, f"CAD（樹脂 {RESIN_DENSITY}）"))
-    parts.append(fixed_part("ファンのモーター", "モーター", fan.motor(), FAN_MOTOR_G, "仮（体積の比から）"))
+    parts.append(fixed_part("ファンのモーター", "モーター", fan.motor(), FAN_MOTOR_G, "データシート（Chaoli）"))
     return parts
 
 
@@ -250,7 +253,7 @@ def print_weight_table(parts):
         if part["how"].startswith("仮"):
             continue
         cad_g = cad_g + part["weight"]
-    print(f"  CAD と CAD仮 の合計 {cad_g:.2f}g、仮の値の合計 {total_g - cad_g:.2f}g")
+    print(f"  CAD・CAD仮・データシートの合計 {cad_g:.2f}g、仮の値の合計 {total_g - cad_g:.2f}g")
     print(f"  合計 {total_g:.2f}g（目標 {TARGET_G:.0f}g との差 {total_g - TARGET_G:+.2f}g）")
     return total_g
 
