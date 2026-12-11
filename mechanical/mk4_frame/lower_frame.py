@@ -1,11 +1,11 @@
 """Mk4 の下フレーム（カーボン 0.6mm）を生成する。
 
-使い方:  python3 lower_frame.py   （cadquery と matplotlib が必要: pip install cadquery matplotlib）
+使い方:  python3 lower_frame.py   （cadquery・matplotlib・shapely が必要: pip install cadquery matplotlib shapely）
 出力:    同じディレクトリに
          lower_frame.step  … Fusion 360 で読み込む 3D（床からの高さに置いてある）
          lower_frame.dxf   … 外形と穴の線（カーボンの切り出しを頼むときに使う）
          preview.png       … 上から見た確認図（タイヤ・ファン・スカートの枠などを重ねて描く）
-         ターミナルには、穴がフレームの縁に近すぎないかの確かめを出す
+         ターミナルには、穴がフレームの縁に近すぎないかの確かめと、窓の数・重さを出す
 
 【座標】Mk3 の配置ガイド DXF（KiCad）と同じ。docs/mk4/mk4_concept.html（暫定の 3D）とも同じ。
   上から見て、+x が機体の右、+y が機体の後ろ（前は -y）
@@ -15,7 +15,10 @@
 
 【形】KOGUMA Mk4 の形にならう（2026-12-01 に作者が決めた。docs/next-machine.md の 3 つ目）。
   縦 64mm、タイヤの所の幅 41mm、前後の端の幅 28mm。前後の端を斜めに細くし、タイヤの所を切り欠く。
-  まだ決めていないこと（肉抜きの窓、スカートの位置、モーターマウントの形）は入れていない。
+  スカートは Mk3 と同じ長方形の枠（2026-12-11 に作者が決めた）。
+  肉抜きの窓は、スカートの外にだけあける（2026-12-11 に作者が決めた）。スカートの内側と、ファンの台の輪の内側は、
+  窓をあけると空気が漏れて吸う力が落ちるので、あけない。
+  モーターマウントの形はまだ決めていないので、ねじの位置とマウントの壁は暫定の 3D のまま。
 """
 from pathlib import Path
 
@@ -24,6 +27,8 @@ import matplotlib
 matplotlib.use("Agg")   # 画面を出さずに、画像のファイルだけ作る
 import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Rectangle, Polygon
+from shapely.geometry import Point, box
+from shapely.geometry import Polygon as ShapelyPolygon
 
 OUT = Path(__file__).resolve().parent
 
@@ -64,12 +69,28 @@ FAN_EAR_SCREWS = [
     (FAN_X, FAN_Y - 14.0, "ファンの台の耳（前、270°）"),
 ]
 
+# スカートの枠（Mk3 と同じ長方形の枠。mechanical/skirt_slider/ の長方形の版）の外側 x0, x1, y0, y1。
+# 内側は約 730mm²（壁 1.2mm）。フレームの裏に両面テープで貼る
+SKIRT = (3.15, 23.65, -14.1, 28.7)
+FAN_RING_R = 12.3      # ファンの台の止まった輪の外の半径（フレームの上に載る）
+MOTOR_WALLS = [(0.0, 3.0, -0.5, 20.5), (23.8, 26.8, -0.5, 20.5)]  # モーターマウントの壁（仮）x0, x1, y0, y1
+
+# 肉抜きの窓
+WINDOW_RIB = 1.5       # 窓のまわりに残す幅（外の縁・スカート・輪・マウントの壁から）[mm]
+SCREW_KEEP_R = 2.5     # ねじの中心から、この半径の中には窓をあけない（ねじの頭 φ2.9 ＋ 残す幅）[mm]
+WINDOW_MIN_WIDTH = 2.0 # これより細い所は窓にしない（角もこの半分の半径で丸まる）[mm]
+WINDOW_MIN_AREA = 4.0  # これより小さい窓は捨てる [mm²]
+# 窓を区切る橋（ここには窓をあけない）x0, x1, y0, y1。窓が大きくつながると、外の縁が細い輪だけになって弱いので、
+# 外の縁と真ん中の板をつなぐ
+BRIDGES = [
+    (12.4, 14.4, 28.0, 37.0),     # 後ろの真ん中（スカートの後ろから、後ろの端へ）
+    (-7.1, 1.5, 18.0, 19.5),      # 左の後ろのマウントのねじから、左の縁へ
+    (25.3, 33.9, 18.0, 19.5),     # 右の後ろのマウントのねじから、右の縁へ
+]
+
 # 確かめ用（重ねて描くだけ。フレームの形には使わない）。値は暫定の 3D と同じ
 TIRE_RADIUS = 7.57     # タイヤの半径（軸の高さ）
 TIRE_X = [(-6.3, -2.8), (29.6, 33.1)]               # 左右のタイヤの x の範囲
-SKIRT = (3.15, 23.65, -14.1, 28.7)                  # スカートの枠（Mk3 の長方形の枠）の外側 x0, x1, y0, y1
-FAN_RING_R = 12.3      # ファンの台の止まった輪の外の半径
-MOTOR_WALLS = [(0.0, 3.0, -0.5, 20.5), (23.8, 26.8, -0.5, 20.5)]  # モーターマウントの壁（仮）x0, x1, y0, y1
 
 EDGE_MIN = 1.0         # 穴の縁から、フレームの縁まで、これより近いと知らせる [mm]
 CARBON_DENSITY = 1.55  # カーボン板の密度 [g/cm³]（ふつう 1.5〜1.6。重さの見積もりに使う）
@@ -120,8 +141,39 @@ def all_holes():
     return holes
 
 
-def frame_solid():
-    """外形の板を作り、縦の角を丸め、穴をあける。"""
+def window_shapes():
+    """肉抜きの窓の形の一覧を作る（shapely の多角形）。次の順で、上から見た 2D の形を足したり引いたりする。
+    1) 外形を、内へ WINDOW_RIB 縮める（外の縁を残す。壁に当たる所なので）
+    2) 窓をあけてはいけない所を引く：スカート・ファンの台の輪・モーターマウントの壁（まわりに WINDOW_RIB 足す）、
+       ねじ（半径 SCREW_KEEP_R）、窓を区切る橋（BRIDGES）
+    3) いったん内へ縮めて、外へ戻す。これで WINDOW_MIN_WIDTH より細い所が消え、角が丸まる
+    4) WINDOW_MIN_AREA より小さい窓は捨てる
+    buffer(d) は「形のまわりを d だけ太らせる（d がマイナスならやせさせる）」shapely の機能"""
+    region = ShapelyPolygon(outline_points()).buffer(-WINDOW_RIB, join_style=2)   # join_style=2：角をとがらせたまま縮める
+    x0, x1, y0, y1 = SKIRT
+    region = region.difference(box(x0, y0, x1, y1).buffer(WINDOW_RIB))
+    region = region.difference(Point(FAN_X, FAN_Y).buffer(FAN_RING_R + WINDOW_RIB))
+    for x0, x1, y0, y1 in MOTOR_WALLS:
+        region = region.difference(box(x0, y0, x1, y1).buffer(WINDOW_RIB))
+    for x, y, diameter, _name in all_holes():
+        region = region.difference(Point(x, y).buffer(SCREW_KEEP_R))
+    for x0, x1, y0, y1 in BRIDGES:
+        region = region.difference(box(x0, y0, x1, y1))
+    region = region.buffer(-WINDOW_MIN_WIDTH / 2).buffer(WINDOW_MIN_WIDTH / 2)
+    # 引いた結果は、窓が 1 つなら Polygon、いくつもあれば MultiPolygon（Polygon の集まり）になる
+    if region.geom_type == "Polygon":
+        parts = [region]
+    else:
+        parts = list(region.geoms)
+    windows = []
+    for part in parts:
+        if part.area >= WINDOW_MIN_AREA:
+            windows.append(part)
+    return windows
+
+
+def frame_solid(windows):
+    """外形の板を作り、縦の角を丸め、穴と窓をあける。"""
     plate = (cq.Workplane("XY", origin=(0, 0, FRAME_BOTTOM_Z))
              .polyline(outline_points()).close()
              .extrude(FRAME_T))
@@ -130,6 +182,11 @@ def frame_solid():
         hole = (cq.Workplane("XY", origin=(x, y, FRAME_BOTTOM_Z - 1))
                 .circle(diameter / 2).extrude(FRAME_T + 2))
         plate = plate.cut(hole)
+    for window in windows:
+        points = list(window.exterior.coords)[:-1]   # 最後の点は最初の点と同じなので除く
+        cutter = (cq.Workplane("XY", origin=(0, 0, FRAME_BOTTOM_Z - 1))
+                  .polyline(points).close().extrude(FRAME_T + 2))
+        plate = plate.cut(cutter)
     return plate
 
 
@@ -196,13 +253,15 @@ def export_dxf(solid):
     cq.exporters.export(section, str(OUT / "lower_frame.dxf"), "DXF")
 
 
-def draw_preview():
+def draw_preview(windows):
     """上から見た確認図。前（-y）を上に描く。"""
     fig, ax = plt.subplots(figsize=(6, 8), dpi=150)
     frame_shape = Polygon(outline_points(), closed=True, facecolor="#2b2e33", edgecolor="black", alpha=0.85)
     ax.add_patch(frame_shape)
     for x, y, diameter, _name in all_holes():
         ax.add_patch(Circle((x, y), diameter / 2, facecolor="white", edgecolor="black", linewidth=0.6))
+    for window in windows:
+        ax.add_patch(Polygon(list(window.exterior.coords), closed=True, facecolor="white", edgecolor="black", linewidth=0.6))
     # 重ねて描くもの（線だけ）
     for x0, x1 in TIRE_X:
         ax.add_patch(Rectangle((x0, AXLE_Y - TIRE_RADIUS), x1 - x0, 2 * TIRE_RADIUS,
@@ -220,7 +279,7 @@ def draw_preview():
     ax.set_xlabel("x [mm]（+ が機体の右）")
     ax.set_ylabel("y [mm]（- が前）")
     ax.set_title("Mk4 下フレーム（カーボン 0.6mm）", fontsize=11)
-    note = ("黒：下フレーム（3D では角を 1mm 丸めてある）　白：穴　赤：タイヤ　橙：ファンの台の輪\n"
+    note = ("黒：下フレーム（3D では角を 1mm 丸めてある）　白：穴と肉抜きの窓　赤：タイヤ　橙：ファンの台の輪\n"
             "青の破線：スカートの枠（Mk3）　灰の点線：モーターマウントの壁（仮）")
     fig.text(0.5, 0.01, note, ha="center", fontsize=8)
     fig.tight_layout(rect=(0, 0.04, 1, 1))
@@ -229,11 +288,16 @@ def draw_preview():
 
 if __name__ == "__main__":
     plt.rcParams["font.family"] = ["IPAGothic", "IPAexGothic", "Noto Sans CJK JP", "DejaVu Sans"]   # 日本語の字が出るフォント
-    frame = frame_solid()
+    windows = window_shapes()
+    frame = frame_solid(windows)
     cq.exporters.export(frame, str(OUT / "lower_frame.step"))
     export_dxf(frame)
-    draw_preview()
+    draw_preview(windows)
     check_hole_edges()
     check_tire_cut()
+    window_area = 0.0
+    for window in windows:
+        window_area += window.area
+    print(f"肉抜きの窓：{len(windows)} 個、合わせて {window_area:.0f}mm²")
     print_weight(frame)
     print(f"出力: {OUT}")
