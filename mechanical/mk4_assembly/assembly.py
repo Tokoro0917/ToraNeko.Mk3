@@ -32,8 +32,10 @@ MECH = OUT.parent
 # sys.path は「import するファイルを探す場所の一覧」。そこにディレクトリを足すと、その中の .py を import できる
 sys.path.append(str(MECH / "mk4_drive"))
 sys.path.append(str(MECH / "mk4_fan"))
+sys.path.append(str(MECH / "mk4_board"))
 import drive   # noqa: E402  （上で探す場所を足してから import するため、ファイルの先頭に置けない）
 import fan     # noqa: E402
+import main_board   # noqa: E402  （壁センサと ToF の位置と形）
 
 # ---- 調整用パラメータ ------------------------------------------------------
 TARGET_G = 25.0          # 目標の重さ（docs/next-machine.md の 6 つ目）
@@ -60,8 +62,9 @@ BATTERY_G = 2.8          # 電池 1 本（ヤシの木 100mAh、12 × 25 × 6mm�
                          # ほぼ同じ大きさ（22.7 × 14.3 × 6mm）の 1 セル 100mAh の値 2.78g から（仮。S4 で測る）。
                          # はかりで測った 1 セル 100mAh の例は 2.41〜3.45g（2026-12-11 に調べた）
 ENCODER_BOARD_G = 0.2    # エンコーダの基板 1 枚（AS5047P・コンデンサ・線を含む）
-BOARD_PARTS_G = 2.0      # メイン基板に載せる部品（マイコン・ジャイロ・モーターのドライバ・ファンの昇圧・壁センサ・
-                         # コネクタ・はんだ）
+BOARD_PARTS_G = 1.9      # メイン基板に載せる部品（マイコン・ジャイロ・モーターのドライバ・ファンの昇圧・
+                         # コネクタ・はんだ）。壁センサは下の SENSORS_G に分けた
+SENSORS_G = 0.1          # 壁センサ 8 個。LED（SFH 4045N）はデータシートで 1 個 14mg、受光（HST9-B400）は載っていないので同じくらいとした
 TOF_G = 0.3              # ToF（VL53L4CD）の小さな基板と線
 SCREW_G = 0.07           # M1.4 × 3 のねじ 1 本（鉄。体積 約 9.5mm³ × 7.8）
 SCREW_COUNT = 11         # モーターマウント 8（下から 4・上から 4）＋ ファンの台の耳 3
@@ -92,6 +95,7 @@ COLORS = {
     "モーター": "#8a8f96",
     "ファン": "#3c78b4",
     "電池": "#b44a3c",
+    "センサ": "#d81b78",
 }
 
 
@@ -213,7 +217,6 @@ def parts_without_shape():
     parts = []
     parts.append(fixed_part("メイン基板の部品", "基板", None, BOARD_PARTS_G,
                             "仮（マイコン・ジャイロ・ドライバ・昇圧・壁センサなど）", (CENTER_X, 4.0, 13.6)))
-    parts.append(fixed_part("ToF の基板", "基板", None, TOF_G, "仮（置き場所はまだ。前の端に置いた）", (CENTER_X, -22.0, 14.0)))
     parts.append(fixed_part(f"ねじ M1.4 × {SCREW_COUNT}", "フレーム", None, SCREW_G * SCREW_COUNT,
                             f"仮（1 本 {SCREW_G}g）", (CENTER_X, 4.0, 7.0)))
     parts.append(fixed_part("線", "基板", None, WIRES_G, "仮", (CENTER_X, 10.0, 12.0)))
@@ -221,9 +224,29 @@ def parts_without_shape():
     return parts
 
 
+def sensor_parts():
+    """壁センサ（LED 4・受光 4）と ToF。位置と形は ../mk4_board/main_board.py で決めている。
+    壁センサの 8 個は、表が長くならないように、1 つの部品にまとめる"""
+    wall_sensors = None
+    tof = None
+    for name, shape, _beam in main_board.sensor_parts():
+        if name == "ToF":
+            tof = shape
+            continue
+        if wall_sensors is None:
+            wall_sensors = shape
+        else:
+            wall_sensors = wall_sensors.union(shape)
+    parts = []
+    parts.append(fixed_part("壁センサ（LED 4・受光 4）", "センサ", wall_sensors, SENSORS_G, "データシート・仮"))
+    parts.append(fixed_part("ToF の基板", "センサ", tof, TOF_G, "仮（小さな基板と線）"))
+    return parts
+
+
 def all_parts():
     """機体の部品を全部集める。"""
     parts = frame_and_board_parts()
+    parts = parts + sensor_parts()
     parts = parts + drive_parts_both_sides()
     parts = parts + fan_parts()
     parts = parts + parts_without_shape()
@@ -351,6 +374,35 @@ def check_overlaps(parts):
         print("  わざと重ねた所のほかは、なし")
 
 
+def check_beams(parts):
+    """壁センサと ToF の光（見る範囲）の円すいが、ほかの部品に当たらないかを出す。
+    円すいは ../mk4_board/main_board.py の sensor_parts() で作る（長さ 40mm、LED の明るさ半分の広がり ±9°）"""
+    print("光の通り道の確かめ（光の円すいと重なった体積。なければよい）")
+    sensors = main_board.sensor_parts()
+    found = 0
+    for name, _shape, beam in sensors:
+        hits = []
+        # 機体の部品（壁センサと ToF は、下で 1 つずつ確かめるので除く）
+        for part in parts:
+            if part["shape"] is None or part["group"] == "センサ":
+                continue
+            volume = overlap_volume(beam, part["shape"])
+            if volume > OVERLAP_IGNORE_MM3:
+                hits.append(f"{part['name']} {volume:.2f}mm³")
+        # ほかの壁センサと ToF（自分は除く）
+        for other_name, other_shape, _other_beam in sensors:
+            if other_name == name:
+                continue
+            volume = overlap_volume(beam, other_shape)
+            if volume > OVERLAP_IGNORE_MM3:
+                hits.append(f"{other_name} {volume:.2f}mm³")
+        if len(hits) > 0:
+            print(f"  {name}：{'、'.join(hits)}")
+            found = found + 1
+    if found == 0:
+        print("  どの光も、部品・基板・フレームに当たらない")
+
+
 # ---- 出力 ----------------------------------------------------------------------
 
 
@@ -446,6 +498,7 @@ if __name__ == "__main__":
     cog = center_of_gravity(parts)
     print_center_of_gravity(cog)
     check_overlaps(parts)
+    check_beams(parts)
     export_step(parts)
     draw_preview(parts, cog)
     print(f"出力: {OUT}")

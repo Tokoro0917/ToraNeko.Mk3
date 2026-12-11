@@ -95,6 +95,32 @@ WALL_SENSORS = [
 ]
 LED_HALF_ANGLE_DEG = 9.0   # SFH 4045N の光の広がり（明るさが半分になる角度）
 
+# 壁センサの受光（HST9-B400。横向き）の、レンズの先の点と向き。LED と同じ向きに向ける（2026-12-11 に置いた）
+#   基板の上の面に付ける部品なので、レンズの前に基板があると、光（見る範囲）の下半分が基板に当たる。
+#   そこで、LED も受光も、レンズの先を基板の縁に置く
+#   - 前の壁を見る受光：LED の前、斜めの縁の上。LED の光にかからないように、縁にそって LED から 8mm ほど前
+#   - 横の壁を見る受光：LED の左前（右の受光は右前）、基板の前の端の上
+WALL_RECEIVERS = [
+    (-2.1, -18.9, -10.0, "左前向きの受光（前の壁）"),
+    (28.9, -18.9, 10.0, "右前向きの受光（前の壁）"),
+    (2.5, -23.5, 70.0, "右向きの受光（右の壁）"),
+    (24.3, -23.5, -70.0, "左向きの受光（左の壁）"),
+]
+RECEIVER_HALF_ANGLE_DEG = 20.0   # HST9-B400 の見る範囲（感度が半分になる角度）
+
+# 横向きの部品の大きさ（データシートの図から）。本体の箱の前に、レンズが出っ張っている。
+#   幅（光軸に直角）、本体の奥行き、レンズの幅、レンズの出っ張り、高さ、レンズの中心の基板からの高さ
+LED_SIZE = (3.1, 1.2, 1.6, 1.55, 1.2, 0.6)          # SFH 4045N（全体の奥行き 2.75mm）
+RECEIVER_SIZE = (3.2, 1.0, 1.62, 1.55, 1.6, 0.8)    # HST9-B400（全体の奥行き 2.55mm）
+
+# ToF（VL53L4CD）：小さな基板を、前のえぐりの奥（中心線の上）に立てて、前へ向ける（docs/next-machine.md の 4 つ目）
+TOF_BOARD = (7.0, 5.0, 0.6)    # 小さな基板の幅（x）・高さ（z）・厚さ（y）
+TOF_CHIP = (4.4, 2.4, 1.0)     # VL53L4CD の幅（x）・高さ（z）・厚さ（y）
+TOF_CENTER_Z = 14.5            # センサの中心の、床からの高さ（暫定の 3D と同じ）
+TOF_BOARD_FRONT_Y = -16.6      # 小さな基板の前の面の y（メイン基板の縁は、中心線の上で y −17.0）
+TOF_HALF_ANGLE_DEG = 9.0       # VL53L4CD の視野 18° の半分
+BEAM_LENGTH = 40.0             # 光のぶつかりを確かめる長さ [mm]
+
 FRAME_STEP = OUT.parent / "mk4_frame" / "lower_frame.step"
 OTHER_STEPS = [
     (OUT.parent / "mk4_drive" / "wheel.step", "ホイール（左）", True),
@@ -219,6 +245,59 @@ def light_direction(angle_deg):
     return math.sin(angle_rad), -math.cos(angle_rad)   # 前は -y なので、y にマイナスを付ける
 
 
+def side_looker(tip_x, tip_y, angle_deg, size):
+    """横向きの部品（LED・受光）の形：レンズの箱 ＋ 後ろの本体の箱。(tip_x, tip_y) はレンズの先の点。
+    まず、前（-y）を向いた形を原点に作り、向きの角度だけ回して（上から見て左回りがプラス）、レンズの先へ動かす"""
+    width, body_depth, lens_width, lens_depth, height, _lens_z = size
+    # centered=(True, False, False)：x は真ん中を 0 に、y と z は 0 から始める箱
+    lens = cq.Workplane("XY").box(lens_width, lens_depth + 0.01, height, centered=(True, False, False))
+    body = cq.Workplane("XY").box(width, body_depth, height, centered=(True, False, False)).translate((0, lens_depth, 0))
+    part = lens.union(body)
+    part = part.rotate((0, 0, 0), (0, 0, 1), angle_deg)
+    return part.translate((tip_x, tip_y, BOARD_BOTTOM_Z + BOARD_T))
+
+
+def light_cone(tip_x, tip_y, tip_z, angle_deg, half_angle_deg):
+    """光（受光と ToF なら、見る範囲）を、レンズの先から広がる円すいにする（ぶつかりの確かめに使う）。
+    自分のレンズと重ならないように、レンズの先の 0.05mm 前から始める"""
+    dir_x, dir_y = light_direction(angle_deg)
+    start = cq.Vector(tip_x + dir_x * 0.05, tip_y + dir_y * 0.05, tip_z)
+    radius = BEAM_LENGTH * math.tan(math.radians(half_angle_deg))
+    cone = cq.Solid.makeCone(0, radius, BEAM_LENGTH, start, cq.Vector(dir_x, dir_y, 0))
+    return cq.Workplane("XY").add(cone)
+
+
+def tof_shape():
+    """ToF の小さな基板と、その前の面に付けた VL53L4CD。"""
+    board_w, board_h, board_t = TOF_BOARD
+    chip_w, chip_h, chip_t = TOF_CHIP
+    small_board = cq.Workplane("XY").box(board_w, board_t, board_h, centered=(True, False, False))
+    small_board = small_board.translate((CENTER_X, TOF_BOARD_FRONT_Y, BOARD_BOTTOM_Z + BOARD_T))
+    chip = cq.Workplane("XY").box(chip_w, chip_t, chip_h, centered=(True, False, True))
+    chip = chip.translate((CENTER_X, TOF_BOARD_FRONT_Y - chip_t, TOF_CENTER_Z))
+    return small_board.union(chip)
+
+
+def sensor_parts():
+    """壁センサ（LED 4・受光 4）と ToF の、名前・形・光の円すいの一覧。
+    受光の円すいは ±20° ではなく LED と同じ ±9° にする（受光が見たいのは、壁の上の LED の光が当たる所なので）"""
+    parts = []
+    lens_z = LED_SIZE[5]
+    for x, y, angle_deg, name in WALL_SENSORS:
+        shape = side_looker(x, y, angle_deg, LED_SIZE)
+        beam = light_cone(x, y, BOARD_BOTTOM_Z + BOARD_T + lens_z, angle_deg, LED_HALF_ANGLE_DEG)
+        parts.append((f"LED {name}", shape, beam))
+    lens_z = RECEIVER_SIZE[5]
+    for x, y, angle_deg, name in WALL_RECEIVERS:
+        shape = side_looker(x, y, angle_deg, RECEIVER_SIZE)
+        beam = light_cone(x, y, BOARD_BOTTOM_Z + BOARD_T + lens_z, angle_deg, LED_HALF_ANGLE_DEG)
+        parts.append((name, shape, beam))
+    tof_front_y = TOF_BOARD_FRONT_Y - TOF_CHIP[2]
+    beam = light_cone(CENTER_X, tof_front_y, TOF_CENTER_Z, 0.0, TOF_HALF_ANGLE_DEG)
+    parts.append(("ToF", tof_shape(), beam))
+    return parts
+
+
 def check_light_and_fan():
     """壁センサの光が、ファンのモーターにかからないかを、角度のすき間で出す。"""
     print("壁センサの光と、ファンのモーター（上から見て）")
@@ -307,6 +386,17 @@ def draw_preview(shape):
         for spread_deg in (-LED_HALF_ANGLE_DEG, LED_HALF_ANGLE_DEG):
             dir_x, dir_y = light_direction(angle_deg + spread_deg)
             ax.plot([x, x + 40 * dir_x], [y, y + 40 * dir_y], color="#ff6a3d", linewidth=0.6, linestyle=":")
+    for x, y, angle_deg, _name in WALL_RECEIVERS:
+        ax.plot([x], [y], marker="o", color="#3c78d8", markersize=4)
+        dir_x, dir_y = light_direction(angle_deg)
+        ax.plot([x, x + 40 * dir_x], [y, y + 40 * dir_y], color="#3c78d8", linewidth=0.6, linestyle="--")
+    for name, shape, _beam in sensor_parts():
+        # 部品の形を上から見た輪郭（下の面の外の線）で描く
+        face = shape.faces("<Z").val()
+        outline = []
+        for point in face.outerWire().positions([i / 200 for i in range(200)]):
+            outline.append((point.x, point.y))
+        ax.add_patch(Polygon(outline, closed=True, facecolor="#ffd6e7", edgecolor="#b0306a", linewidth=0.5))
     ax.add_patch(Circle((FAN_X, FAN_Y), FAN_MOTOR_D / 2, facecolor="#555555", edgecolor="black", linewidth=0.6))
     ax.add_patch(Circle((FAN_X, FAN_Y), lower_frame.FAN_RING_R, fill=False, edgecolor="#f0a202", linewidth=1.0))
     ax.plot([CENTER_X, CENTER_X], [AXLE_Y - 34, AXLE_Y + 34], color="#888888", linewidth=0.5, linestyle="-.")
@@ -319,9 +409,10 @@ def draw_preview(shape):
     ax.set_title("Mk4 メイン基板（4 層・0.8mm）の外形", fontsize=11)
     note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：41T　緑の点線：モーターマウント\n"
             "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　灰の丸：ファンのモーター　橙：ファンの台の輪\n"
-            "×と線：壁センサの LED と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）")
+            "×と線：壁センサの LED と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）\n"
+            "青の点と破線：受光（HST9-B400）と、その向き　桃の形：LED・受光・ToF の部品（上から見た形）")
     fig.text(0.5, 0.01, note, ha="center", fontsize=7)
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig(OUT / "preview.png")
 
 
