@@ -4,7 +4,7 @@
          先に ../mk4_frame/lower_frame.py を動かして、下フレームの STEP を作っておく（ぶつかりの確かめに使う）
 出力:    同じディレクトリに
          impeller.step / impeller.stl     … 羽根（光造形で印刷する）
-         fan_stand.step / fan_stand.stl   … ファンの台（止まった輪 ＋ 腕 ＋ モーターを差すハブ ＋ 耳 3 つ）
+         fan_stand.step / fan_stand.stl   … ファンの台（止まった輪 ＋ 腕 ＋ モーターを差すハブ ＋ 前の耳 ＋ 後ろの足 2 つ）
          preview.png                      … 横から切った断面図と、上から見た図
          ターミナルには、部品どうしのすき間・ぶつかりの確かめと、重さを出す
 
@@ -15,6 +15,9 @@
   羽根：φ20・9 枚・まっすぐ。羽の先に、羽根と一緒に回る外の壁。上に板。下（吸い込みの穴の側）は開いている
   ファンの台：回る外の壁の 0.9mm 外に、止まった輪。輪から斜めの 4 本の腕で、真ん中のハブ（モーターを差す）を持つ。
              輪の下の端から耳を 3 つ出し、下フレームにねじで留める（2026-12-03 に作者が決めた）
+             → 2026-12-11 に、左右の耳をやめた（作者：「モータマウントを使用して，吸引ファンを固定すれば，下板に穴を開けなくて済む」）。
+               左右は、輪の後ろから出した足の「舌」を、モーターマウントの前の端の横穴に、前から差しこむ。
+               横穴の上と下の面で、台が浮かないように押さえる。前の耳だけ、下フレームにねじで留める（羽根の下でフレームがしならないように）
   空気の流れ：下フレームの穴 → 羽根の真ん中 → 羽の間を外へ → 回る外の壁の下（フレームとのすき間 0.5mm）
              → 回る外の壁と止まった輪のあいだ（0.9mm）を上へ出る
 """
@@ -70,13 +73,24 @@ SOCKET_FLOOR_HOLE_D = 3.0  # 床の真ん中の穴（モーターの出っ張り
 SOCKET_DEPTH = 3.2     # モーターを差す深さ（Mk3 は 3.0）
 PLATE_TO_FLOOR = 0.4   # ハブの上の端と、床の下の面のすき間
 
-EAR_ANGLES = [20, 160, 270]   # 耳の向き（下フレームの耳のねじの穴と同じ）
+EAR_ANGLES = [270]     # 耳の向き（下フレームの耳のねじの穴と同じ）。前の 1 つだけ（左右の 20°・160° は 2026-12-11 にやめた）
 EAR_SCREW_R = 14.0     # 耳のねじの、ファンの中心からの距離
 EAR_W = 3.0            # 耳の幅
 EAR_T = 1.0            # 耳の板の厚さ
 EAR_BOSS_D = 3.0       # ねじを受ける円柱の直径
 EAR_BOSS_H = 2.5       # ねじを受ける円柱の高さ（下フレームの上の面から）
 EAR_TAP_D = 1.1        # M1.4 のねじを、樹脂に直接ねじ込む下穴
+
+# 後ろの足（左）。右は機体の中心線 x = FAN_X で折り返す。
+# モーターマウント（../mk4_drive/drive.py）の前の端は y -0.5、壁は x 0〜3。
+# 前の端に、横穴 x 0.6〜1.4・z 6.4〜8.9・奥 y 0.1 を彫ってある（前のねじの下穴の、下からの穴と上からの穴のあいだの高さ）
+MOUNT_FRONT_Y = -0.5   # モーターマウントの前の端
+FOOT_X = (0.6, 3.0)    # 足の x の範囲（マウントの壁の前）
+FOOT_FRONT_Y = -4.0    # 足の前の端（ここから後ろの、輪の外の所を埋める）
+FOOT_GAP = 0.1         # 足と、マウントの前の面のすき間
+TONGUE_X = (0.65, 1.35)   # 横穴に差しこむ舌（横穴 x 0.6〜1.4 に、左右 0.05mm のすき間）
+TONGUE_Z = (6.5, 8.8)     # 舌の高さ（横穴 z 6.4〜8.9 に、上下 0.1mm のすき間）
+TONGUE_BACK_Y = 0.05   # 舌の後ろの端（横穴の奥 y 0.1 に 0.05mm のすき間）
 
 RESIN_DENSITY = 1.15   # 光造形の樹脂の密度 [g/cm³]（重さの見積もりに使う）
 
@@ -131,7 +145,7 @@ def impeller():
 
 
 def fan_stand():
-    """ファンの台：止まった輪 ＋ 腕 4 本 ＋ モーターを差すハブ（床付き）＋ 耳 3 つ。"""
+    """ファンの台：止まった輪 ＋ 腕 4 本 ＋ モーターを差すハブ（床付き）＋ 前の耳 ＋ 後ろの足 2 つ。"""
     body = ring(RING_IN_R, RING_OUT_R, FRAME_TOP_Z, RING_TOP_Z)                     # 止まった輪
     for angle in SPOKE_ANGLES:
         body = body.union(radial_bar(angle, SOCKET_OUT_R - 0.3, RING_IN_R + 0.3, SPOKE_W,
@@ -147,7 +161,26 @@ def fan_stand():
                           .circle(EAR_BOSS_D / 2).extrude(EAR_BOSS_H))              # ねじを受ける円柱
         body = body.cut(cq.Workplane("XY", origin=(boss[0], boss[1], FRAME_TOP_Z - 1))
                         .circle(EAR_TAP_D / 2).extrude(EAR_BOSS_H + 2))             # ねじの下穴
+    left_foot = rear_foot()
+    body = body.union(left_foot)
+    body = body.union(left_foot.mirror("YZ", (FAN_X, 0, 0)))                        # 右の足（折り返し）
     return body
+
+
+def box(x0, x1, y0, y1, z0, z1):
+    """x0〜x1、y0〜y1、z0〜z1 の箱。"""
+    return cq.Workplane("XY", origin=(x0, y0, z0)).box(x1 - x0, y1 - y0, z1 - z0, centered=False)
+
+
+def rear_foot():
+    """後ろの足（左）：輪の後ろの外から、モーターマウントの前の面まで埋めた足 ＋ マウントの溝に差しこむ舌。
+    足の高さは輪と同じ。舌は、台を後ろへずらして横穴に差しこむ（上下は横穴の面で押さえる）。
+    足は、羽根が回る所（輪の内）にはみ出さないよう、輪の内の円で切る"""
+    foot = box(FOOT_X[0], FOOT_X[1], FOOT_FRONT_Y, MOUNT_FRONT_Y - FOOT_GAP, FRAME_TOP_Z, RING_TOP_Z)
+    foot = foot.cut(cylinder(RING_IN_R, FRAME_TOP_Z - 1, RING_TOP_Z + 1))
+    tongue = box(TONGUE_X[0], TONGUE_X[1], MOUNT_FRONT_Y - FOOT_GAP - 0.1, TONGUE_BACK_Y,
+                 TONGUE_Z[0], TONGUE_Z[1])
+    return foot.union(tongue)
 
 
 def ear_point(angle_deg):
@@ -232,6 +265,13 @@ def draw_preview():
     side.set_ylabel("床からの高さ [mm]")
     side.set_title("横から切った断面（水色：羽根　灰色：ファンの台　白：モーター）", fontsize=9)
     # 上から見た図
+    # 後ろの足（左右のモーターマウントの溝に差す）。輪の下に隠れる所も、先に四角で描いておく
+    for foot_x0, foot_x1 in [(FOOT_X[0], FOOT_X[1]), (2 * FAN_X - FOOT_X[1], 2 * FAN_X - FOOT_X[0])]:
+        top.add_patch(Rectangle((foot_x0 - FAN_X, FOOT_FRONT_Y - FAN_Y), foot_x1 - foot_x0,
+                                MOUNT_FRONT_Y - FOOT_GAP - FOOT_FRONT_Y, facecolor="#8d93a3", edgecolor="black", linewidth=0.5))
+    for tongue_x0, tongue_x1 in [(TONGUE_X[0], TONGUE_X[1]), (2 * FAN_X - TONGUE_X[1], 2 * FAN_X - TONGUE_X[0])]:
+        top.add_patch(Rectangle((tongue_x0 - FAN_X, MOUNT_FRONT_Y - FOOT_GAP - FAN_Y), tongue_x1 - tongue_x0,
+                                TONGUE_BACK_Y - (MOUNT_FRONT_Y - FOOT_GAP), facecolor="#5b616e", edgecolor="black", linewidth=0.5))
     top.add_patch(Circle((0, 0), RING_OUT_R, facecolor="#8d93a3", edgecolor="black", linewidth=0.5))
     top.add_patch(Circle((0, 0), RING_IN_R, facecolor="white", edgecolor="black", linewidth=0.5))
     top.add_patch(Circle((0, 0), BLADE_R + WALL_T, facecolor="#8fd0f0", edgecolor="black", linewidth=0.5))

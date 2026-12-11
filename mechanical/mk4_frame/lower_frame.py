@@ -62,11 +62,11 @@ MOUNT_SCREWS = [
     (3.0, -21.0, "左の支柱（メイン基板の前を支える）"),
     (23.8, -21.0, "右の支柱（メイン基板の前を支える）"),
 ]
-# ファンの台の耳 3 か所（2026-12-03 に決めた）。ファンの中心から 14mm、DXF の角度で 20°・160°・270°
-# （0° が +x＝右、90° が +y＝後ろ、270° が前）。ねじはスカートの枠の外に出る
+# ファンの台の耳。ファンの中心から 14mm、DXF の角度で 270°（前）。ねじはスカートの枠の外に出る
+# （2026-12-03 に 20°・160°・270° の 3 か所に決めたが、2026-12-11 に左右の 2 か所をやめた。
+#   作者：「モータマウントを使用して，吸引ファンを固定すれば，下板に穴を開けなくて済む」。
+#   左右は、ファンの台の後ろの足を、モーターマウントの前の端の横穴に差しこむ。../mk4_fan/fan.py）
 FAN_EAR_SCREWS = [
-    (FAN_X + 13.156, FAN_Y + 4.788, "ファンの台の耳（右後ろ、20°）"),
-    (FAN_X - 13.156, FAN_Y + 4.788, "ファンの台の耳（左後ろ、160°）"),
     (FAN_X, FAN_Y - 14.0, "ファンの台の耳（前、270°）"),
 ]
 
@@ -75,7 +75,9 @@ FAN_EAR_SCREWS = [
 SKIRT = (3.15, 23.65, -14.1, 28.7)
 FAN_RING_R = 12.3      # ファンの台の止まった輪の外の半径（フレームの上に載る）
 # モーターマウントが下フレームに載る所 x0, x1, y0, y1（../mk4_drive/drive.py の壁と、前のねじのまわりの出っ張り）
-MOTOR_WALLS = [(0.0, 3.0, -0.5, 20.5), (23.8, 26.8, -0.5, 20.5), (3.0, 3.8, 0.2, 1.8), (23.0, 23.8, 0.2, 1.8)]
+MOTOR_WALLS = [(0.0, 3.0, -0.5, 20.0), (23.8, 26.8, -0.5, 20.0), (3.0, 3.8, 0.2, 1.8), (23.0, 23.8, 0.2, 1.8)]
+# ファンの台の後ろの足が下フレームに載る所 x0, x1, y0, y1（../mk4_fan/fan.py の FOOT_X・FOOT_FRONT_Y。右は折り返し）
+FAN_FEET = [(0.6, 3.0, -4.0, -0.6), (23.8, 26.2, -4.0, -0.6)]
 
 # 肉抜きの窓
 WINDOW_RIB = 1.5       # 窓のまわりに残す幅（外の縁・スカート・輪・マウントの壁から）[mm]
@@ -156,6 +158,8 @@ def window_shapes():
     region = region.difference(box(x0, y0, x1, y1).buffer(WINDOW_RIB))
     region = region.difference(Point(FAN_X, FAN_Y).buffer(FAN_RING_R + WINDOW_RIB))
     for x0, x1, y0, y1 in MOTOR_WALLS:
+        region = region.difference(box(x0, y0, x1, y1).buffer(WINDOW_RIB))
+    for x0, x1, y0, y1 in FAN_FEET:
         region = region.difference(box(x0, y0, x1, y1).buffer(WINDOW_RIB))
     for x, y, diameter, _name in all_holes():
         region = region.difference(Point(x, y).buffer(SCREW_KEEP_R))
@@ -273,6 +277,8 @@ def draw_preview(windows):
     ax.add_patch(Circle((FAN_X, FAN_Y), FAN_RING_R, fill=False, edgecolor="#f0a202", linewidth=1.2))
     for x0, x1, y0, y1 in MOTOR_WALLS:
         ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#7a7f8c", linewidth=1.0, linestyle=":"))
+    for x0, x1, y0, y1 in FAN_FEET:
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#f0a202", linewidth=1.0, linestyle=":"))
     ax.plot([CENTER_X, CENTER_X], [AXLE_Y - 34, AXLE_Y + 34], color="#888888", linewidth=0.5, linestyle="-.")
     ax.text(CENTER_X, AXLE_Y - 35.5, "前", ha="center", fontsize=10)
     ax.set_xlim(-12, 39)
@@ -282,7 +288,7 @@ def draw_preview(windows):
     ax.set_ylabel("y [mm]（- が前）")
     ax.set_title("Mk4 下フレーム（カーボン 0.6mm）", fontsize=11)
     note = ("黒：下フレーム（3D では角を 1mm 丸めてある）　白：穴と肉抜きの窓　赤：タイヤ　橙：ファンの台の輪\n"
-            "青の破線：スカートの枠（Mk3）　灰の点線：モーターマウントが載る所")
+            "青の破線：スカートの枠（Mk3）　灰の点線：モーターマウントが載る所　橙の点線：ファンの台の後ろの足")
     fig.text(0.5, 0.01, note, ha="center", fontsize=8)
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     fig.savefig(OUT / "preview.png")
