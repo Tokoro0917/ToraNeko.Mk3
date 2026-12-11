@@ -83,14 +83,15 @@ BATTERIES = [(1.4, 13.2, -2.78, 22.22), (13.6, 25.4, -2.78, 22.22)]   # 電池 x
 ENCODER_BOARDS = [(0.0, 0.6, 2.0, 8.0), (26.2, 26.8, 2.0, 8.0)]      # エンコーダの基板（../mk4_drive/drive.py。基板の裏に立てる）
 # 壁センサの LED（SFH 4045N。横向きに光る）の、光が出る点と光の向き
 #   向き：真っすぐ前を 0° として、機体の右へ回すとプラス [deg]
-#   前の角の 2 つ：前から外へ 20°（Mk3 と同じ）。位置は暫定の 3D の仮の位置
-#   縁の 2 つ：反対側の壁へ向けて、前へ 20° 傾ける（内へ 70°）。光は機体の前のほうで交差する。
-#     Mk3 と同じ内へ 80° だと、光がファンのモーターにかかるので、y −9.5 に置いて 70° にした（2026-12-11 に作者が決めた）
+#   Mk3 と同じ並び方（Mk3 の STEP の LED の位置と向きから。2026-12-11 に確かめ直した）
+#   - 前の壁を見る 2 つ：縁（左は x −3.6、右は x 30.4、y −10.9）に置き、前へ向けて 10° 外へ開く
+#   - 横の壁を見る 2 つ：前の角（えぐりの縁）に置き、反対側の壁へ向けて前へ 20° 傾ける（内へ 70°）。
+#     左右の光は、機体の前（中心線の上で y 約 −25）で交差する
 WALL_SENSORS = [
-    (1.5, -21.5, -20.0, "左前"),
-    (25.3, -21.5, 20.0, "右前"),
-    (-5.6, -9.5, 70.0, "左"),
-    (32.4, -9.5, -70.0, "右"),
+    (-3.6, -10.9, -10.0, "左前向き（前の壁）"),
+    (30.4, -10.9, 10.0, "右前向き（前の壁）"),
+    (5.5, -20.5, 70.0, "右向き（右の壁。左の角に付ける）"),
+    (21.3, -20.5, -70.0, "左向き（左の壁。右の角に付ける）"),
 ]
 LED_HALF_ANGLE_DEG = 9.0   # SFH 4045N の光の広がり（明るさが半分になる角度）
 
@@ -218,10 +219,10 @@ def light_direction(angle_deg):
     return math.sin(angle_rad), -math.cos(angle_rad)   # 前は -y なので、y にマイナスを付ける
 
 
-def check_side_light_and_fan():
-    """縁の壁センサの光が、ファンのモーターにかからないかを、角度のすき間で出す。"""
-    print("縁の壁センサの光と、ファンのモーター（上から見て）")
-    for x, y, angle_deg, name in WALL_SENSORS[2:]:
+def check_light_and_fan():
+    """壁センサの光が、ファンのモーターにかからないかを、角度のすき間で出す。"""
+    print("壁センサの光と、ファンのモーター（上から見て）")
+    for x, y, angle_deg, name in WALL_SENSORS:
         dir_x, dir_y = light_direction(angle_deg)
         to_fan_x = FAN_X - x
         to_fan_y = FAN_Y - y
@@ -231,9 +232,16 @@ def check_side_light_and_fan():
         between_deg = math.degrees(math.acos(cos_between))
         # 光の点から見た、モーターの半分の幅の角度
         motor_half_deg = math.degrees(math.asin((FAN_MOTOR_D / 2) / distance))
-        axis_gap_deg = between_deg - motor_half_deg
-        light_gap_deg = axis_gap_deg - LED_HALF_ANGLE_DEG
-        print(f"  {name}（{x}, {y}、向き {angle_deg}°）：光のすき間 {light_gap_deg:.1f}°（光軸だけなら {axis_gap_deg:.1f}°）。マイナスは光がかかる")
+        light_gap_deg = between_deg - motor_half_deg - LED_HALF_ANGLE_DEG
+        print(f"  {name}（{x}, {y}、向き {angle_deg}°）：すき間 {light_gap_deg:.1f}°。マイナスは光がかかる")
+
+
+def print_cross_point():
+    """横の壁を見る 2 つの光軸が、機体の中心線と交わる y を出す。"""
+    x, y, angle_deg, name = WALL_SENSORS[2]
+    dir_x, dir_y = light_direction(angle_deg)
+    cross_y = y + (CENTER_X - x) / dir_x * dir_y
+    print(f"横の壁を見る光は、中心線の上の y {cross_y:.1f} で交差する（基板の前の端は y {FRONT_Y}）")
 
 
 def overlap_volume(a, b):
@@ -327,7 +335,8 @@ if __name__ == "__main__":
     check_frame_margin(shape)
     check_hole_edges(shape)
     check_clearance(shape)
-    check_side_light_and_fan()
+    check_light_and_fan()
+    print_cross_point()
     check_overlaps(board)
     print_weight(board, shape)
     print(f"出力: {OUT}")
