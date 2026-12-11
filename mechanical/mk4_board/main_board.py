@@ -13,7 +13,8 @@
   KiCad の Mk3 の基板では、DXF の座標に (96.5, 61.05) を足した所にある（向きはそのまま）。
 
 【形】KOGUMA Mk4 の基板の形にならう（2026-12-01 に作者が決めた。docs/next-machine.md の 3 つ目）。
-  - 縦 56mm（y −24〜32）、前の幅 38mm、後ろの幅 34mm（2026-12-11 に作者が「もっと小さくしたい」で、62mm から短くした。下フレームも同じだけ短くした）
+  - 縦 56mm（y −24〜32）、前の幅 38mm、後ろの幅 34mm（2026-12-11 に作者が「もっと小さくしたい」で、62mm から短くした。
+    下フレームは 64mm のまま、前の支柱のねじの穴もそのまま：「下のフレームは変えないで，基板だけ」）
   - 壁にぶつかったとき下フレームが先に当たるように、上から見て下フレームの縁より 1mm 以上内側
   - 前と後ろの真ん中を、円でえぐる。タイヤの所を切り欠く（切り欠きの縁はモーターマウントの外の面 x = 0 にそろえる）
   形は、暫定の 3D（docs/mk4/mk4_concept.html）のメイン基板と同じになるように、数で作り直した。
@@ -40,8 +41,8 @@ AXLE_Y = 5.0             # タイヤの軸の y
 BOARD_BOTTOM_Z = 12.3    # 基板の下の面（モーターマウントの上の面）
 BOARD_T = 0.8            # 基板の厚さ（JLCPCB の 4 層でいちばん薄い。2026-12-10 に作者が決めた）
 
-FRONT_Y = -24.0          # 前の端（下フレームの前の端 −25 より 1mm 内側）
-REAR_Y = 32.0            # 後ろの端（下フレームの後ろの端 33 より 1mm 内側）
+FRONT_Y = -24.0          # 前の端（下フレームの前の端 −27 より 3mm 内側）
+REAR_Y = 32.0            # 後ろの端（下フレームの後ろの端 37 より 5mm 内側）
 FRONT_WIDTH = 38.0       # 前の幅（タイヤより前の所）
 REAR_WIDTH = 34.0        # 後ろの幅（タイヤより後ろの所）
 FRAME_MARGIN = 1.0       # 下フレームの縁から内へ、これだけ下げる
@@ -109,24 +110,27 @@ def frame_outline_without_cut():
 def board_outline_points():
     """基板の外形の角の点（えぐりと丸みを入れる前）。次の順で作る（shapely で上から見た 2D の形を重ねる）。
     1) 下フレームの外形（切り欠きなし）を、内へ FRAME_MARGIN 縮める
-    2) 前・真ん中（タイヤの所）・後ろの 3 つの帯を足したものと、共通の所だけ残す（前の幅・後ろの幅・タイヤの切り欠き）
+    2) 前・真ん中（タイヤの所）・後ろの 3 つの帯を足したものと、共通の所だけ残す（前の端・後ろの端・前の幅・後ろの幅・タイヤの切り欠き）
     buffer(d) は「形のまわりを d だけ太らせる（d がマイナスならやせさせる）」shapely の機能"""
     base = frame_outline_without_cut().buffer(-FRAME_MARGIN, join_style=2)   # join_style=2：角をとがらせたまま縮める
-    front_band = box(CENTER_X - FRONT_WIDTH / 2, FRONT_Y - 1, CENTER_X + FRONT_WIDTH / 2, CUT_FRONT_Y)
+    front_band = box(CENTER_X - FRONT_WIDTH / 2, FRONT_Y, CENTER_X + FRONT_WIDTH / 2, CUT_FRONT_Y)
     middle_band = box(CUT_X_LEFT, CUT_FRONT_Y - 1, CUT_X_RIGHT, CUT_REAR_Y + 1)
     left = CENTER_X - REAR_WIDTH / 2
     right = CENTER_X + REAR_WIDTH / 2
-    rear_band = ShapelyPolygon([(CUT_X_LEFT, CUT_REAR_Y), (left, FLARE_REAR_Y), (left, REAR_Y + 1),
-                                (right, REAR_Y + 1), (right, FLARE_REAR_Y), (CUT_X_RIGHT, CUT_REAR_Y)])
+    rear_band = ShapelyPolygon([(CUT_X_LEFT, CUT_REAR_Y), (left, FLARE_REAR_Y), (left, REAR_Y),
+                                (right, REAR_Y), (right, FLARE_REAR_Y), (CUT_X_RIGHT, CUT_REAR_Y)])
     shape = base.intersection(front_band.union(middle_band).union(rear_band))
     shape = shape.simplify(0.001)   # 一直線に並んだ余分な点を除く
     return list(shape.exterior.coords)[:-1]   # 最後の点は最初の点と同じなので除く
 
 
 def all_holes():
-    """穴の一覧 (x, y, 直径, 何の穴か)。ねじの位置は下フレームと同じ（ファンの台の耳は、基板にはかからない）。"""
+    """穴の一覧 (x, y, 直径, 何の穴か)。モーターマウントのねじは下フレームと同じ位置（ファンの台の耳は、基板にはかからない）。
+    下フレームの一覧にある「支柱」のねじは使わない（前の支柱はなくした。2026-12-11 に作者が決めた）"""
     holes = []
     for x, y, name in lower_frame.MOUNT_SCREWS:
+        if "支柱" in name:
+            continue
         holes.append((x, y, SCREW_HOLE_D, name))
     holes.append((FAN_X, FAN_Y, FAN_HOLE_D, "ファンのモーターを通す穴"))
     return holes
