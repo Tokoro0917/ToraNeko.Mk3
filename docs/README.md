@@ -4,6 +4,7 @@
 
 - [overview.md](./overview.md) — ロボット（ToraNeko.Mk3）の概要・仕様
 - [next-machine.md](./next-machine.md) — 新機体（Mk4）でやりたいことと検証
+- [mk4-circuit.md](./mk4-circuit.md) — Mk4 の回路図の下ごしらえ（Mk3 から変わるところ・ピンの割り当て）
 
 例:
 
