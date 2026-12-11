@@ -47,7 +47,6 @@ CARBON_DENSITY = 1.55    # カーボン板（../mk4_frame/lower_frame.py と同�
 PCB_DENSITY = 1.87       # 基板（../mk4_board/main_board.py と同じ）
 ACRYLIC_DENSITY = 1.18   # DMM の高精細アクリル（../mk4_drive/drive.py と同じ。仮）
 RESIN_DENSITY = 1.15     # 光造形の樹脂（../mk4_fan/fan.py と同じ）
-PLA_DENSITY = 1.24       # FDM の PLA（スカートの枠）
 BRASS_DENSITY = 8.5      # 真鍮（43T・ピニオン）
 STEEL_DENSITY = 7.8      # 鉄（軸受）
 MAGNET_DENSITY = 7.5     # ネオジム磁石
@@ -74,11 +73,10 @@ OTHERS_G = 0.2           # 両面テープ・スカートの袋・接着剤
 # 電池（../mk4_board/main_board.py の BATTERIES と同じ。メイン基板の上に直に置く）
 BATTERIES = [(1.4, 13.2, -2.78, 22.22), (13.6, 25.4, -2.78, 22.22)]   # x0, x1, y0, y1
 BATTERY_T = 6.0
-BOARD_TOP_Z = 13.1       # メイン基板の上の面
+BOARD_TOP_Z = 12.24      # メイン基板の上の面（車高を 2.36 → 1.5 にしたので、13.1 から 0.86 下げた）
 
-# スカートの枠：Mk3 の長方形の枠（../skirt_slider/skirt_frame_rect.step）を、Mk4 の座標へずらして使う。
-# Mk3 の STEP は基板の下の面が z = 0。Mk4 は下フレームの下の面（床から 2.36）がそこに当たる
-SKIRT_MOVE = (26.8, 10.8, 2.36)
+# スカート：車高を 1.5mm にしたので、Mk3 の硬い枠（高さ 1.6mm）は入らない。
+# フィルムを下フレームに直接貼る（さくらねずみ玄3・XM702 carmine と同じ）。フィルムの重さは OTHERS_G に入れてある
 
 # ぶつかりの確かめで、これより小さい重なりは、ぴったり接している所の計算のずれとみなす [mm³]
 OVERLAP_IGNORE_MM3 = 0.01
@@ -146,15 +144,12 @@ def battery_shape(x0, x1, y0, y1):
 
 
 def frame_and_board_parts():
-    """下フレーム・メイン基板・スカートの枠・電池。"""
+    """下フレーム・メイン基板・電池。"""
     parts = []
     parts.append(cad_part("下フレーム", "フレーム", load_step("mk4_frame", "lower_frame.step"),
                           CARBON_DENSITY, f"CAD（カーボン {CARBON_DENSITY}）"))
     parts.append(cad_part("メイン基板（板だけ）", "基板", load_step("mk4_board", "main_board.step"),
                           PCB_DENSITY, f"CAD（基板 {PCB_DENSITY}）"))
-    skirt = load_step("skirt_slider", "skirt_frame_rect.step").translate(SKIRT_MOVE)
-    parts.append(cad_part("スカートの枠（Mk3 の長方形の枠）", "フレーム", skirt,
-                          PLA_DENSITY, f"CAD（PLA {PLA_DENSITY}）"))
     parts.append(fixed_part("電池（左）", "電池", battery_shape(*BATTERIES[0]), BATTERY_G, "仮（似た電池の値）"))
     parts.append(fixed_part("電池（右）", "電池", battery_shape(*BATTERIES[1]), BATTERY_G, "仮（似た電池の値）"))
     return parts
@@ -216,11 +211,11 @@ def parts_without_shape():
     """形を作っていない部品。重心の計算のために、だいたいの位置を入れる。"""
     parts = []
     parts.append(fixed_part("メイン基板の部品", "基板", None, BOARD_PARTS_G,
-                            "仮（マイコン・ジャイロ・ドライバ・昇圧・壁センサなど）", (CENTER_X, 4.0, 13.6)))
+                            "仮（マイコン・ジャイロ・ドライバ・昇圧・壁センサなど）", (CENTER_X, 4.0, 12.74)))
     parts.append(fixed_part(f"ねじ M1.4 × {SCREW_COUNT}", "フレーム", None, SCREW_G * SCREW_COUNT,
-                            f"仮（1 本 {SCREW_G}g）", (CENTER_X, 4.0, 7.0)))
-    parts.append(fixed_part("線", "基板", None, WIRES_G, "仮", (CENTER_X, 10.0, 12.0)))
-    parts.append(fixed_part("両面テープ・スカートの袋など", "フレーム", None, OTHERS_G, "仮", (CENTER_X, 8.0, 6.0)))
+                            f"仮（1 本 {SCREW_G}g）", (CENTER_X, 4.0, 6.14)))
+    parts.append(fixed_part("線", "基板", None, WIRES_G, "仮", (CENTER_X, 10.0, 11.14)))
+    parts.append(fixed_part("両面テープ・スカートの袋など", "フレーム", None, OTHERS_G, "仮", (CENTER_X, 8.0, 1.5)))
     return parts
 
 
