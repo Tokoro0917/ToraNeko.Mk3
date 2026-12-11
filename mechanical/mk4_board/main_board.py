@@ -13,11 +13,10 @@
   KiCad の Mk3 の基板では、DXF の座標に (96.5, 61.05) を足した所にある（向きはそのまま）。
 
 【形】KOGUMA Mk4 の基板の形にならう（2026-12-01 に作者が決めた。docs/next-machine.md の 3 つ目）。
-  - 縦 47mm（y −15〜32）、前の幅 38mm、後ろの幅 34mm（2026-12-11 に作者が「もっと小さくしたい」で、62mm → 56mm に短くし、
-    さらに「前だけ短く」で 47mm にした。こじまうす20 の小さい基板を見て。
+  - 縦 56mm（y −24〜32）、前の幅 38mm、後ろの幅 34mm（2026-12-11 に作者が「もっと小さくしたい」で、62mm から短くした。
     下フレームは 64mm のまま、前の支柱のねじの穴もそのまま：「下のフレームは変えないで，基板だけ」）
   - 壁にぶつかったとき下フレームが先に当たるように、上から見て下フレームの縁より 1mm 以上内側
-  - 後ろの真ん中を、円でえぐる（前のえぐりは、前を短くしたのでなくした）。タイヤの所を切り欠く（切り欠きの縁はモーターマウントの外の面 x = 0 にそろえる）
+  - 前と後ろの真ん中を、円でえぐる。タイヤの所を切り欠く（切り欠きの縁はモーターマウントの外の面 x = 0 にそろえる）
   形は、暫定の 3D（docs/mk4/mk4_concept.html）のメイン基板と同じになるように、数で作り直した。
 """
 import math
@@ -42,7 +41,7 @@ AXLE_Y = 5.0             # タイヤの軸の y
 BOARD_BOTTOM_Z = 12.3    # 基板の下の面（モーターマウントの上の面）
 BOARD_T = 0.8            # 基板の厚さ（JLCPCB の 4 層でいちばん薄い。2026-12-10 に作者が決めた）
 
-FRONT_Y = -15.0          # 前の端（2026-12-11 に作者が「前だけ短く」。−24 から。下フレームの前の端 −27 より 12mm 内側。ファンの穴の前に 3.6mm）
+FRONT_Y = -24.0          # 前の端（下フレームの前の端 −27 より 3mm 内側）
 REAR_Y = 32.0            # 後ろの端（下フレームの後ろの端 37 より 5mm 内側）
 FRONT_WIDTH = 38.0       # 前の幅（タイヤより前の所）
 REAR_WIDTH = 34.0        # 後ろの幅（タイヤより後ろの所）
@@ -55,9 +54,10 @@ CUT_FRONT_Y = -2.5       # 切り欠きの前（基板の高さで、タイヤ�
 CUT_REAR_Y = 12.0        # 切り欠きの後ろの、マウントの縁の所。ここから斜めに、後ろの幅へ広がる
 FLARE_REAR_Y = 14.0      # 斜めの辺が、後ろの幅になる所
 
-# 後ろの真ん中をえぐる円（中心は中心線の上）。暫定の 3D と同じ大きさ：幅 14mm・深さ 5mm。
-# 端を短くしたので、円も端といっしょに動かす（端から円の中心までの距離は変えない）。
-# 前のえぐり（幅 18.8mm・深さ 7mm）は、前を短くしたらファンの穴まで届くので、なくした
+# 前と後ろの真ん中をえぐる円（中心は中心線の上）。暫定の 3D と同じ大きさ：前は幅 18.8mm・深さ 7mm、後ろは幅 14mm・深さ 5mm。
+# 端を短くしたので、円も端といっしょに動かす（端から円の中心までの距離は変えない）
+FRONT_SCOOP_CENTER_Y = FRONT_Y - 2.81
+FRONT_SCOOP_R = 9.81
 REAR_SCOOP_CENTER_Y = REAR_Y + 2.4
 REAR_SCOOP_R = 7.4
 
@@ -81,7 +81,7 @@ GEAR_X = [(-2.8, -0.8), (27.6, 29.6)]
 GEAR_TIP_R = 6.45
 BATTERIES = [(1.4, 13.2, -2.78, 22.22), (13.6, 25.4, -2.78, 22.22)]   # 電池 x0, x1, y0, y1（暫定の 3D と同じ。基板の上）
 ENCODER_BOARDS = [(0.0, 0.6, 2.0, 8.0), (26.2, 26.8, 2.0, 8.0)]      # エンコーダの基板（../mk4_drive/drive.py。基板の裏に立てる）
-WALL_SENSORS = [(-2.0, -13.5, "左前"), (28.8, -13.5, "右前"), (-2.9, -7.2, "左"), (29.7, -7.2, "右")]   # 仮の位置（前の 2 つは、新しい前の角へ動かした）
+WALL_SENSORS = [(1.5, -21.5, "左前"), (25.3, -21.5, "右前"), (-2.9, -7.2, "左"), (29.7, -7.2, "右")]   # 暫定の 3D の位置（仮）
 
 FRAME_STEP = OUT.parent / "mk4_frame" / "lower_frame.step"
 OTHER_STEPS = [
@@ -137,11 +137,12 @@ def all_holes():
 
 
 def board_solid():
-    """基板の 3D：外形の板 → 後ろの真ん中を円でえぐる → 縦の角を丸める → 穴をあける。
+    """基板の 3D：外形の板 → 前と後ろの真ん中を円でえぐる → 縦の角を丸める → 穴をあける。
     えぐりと丸みは本当の円弧になる（DXF でも円弧の線で出る）"""
     plate = cq.Workplane("XY", origin=(0, 0, BOARD_BOTTOM_Z)).polyline(board_outline_points()).close().extrude(BOARD_T)
-    scoop = cq.Workplane("XY", origin=(CENTER_X, REAR_SCOOP_CENTER_Y, BOARD_BOTTOM_Z - 1)).circle(REAR_SCOOP_R).extrude(BOARD_T + 2)
-    plate = plate.cut(scoop)
+    for center_y, radius in [(FRONT_SCOOP_CENTER_Y, FRONT_SCOOP_R), (REAR_SCOOP_CENTER_Y, REAR_SCOOP_R)]:
+        scoop = cq.Workplane("XY", origin=(CENTER_X, center_y, BOARD_BOTTOM_Z - 1)).circle(radius).extrude(BOARD_T + 2)
+        plate = plate.cut(scoop)
     plate = plate.edges("|Z").fillet(CORNER_R)   # 縦の辺（上から見た角）を丸める。穴より先に丸める（穴の縁は丸めない）
     for x, y, diameter, _name in all_holes():
         hole = cq.Workplane("XY", origin=(x, y, BOARD_BOTTOM_Z - 1)).circle(diameter / 2).extrude(BOARD_T + 2)
