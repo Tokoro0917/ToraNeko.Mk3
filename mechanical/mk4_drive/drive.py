@@ -83,7 +83,7 @@ CUP_WALL = 0.5           # カップの壁の厚さ（DMM の「支えられた�
 CUP_GAP = 0.2            # カップの外の面と、ホイールの出っ張りの内の面のすき間（DMM のすき間は 0.1mm 以上）
 CUP_STEP_D = 7.0         # カップの奥の段の穴（外輪だけを止める。内輪にはさわらない。内輪の外径は 6.6 くらい、外輪の内径は 7.4 くらい）
 CUP_STEP_T = 0.5         # 段の厚さ
-FRONT_PLATE_T = 0.8      # 壁の外側に残す板の厚さ（この内側に、エンコーダの基板を差しこむすき間をあける）
+SLOT_CLEARANCE = 0.2     # エンコーダの基板と、すき間の後ろの面のあいだ
 ENCODER_SLOT_W = 6.4     # エンコーダの基板を差しこむすき間の幅（y の向き。高さの向きも同じだけ下まで）
 MOTOR_LIP_HOLE_D = 4.5   # モーターの前の出っ張りを通す穴（Mk3 と同じ）
 MOTOR_BORE_D = 8.1       # モーターを差す穴（Mk3 と同じ。きつめ）
@@ -101,7 +101,6 @@ SCREW_BOSS = (3.0, 3.8, 0.2, 1.8)        # 前のねじのまわりを厚くす�
 RIM_T = 0.6              # タイヤを付ける輪の厚さ（DMM の「支えられていない壁」0.6mm）
 DISC_T = 0.6             # 外の面の板の厚さ
 DISC_GAP = 0.2           # 外の面の板と、カップの口のすき間
-HUB_END_X = 0.5          # ハブの先（磁石の内側の面）
 HUB_HOLE_D = 4.0         # ハブを外の面から中空にする穴（軽くするため。玄3 もハブは中空）。ハブの壁は 1mm
 MAGNET_FLOOR_T = 0.6     # 中空の穴と磁石の穴のあいだに残す床の厚さ
 MAGNET_D = 4.0           # 磁石 φ4（玄3 と同じ。2026-12-11 に作者が決めた）。ハブの先の穴に接着する（ハブの壁は 1mm 残る）
@@ -127,10 +126,14 @@ CUP_MOUTH_X = DISC_INNER_X + DISC_GAP                        # カップの口�
 CUP_OUT_R = BEARING_OD / 2 + CUP_WALL                        # カップの外の半径 4.5
 BOSS_IN_R = CUP_OUT_R + CUP_GAP                              # ホイールの出っ張りの内の半径 4.7
 BEARINGS_INNER_X = CUP_MOUTH_X + BEARING_W * BEARING_COUNT   # 軸受の奥の面 -1.5
+# 磁石は軸受の中に入れる（玄3 と同じ。2026-12-11 に作者が決めた：「磁石はベアリングの中に」）。
+# ハブの先を内側の軸受の奥の面にそろえ、磁石はその先の穴に入れる。IC は段のすぐ内側で磁石に向く
+HUB_END_X = BEARINGS_INNER_X                                 # ハブの先（磁石の内側の面）-1.5
 MAGNET_X1 = HUB_END_X
 MAGNET_X0 = HUB_END_X - MAGNET_L
-ENCODER_X0 = MAGNET_X1 + ENCODER_GAP                         # IC の磁石側の面
-SLOT_X0 = WALL_X0 + FRONT_PLATE_T                            # エンコーダを差しこむすき間の外側の面
+SLOT_X0 = BEARINGS_INNER_X + CUP_STEP_T                      # エンコーダを差しこむすき間の外側の面 -1.0
+ENCODER_X0 = MAGNET_X1 + ENCODER_GAP                         # IC の磁石側の面（すき間の外側の面と同じ）
+SLOT_X1 = ENCODER_X0 + ENCODER_IC[0] + ENCODER_BOARD_T + SLOT_CLEARANCE   # すき間の内側の面
 # モーターの軸の位置：ホイールの中心から CENTER_DISTANCE はなれた所で、高さが MOTOR_Z
 MOTOR_Y = AXLE_Y + math.sqrt(CENTER_DISTANCE ** 2 - (AXLE_Z - MOTOR_Z) ** 2)
 
@@ -186,8 +189,9 @@ def motor_mount():
     body = body.union(cyl_x(CUP_OUT_R, CUP_MOUTH_X, WALL_X0 + 0.1))
     body = body.cut(cyl_x(BEARING_OD / 2, CUP_MOUTH_X - 1, BEARINGS_INNER_X))
     body = body.cut(cyl_x(CUP_STEP_D / 2, BEARINGS_INNER_X - 0.1, SLOT_X0 + 0.1))     # 段の穴（ハブと磁石が通る）
-    # エンコーダの基板を上から差しこむすき間（壁の中。IC が磁石のすぐ後ろに来る）
-    body = body.cut(box(SLOT_X0, WALL_X1 + 1, AXLE_Y - ENCODER_SLOT_W / 2, AXLE_Y + ENCODER_SLOT_W / 2,
+    # エンコーダの基板を上から差しこむすき間（カップの奥。IC が磁石のすぐ後ろに来る）。
+    # カップの上の部分は、このすき間で切れる。カップは、下と横の残りと、段の輪で壁につながる
+    body = body.cut(box(SLOT_X0, SLOT_X1, AXLE_Y - ENCODER_SLOT_W / 2, AXLE_Y + ENCODER_SLOT_W / 2,
                         AXLE_Z - ENCODER_SLOT_W / 2, BOARD_BOTTOM_Z + 1))
     # モーター：前の出っ張りの穴
     body = body.cut(cyl_x(MOTOR_LIP_HOLE_D / 2, WALL_X0 - 1, MOTOR_FACE_X + 0.01, MOTOR_Y, MOTOR_Z))
@@ -313,7 +317,7 @@ def draw_preview(wheel_shape, mount, parts):
     draw_section(ax, wheel_shape, mount, parts)
     ax.set_title("Mk4 の足回り（左）：ホイールの中心を通る断面（さくらねずみ玄3 と同じ作り）", fontsize=9)
     labels = [(-6.0, 14.4, "タイヤ"), (-2.6, 13.2, "41T"), (-6.1, 12.9, "ホイール"), (-5.0, 10.3, "軸受 ×2"),
-              (-0.45, 8.6, "磁石"), (0.9, 11.6, "マウント"), (1.05, 4.0, "エンコーダ")]
+              (-2.45, 8.6, "磁石"), (0.9, 11.6, "マウント"), (1.0, 4.0, "エンコーダ")]
     for x, z, text in labels:
         ax.text(x, z, text, fontsize=7, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
     note = ("黄：ホイール（DMM の高精細アクリル）　緑：モーターマウント　金：41T　紫：軸受・磁石\n"
