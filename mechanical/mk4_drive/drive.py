@@ -78,7 +78,7 @@ MOTOR_Z = 7.26           # モーターの軸の高さ（暫定の 3D と同じ�
 WALL_X0 = 0.0            # 壁の外の面
 WALL_X1 = 3.0            # 壁の内の面
 WALL_Y0 = -0.5
-WALL_Y1 = 20.5
+WALL_Y1 = 20.0           # 壁の後ろの端。後ろのねじの下穴（y 18.75、φ1.1）の縁から 0.7mm（軽くするため 20.5 から縮めた）
 CUP_WALL = 0.5           # カップの壁の厚さ（DMM の「支えられた壁」0.5mm）
 CUP_GAP = 0.2            # カップの外の面と、ホイールの出っ張りの内の面のすき間（DMM のすき間は 0.1mm 以上）
 CUP_STEP_D = 7.0         # カップの奥の段の穴（外輪だけを止める。内輪にはさわらない。内輪の外径は 6.6 くらい、外輪の内径は 7.4 くらい）
@@ -90,12 +90,21 @@ MOTOR_BORE_D = 8.1       # モーターを差す穴（Mk3 と同じ。きつめ�
 MOTOR_SLOT_W = 6.0       # モーターの穴の下を、この幅で下まで抜く（下フレームとのあいだが 0.25mm しかないため）
 FINGER_X1 = 5.0          # モーターを上から押さえる爪の内側の端（Mk3 と同じ）
 FINGER_T = 1.0           # 爪の厚さ（半径の向き）
-FINGER_ANGLES = [(30, 70), (110, 150)]   # 爪の範囲 [度]（モーターの中心から見て、0° が後ろ、90° が上）
+FINGER_ANGLES = [(30, 70), (110, 150), (-35, -5), (185, 215)]   # 爪の範囲 [度]（モーターの中心から見て、0° が後ろ、90° が上）
+                         # 上の 2 本と、横の下寄りの 2 本で 4 本（Mk3 と同じ本数）。下の 2 本は、真下寄りにすると
+                         # 下フレームに当たるので、横寄り（水平から 5〜35° 下）にした。爪のいちばん低い所は床から 4.36mm
 TAP_D = 1.1              # M1.4 のねじを樹脂に直接ねじ込む下穴（ファンの台と同じ）
 TAP_DEPTH = 3.0
 SCREWS = [(2.1, 0.8), (1.5, 18.75)]      # ねじの位置 (x, y)。下フレームの裏からと、メイン基板の上から、同じ位置に入れる
                                          # 前は Mk3 の (1.5, 1.25) だと下フレームの切り欠きの縁から 0.65mm しかないので、内へ寄せた
 SCREW_BOSS = (3.0, 3.8, 0.2, 1.8)        # 前のねじのまわりを厚くする出っ張り x0, x1, y0, y1（下から 3.5mm の高さまで）
+# カップの付け根を太くする輪（2026-12-11 に作者が選んだ「カップのつながり」）。
+# カップの上は、エンコーダのすき間で切れているので、付け根（壁の外の面のすぐ外）を大きな輪にして、横と下を太くする。
+# 41T の内側の面（x -0.8）から 0.2mm あけた所から、壁までを埋める。半径はピニオンの歯先（ホイールの中心から 5.91mm）に当たらない大きさ
+CUP_ROOT_R = 5.5
+CUP_ROOT_X0 = -0.6
+# 軽くするくぼみ（2026-12-11 に作者が選んだ「軽くする」）。壁の内側の面から掘る。エンコーダのすき間の後ろ
+POCKET = (1.6, 2.2, 7.6, 3.6, 10.2)      # x0（ここから壁の内の面まで掘る）, y0, y1, z0, z1
 # エンコーダの基板とメイン基板を、直角にはんだ付けする所（Mk3 と同じやり方。2026-12-11 に作者が決めた）。
 # メイン基板の縁は x = 0 で終わるので、パッドは 6 個とも、エンコーダの基板の内側の面（IC のない面）に並べる。
 # メイン基板の裏のパッドは、エンコーダの基板の面から内へ 1.0mm。そこにはんだが盛れるように、マウントの壁の上の端をくぼませる
@@ -192,6 +201,9 @@ def motor_mount():
     body = body.union(box(SCREW_BOSS[0], SCREW_BOSS[1], SCREW_BOSS[2], SCREW_BOSS[3], FRAME_TOP_Z, FRAME_TOP_Z + 3.5))
     # カップ：壁から外へ出す。中に軸受を 2 個入れ、奥の段で外輪を止める
     body = body.union(cyl_x(CUP_OUT_R, CUP_MOUTH_X, WALL_X0 + 0.1))
+    # カップの付け根の輪（下は下フレームの上の面、上はメイン基板の下の面で切る）
+    root = cyl_x(CUP_ROOT_R, CUP_ROOT_X0, WALL_X0 + 0.1).intersect(box(CUP_ROOT_X0 - 1, WALL_X0 + 1, -10, 30, FRAME_TOP_Z, BOARD_BOTTOM_Z))
+    body = body.union(root)
     body = body.cut(cyl_x(BEARING_OD / 2, CUP_MOUTH_X - 1, BEARINGS_INNER_X))
     body = body.cut(cyl_x(CUP_STEP_D / 2, BEARINGS_INNER_X - 0.1, SLOT_X0 + 0.1))     # 段の穴（ハブと磁石が通る）
     # エンコーダの基板を上から差しこむすき間（カップの奥。IC が磁石のすぐ後ろに来る）。
@@ -211,6 +223,9 @@ def motor_mount():
     body = body.cut(cyl_x(MOTOR_BORE_D / 2, MOTOR_FACE_X, FINGER_X1 + 1, MOTOR_Y, MOTOR_Z))
     body = body.cut(box(MOTOR_FACE_X, WALL_X1 + 1, MOTOR_Y - MOTOR_SLOT_W / 2, MOTOR_Y + MOTOR_SLOT_W / 2,
                         FRAME_TOP_Z - 1, MOTOR_Z))
+    # 軽くするくぼみ（壁の内の面から掘る）
+    pocket_x0, pocket_y0, pocket_y1, pocket_z0, pocket_z1 = POCKET
+    body = body.cut(box(pocket_x0, WALL_X1 + 1, pocket_y0, pocket_y1, pocket_z0, pocket_z1))
     # ねじの下穴（下から・上から）
     for x, y in SCREWS:
         body = body.cut(cq.Workplane("XY", origin=(x, y, FRAME_TOP_Z - 1)).circle(TAP_D / 2).extrude(TAP_DEPTH + 1))
@@ -283,6 +298,25 @@ def print_numbers():
           f"カップの下と下フレーム：{AXLE_Z - CUP_OUT_R - FRAME_TOP_Z:.2f}mm")
     slot_to_motor = (MOTOR_Y - MOTOR_BORE_D / 2) - (AXLE_Y + ENCODER_SLOT_W / 2)
     print(f"エンコーダのすき間と、モーターの穴のあいだの壁：{slot_to_motor:.2f}mm")
+    pinion_tip_r = MODULE * (PINION_TEETH + 2) / 2
+    print(f"カップの付け根の輪：φ{2 * CUP_ROOT_R:.1f}、x {CUP_ROOT_X0}〜{WALL_X0}。"
+          f"ピニオンの歯先まで {CENTER_DISTANCE - pinion_tip_r - CUP_ROOT_R:.2f}mm、41T の内の面まで {CUP_ROOT_X0 - GEAR_INNER_X:.2f}mm")
+    lowest_finger_z = MOTOR_Z
+    for deg0, deg1 in FINGER_ANGLES:
+        for deg in [deg0, deg1]:
+            z = MOTOR_Z + (MOTOR_BORE_D / 2 + FINGER_T) * math.sin(math.radians(deg))
+            if z < lowest_finger_z:
+                lowest_finger_z = z
+    print(f"モーターの爪 {len(FINGER_ANGLES)} 本、x {WALL_X1}〜{FINGER_X1}。いちばん低い所は床から {lowest_finger_z:.2f}mm"
+          f"（下フレームの上の面から {lowest_finger_z - FRAME_TOP_Z:.2f}mm）")
+    pocket_x0, pocket_y0, pocket_y1, pocket_z0, pocket_z1 = POCKET
+    pocket_to_bore = (MOTOR_Y - MOTOR_BORE_D / 2) - pocket_y1
+    pocket_to_screw = pocket_y0 - (SCREWS[0][1] + TAP_D / 2)
+    print(f"くぼみ：x {pocket_x0}〜{WALL_X1}・y {pocket_y0}〜{pocket_y1}・z {pocket_z0}〜{pocket_z1}。"
+          f"すき間の後ろの面まで {pocket_x0 - SLOT_X1:.2f}mm、モーターの穴まで {pocket_to_bore:.2f}mm、"
+          f"前のねじの下穴まで {pocket_to_screw:.2f}mm、はんだのくぼみの下まで {BOARD_BOTTOM_Z - SOLDER_RELIEF_H - pocket_z1:.2f}mm、"
+          f"下の面まで {pocket_z0 - FRAME_TOP_Z:.2f}mm")
+    print(f"壁の後ろの端と、後ろのねじの下穴：{WALL_Y1 - SCREWS[1][1] - TAP_D / 2:.2f}mm")
     half = math.sqrt((TIRE_D / 2) ** 2 - (AXLE_Z - FRAME_TOP_Z) ** 2)
     print(f"タイヤ：下フレームの上の面の高さで、前後 ±{half:.2f}mm（下フレームの切り欠きは ±6.50mm）")
     print(f"磁石 x {MAGNET_X0:.2f}〜{MAGNET_X1:.2f}、エンコーダの IC は x {ENCODER_X0:.2f} から（すき間 {ENCODER_GAP}mm）")
