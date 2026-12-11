@@ -96,6 +96,11 @@ TAP_DEPTH = 3.0
 SCREWS = [(2.1, 0.8), (1.5, 18.75)]      # ねじの位置 (x, y)。下フレームの裏からと、メイン基板の上から、同じ位置に入れる
                                          # 前は Mk3 の (1.5, 1.25) だと下フレームの切り欠きの縁から 0.65mm しかないので、内へ寄せた
 SCREW_BOSS = (3.0, 3.8, 0.2, 1.8)        # 前のねじのまわりを厚くする出っ張り x0, x1, y0, y1（下から 3.5mm の高さまで）
+# エンコーダの基板とメイン基板を、直角にはんだ付けする所（Mk3 と同じやり方。2026-12-11 に作者が決めた）。
+# メイン基板の縁は x = 0 で終わるので、パッドは 6 個とも、エンコーダの基板の内側の面（IC のない面）に並べる。
+# メイン基板の裏のパッドは、エンコーダの基板の面から内へ 1.0mm。そこにはんだが盛れるように、マウントの壁の上の端をくぼませる
+SOLDER_RELIEF_W = 1.2    # くぼみの幅（すき間の内側の面から、内へ）。パッドの 1.0mm ＋ 0.2mm
+SOLDER_RELIEF_H = 1.5    # くぼみの深さ（メイン基板の裏から下へ）。エンコーダの基板のパッドは上の端から 0.2〜1.2mm
 
 # ホイール
 RIM_T = 0.6              # タイヤを付ける輪の厚さ（DMM の「支えられていない壁」0.6mm）
@@ -182,7 +187,7 @@ def wheel():
 
 
 def motor_mount():
-    """モーターマウント（左）：壁 ＋ 軸受を入れるカップ ＋ エンコーダを差しこむすき間 ＋ モーターを差す穴 ＋ 爪 ＋ ねじの下穴。"""
+    """モーターマウント（左）：壁 ＋ 軸受を入れるカップ ＋ エンコーダを差しこむすき間 ＋ はんだを盛るくぼみ ＋ モーターを差す穴 ＋ 爪 ＋ ねじの下穴。"""
     body = box(WALL_X0, WALL_X1, WALL_Y0, WALL_Y1, FRAME_TOP_Z, BOARD_BOTTOM_Z)
     body = body.union(box(SCREW_BOSS[0], SCREW_BOSS[1], SCREW_BOSS[2], SCREW_BOSS[3], FRAME_TOP_Z, FRAME_TOP_Z + 3.5))
     # カップ：壁から外へ出す。中に軸受を 2 個入れ、奥の段で外輪を止める
@@ -193,6 +198,9 @@ def motor_mount():
     # カップの上の部分は、このすき間で切れる。カップは、下と横の残りと、段の輪で壁につながる
     body = body.cut(box(SLOT_X0, SLOT_X1, AXLE_Y - ENCODER_SLOT_W / 2, AXLE_Y + ENCODER_SLOT_W / 2,
                         AXLE_Z - ENCODER_SLOT_W / 2, BOARD_BOTTOM_Z + 1))
+    # はんだを盛るくぼみ（すき間の内側の面から内へ、上の端を下げる）。y はエンコーダの基板の幅だけ
+    body = body.cut(box(SLOT_X1 - 0.1, SLOT_X1 + SOLDER_RELIEF_W, AXLE_Y - ENCODER_BOARD_W / 2, AXLE_Y + ENCODER_BOARD_W / 2,
+                        BOARD_BOTTOM_Z - SOLDER_RELIEF_H, BOARD_BOTTOM_Z + 1))
     # モーター：前の出っ張りの穴
     body = body.cut(cyl_x(MOTOR_LIP_HOLE_D / 2, WALL_X0 - 1, MOTOR_FACE_X + 0.01, MOTOR_Y, MOTOR_Z))
     # 上からモーターを押さえる爪（下の 2 本は、下フレームにぶつかるので付けない）。
@@ -278,6 +286,13 @@ def print_numbers():
     half = math.sqrt((TIRE_D / 2) ** 2 - (AXLE_Z - FRAME_TOP_Z) ** 2)
     print(f"タイヤ：下フレームの上の面の高さで、前後 ±{half:.2f}mm（下フレームの切り欠きは ±6.50mm）")
     print(f"磁石 x {MAGNET_X0:.2f}〜{MAGNET_X1:.2f}、エンコーダの IC は x {ENCODER_X0:.2f} から（すき間 {ENCODER_GAP}mm）")
+    # はんだを盛るくぼみの角と、前のねじの下穴の縁のあいだ（壁がどれだけ残るか）
+    front_screw_x, front_screw_y = SCREWS[0]
+    relief_corner_x = SLOT_X1 + SOLDER_RELIEF_W
+    relief_corner_y = AXLE_Y - ENCODER_BOARD_W / 2
+    corner_to_hole = math.hypot(relief_corner_x - front_screw_x, relief_corner_y - front_screw_y) - TAP_D / 2
+    print(f"はんだのくぼみ：x {SLOT_X1:.2f}〜{relief_corner_x:.2f}、上から {SOLDER_RELIEF_H}mm。"
+          f"前のねじの下穴とのあいだの壁 {corner_to_hole:.2f}mm、壁の内の面まで {WALL_X1 - relief_corner_x:.2f}mm")
 
 
 def print_weight(name, part):
