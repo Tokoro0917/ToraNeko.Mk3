@@ -1,0 +1,284 @@
+"""Mk4 のメイン基板（4 層・0.8mm）の外形と穴を生成する。
+
+使い方:  python3 main_board.py   （cadquery・matplotlib・shapely が必要）
+         先に ../mk4_frame/lower_frame.py・../mk4_fan/fan.py・../mk4_drive/drive.py を動かしておく（ぶつかりの確かめに使う）
+出力:    同じディレクトリに
+         main_board.dxf   … 外形と穴の線。KiCad の Edge.Cuts に読みこむ
+         main_board.step  … Fusion 360 で重ねて見る 3D（床からの高さに置いてある）
+         preview.png      … 上から見た確認図（下フレーム・タイヤ・マウント・ファン・電池などを重ねて描く）
+         ターミナルには、下フレームの縁からの距離・穴の縁の距離・ほかの部品とのぶつかり・重さを出す
+
+【座標】下フレーム（../mk4_frame/lower_frame.py）と同じ。+x が機体の右、+y が後ろ（前は -y）。
+  Mk3 の配置ガイド DXF と同じ向きで、KiCad の座標の向き（下へ行くほど y が大きい）とも同じ。
+  KiCad の Mk3 の基板では、DXF の座標に (96.5, 61.05) を足した所にある（向きはそのまま）。
+
+【形】KOGUMA Mk4 の基板の形にならう（2026-12-01 に作者が決めた。docs/next-machine.md の 3 つ目）。
+  - 縦 62mm（y −26〜36）、前の幅 38mm、後ろの幅 34mm
+  - 壁にぶつかったとき下フレームが先に当たるように、上から見て下フレームの縁より 1mm 以上内側
+  - 前と後ろの真ん中を、円でえぐる。タイヤの所を切り欠く（切り欠きの縁はモーターマウントの外の面 x = 0 にそろえる）
+  形は、暫定の 3D（docs/mk4/mk4_concept.html）のメイン基板と同じになるように、数で作り直した。
+"""
+import math
+from pathlib import Path
+import sys
+
+import cadquery as cq
+import matplotlib
+matplotlib.use("Agg")   # 画面を出さずに、画像のファイルだけ作る
+import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, Rectangle, Polygon
+from shapely.geometry import Point, box
+from shapely.geometry import Polygon as ShapelyPolygon
+
+OUT = Path(__file__).resolve().parent
+sys.path.append(str(OUT.parent / "mk4_frame"))
+import lower_frame   # 下フレームの外形とねじの位置を、同じ値で使う
+
+# ---- 調整用パラメータ ------------------------------------------------------
+CENTER_X = 13.4          # 機体の中心線
+AXLE_Y = 5.0             # タイヤの軸の y
+BOARD_BOTTOM_Z = 12.3    # 基板の下の面（モーターマウントの上の面）
+BOARD_T = 0.8            # 基板の厚さ（JLCPCB の 4 層でいちばん薄い。2026-12-10 に作者が決めた）
+
+FRONT_Y = -26.0          # 前の端（下フレームの前の端 −27 より 1mm 内側）
+REAR_Y = 36.0            # 後ろの端（下フレームの後ろの端 37 より 1mm 内側）
+FRONT_WIDTH = 38.0       # 前の幅（タイヤより前の所）
+REAR_WIDTH = 34.0        # 後ろの幅（タイヤより後ろの所）
+FRAME_MARGIN = 1.0       # 下フレームの縁から内へ、これだけ下げる
+
+# タイヤの所の切り欠き。切り欠きの縁は、モーターマウントの外の面（左は x = 0、右は x = 26.8）にそろえる
+CUT_X_LEFT = 0.0
+CUT_X_RIGHT = 26.8
+CUT_FRONT_Y = -2.5       # 切り欠きの前（基板の高さで、タイヤの前の端 −1.27 から 1.2mm）
+CUT_REAR_Y = 12.0        # 切り欠きの後ろの、マウントの縁の所。ここから斜めに、後ろの幅へ広がる
+FLARE_REAR_Y = 14.0      # 斜めの辺が、後ろの幅になる所
+
+# 前と後ろの真ん中をえぐる円（中心は中心線の上）。暫定の 3D と同じ：前は幅 18.8mm・深さ 7mm、後ろは幅 14mm・深さ 5mm
+FRONT_SCOOP_CENTER_Y = -28.81
+FRONT_SCOOP_R = 9.81
+REAR_SCOOP_CENTER_Y = 38.4
+REAR_SCOOP_R = 7.4
+
+CORNER_R = 1.0           # 角の丸み（下フレームと同じ。えぐりの端・切り欠きの奥も同じ）
+
+# 穴
+SCREW_HOLE_D = 1.7       # M1.4 のねじを通す穴（下フレームと同じ）
+FAN_X = 13.4             # ファンのモーターの中心（../mk4_fan/fan.py と同じ）
+FAN_Y = -8.0
+FAN_MOTOR_D = 6.0        # ファンのモーター（CL-0614）の直径
+FAN_HOLE_D = 6.8         # ファンのモーターを通す穴（まわりに 0.4mm のすき間。暫定の 3D と同じ）
+FAN_MOTOR_Z = (8.06, 20.06)   # ファンのモーターの下と上の高さ（../mk4_fan/fan.py の値）
+
+EDGE_MIN = 1.0           # 穴の縁から基板の縁まで、これより近いと知らせる [mm]
+PCB_DENSITY = 1.87       # 基板の密度 [g/cm³]（ガラスエポキシ ＋ 銅。Mk3 の 0.6mm の基板の重さから。docs/next-machine.md の 7 つ目）
+
+# 確かめ用（重ねて描くだけ）
+TIRE_R = 7.75
+TIRE_X = [(-6.3, -2.8), (29.6, 33.1)]
+GEAR_X = [(-2.8, -0.8), (27.6, 29.6)]
+GEAR_TIP_R = 6.45
+BATTERIES = [(1.4, 13.2, -2.78, 22.22), (13.6, 25.4, -2.78, 22.22)]   # 電池 x0, x1, y0, y1（暫定の 3D と同じ。基板の上）
+ENCODER_BOARDS = [(0.0, 0.6, 2.0, 8.0), (26.2, 26.8, 2.0, 8.0)]      # エンコーダの基板（../mk4_drive/drive.py。基板の裏に立てる）
+WALL_SENSORS = [(1.5, -21.5, "左前"), (25.3, -21.5, "右前"), (-2.9, -7.2, "左"), (29.7, -7.2, "右")]   # 暫定の 3D の位置（仮）
+
+FRAME_STEP = OUT.parent / "mk4_frame" / "lower_frame.step"
+OTHER_STEPS = [
+    (OUT.parent / "mk4_drive" / "wheel.step", "ホイール（左）", True),
+    (OUT.parent / "mk4_drive" / "drive_parts.step", "足回りの部品（タイヤ・41T・モーターなど）", False),
+    (OUT.parent / "mk4_drive" / "motor_mount_left.step", "モーターマウント（左）", False),
+    (OUT.parent / "mk4_drive" / "motor_mount_right.step", "モーターマウント（右）", False),
+    (OUT.parent / "mk4_fan" / "fan_stand.step", "ファンの台", False),
+    (OUT.parent / "mk4_fan" / "impeller.step", "羽根", False),
+]
+
+
+def frame_outline_without_cut():
+    """下フレームの外形から、タイヤの切り欠きを除いた形（切り欠きの点を飛ばす）。
+    基板の外の縁は、この形から FRAME_MARGIN だけ内側にする"""
+    points = []
+    for x, y in lower_frame.outline_points():
+        inside_cut = x > lower_frame.CENTER_X - lower_frame.WIDTH / 2 + 0.01 and x < lower_frame.CENTER_X + lower_frame.WIDTH / 2 - 0.01
+        on_cut_line = y > AXLE_Y - lower_frame.CUT_LENGTH / 2 - 0.01 and y < AXLE_Y + lower_frame.CUT_LENGTH / 2 + 0.01
+        if inside_cut and on_cut_line:
+            continue   # 切り欠きの奥の点は飛ばす
+        points.append((x, y))
+    return ShapelyPolygon(points)
+
+
+def board_outline_points():
+    """基板の外形の角の点（えぐりと丸みを入れる前）。次の順で作る（shapely で上から見た 2D の形を重ねる）。
+    1) 下フレームの外形（切り欠きなし）を、内へ FRAME_MARGIN 縮める
+    2) 前・真ん中（タイヤの所）・後ろの 3 つの帯を足したものと、共通の所だけ残す（前の幅・後ろの幅・タイヤの切り欠き）
+    buffer(d) は「形のまわりを d だけ太らせる（d がマイナスならやせさせる）」shapely の機能"""
+    base = frame_outline_without_cut().buffer(-FRAME_MARGIN, join_style=2)   # join_style=2：角をとがらせたまま縮める
+    front_band = box(CENTER_X - FRONT_WIDTH / 2, FRONT_Y - 1, CENTER_X + FRONT_WIDTH / 2, CUT_FRONT_Y)
+    middle_band = box(CUT_X_LEFT, CUT_FRONT_Y - 1, CUT_X_RIGHT, CUT_REAR_Y + 1)
+    left = CENTER_X - REAR_WIDTH / 2
+    right = CENTER_X + REAR_WIDTH / 2
+    rear_band = ShapelyPolygon([(CUT_X_LEFT, CUT_REAR_Y), (left, FLARE_REAR_Y), (left, REAR_Y + 1),
+                                (right, REAR_Y + 1), (right, FLARE_REAR_Y), (CUT_X_RIGHT, CUT_REAR_Y)])
+    shape = base.intersection(front_band.union(middle_band).union(rear_band))
+    shape = shape.simplify(0.001)   # 一直線に並んだ余分な点を除く
+    return list(shape.exterior.coords)[:-1]   # 最後の点は最初の点と同じなので除く
+
+
+def all_holes():
+    """穴の一覧 (x, y, 直径, 何の穴か)。ねじの位置は下フレームと同じ（ファンの台の耳は、基板にはかからない）。"""
+    holes = []
+    for x, y, name in lower_frame.MOUNT_SCREWS:
+        holes.append((x, y, SCREW_HOLE_D, name))
+    holes.append((FAN_X, FAN_Y, FAN_HOLE_D, "ファンのモーターを通す穴"))
+    return holes
+
+
+def board_solid():
+    """基板の 3D：外形の板 → 前と後ろの真ん中を円でえぐる → 縦の角を丸める → 穴をあける。
+    えぐりと丸みは本当の円弧になる（DXF でも円弧の線で出る）"""
+    plate = cq.Workplane("XY", origin=(0, 0, BOARD_BOTTOM_Z)).polyline(board_outline_points()).close().extrude(BOARD_T)
+    for center_y, radius in [(FRONT_SCOOP_CENTER_Y, FRONT_SCOOP_R), (REAR_SCOOP_CENTER_Y, REAR_SCOOP_R)]:
+        scoop = cq.Workplane("XY", origin=(CENTER_X, center_y, BOARD_BOTTOM_Z - 1)).circle(radius).extrude(BOARD_T + 2)
+        plate = plate.cut(scoop)
+    plate = plate.edges("|Z").fillet(CORNER_R)   # 縦の辺（上から見た角）を丸める。穴より先に丸める（穴の縁は丸めない）
+    for x, y, diameter, _name in all_holes():
+        hole = cq.Workplane("XY", origin=(x, y, BOARD_BOTTOM_Z - 1)).circle(diameter / 2).extrude(BOARD_T + 2)
+        plate = plate.cut(hole)
+    return plate
+
+
+def board_shape(board):
+    """3D の基板の下の面の外の輪郭を、細かい点の並びにして、shapely の多角形にする（確かめと図に使う）。"""
+    face = board.faces("<Z").val()
+    points = []
+    for point in face.outerWire().positions([i / 2000 for i in range(2000)]):
+        points.append((point.x, point.y))
+    return ShapelyPolygon(points)
+
+
+def check_frame_margin(shape):
+    """基板の縁が、下フレームの縁から何 mm 内側にあるか（いちばん近い所）。"""
+    frame = frame_outline_without_cut()
+    nearest = frame.exterior.distance(shape)
+    print(f"下フレームの縁（切り欠きを除く）から、基板の縁まで：いちばん近い所で {nearest:.2f}mm（{FRAME_MARGIN}mm 以上ならよい）")
+    print(f"基板の大きさ：x {shape.bounds[0]:.2f}〜{shape.bounds[2]:.2f}、y {shape.bounds[1]:.2f}〜{shape.bounds[3]:.2f}")
+
+
+def check_hole_edges(shape):
+    """穴の縁から、基板の縁までの距離を出す。"""
+    print("穴の縁から、基板の縁までの距離")
+    for x, y, diameter, name in all_holes():
+        edge = shape.exterior.distance(Point(x, y)) - diameter / 2
+        mark = ""
+        if edge < EDGE_MIN:
+            mark = f"  ← 近い（{EDGE_MIN}mm より近い）"
+        print(f"  {name}（{x:.2f}, {y:.2f}、φ{diameter}）: {edge:.2f}mm{mark}")
+
+
+def tire_at_board_height(x0, x1):
+    """基板の下の面の高さで、タイヤが占める所（上から見た長方形）。"""
+    below = BOARD_BOTTOM_Z - TIRE_R
+    half = math.sqrt(TIRE_R ** 2 - below ** 2)
+    return box(x0, AXLE_Y - half, x1, AXLE_Y + half)
+
+
+def gear_at_board_height(x0, x1):
+    """基板の下の面の高さで、41T の歯先が占める所。"""
+    below = BOARD_BOTTOM_Z - (TIRE_R)
+    half = math.sqrt(GEAR_TIP_R ** 2 - below ** 2)
+    return box(x0, AXLE_Y - half, x1, AXLE_Y + half)
+
+
+def check_clearance(shape):
+    """上から見て、タイヤ・41T と基板のすき間を出す（基板の下の面の高さで）。"""
+    print("基板の下の面の高さで、上から見たすき間")
+    for x0, x1 in TIRE_X:
+        print(f"  タイヤ（x {x0}〜{x1}）と基板：{shape.distance(tire_at_board_height(x0, x1)):.2f}mm")
+    for x0, x1 in GEAR_X:
+        print(f"  41T（x {x0}〜{x1}）と基板：{shape.distance(gear_at_board_height(x0, x1)):.2f}mm")
+
+
+def overlap_volume(a, b):
+    """2 つの部品の重なった体積 [mm³]。0 ならぶつかっていない。"""
+    common = a.intersect(b)
+    if len(common.vals()) == 0:
+        return 0.0
+    return common.val().Volume()
+
+
+def check_overlaps(board):
+    """ほかの部品の STEP を読みこんで、基板と重ならないかを出す。"""
+    print("ぶつかりの確かめ（重なった体積。0 ならよい）")
+    for step_path, name, mirror in OTHER_STEPS:
+        if not step_path.exists():
+            print(f"  （{step_path} がないので、{name}とは確かめていない）")
+            continue
+        other = cq.importers.importStep(str(step_path))
+        print(f"  基板 と {name}: {overlap_volume(board, other):.3f}mm³")
+        if mirror:
+            right = other.mirror("YZ", (CENTER_X, 0, 0))
+            print(f"  基板 と {name.replace('左', '右')}: {overlap_volume(board, right):.3f}mm³")
+    fan_motor = cq.Workplane("XY", origin=(FAN_X, FAN_Y, FAN_MOTOR_Z[0])).circle(FAN_MOTOR_D / 2).extrude(FAN_MOTOR_Z[1] - FAN_MOTOR_Z[0])
+    print(f"  基板 と ファンのモーター: {overlap_volume(board, fan_motor):.3f}mm³（穴とのすき間は {(FAN_HOLE_D - FAN_MOTOR_D) / 2:.2f}mm）")
+
+
+def print_weight(board, shape):
+    volume_mm3 = board.val().Volume()
+    weight_g = volume_mm3 / 1000.0 * PCB_DENSITY
+    print(f"面積 {shape.area:.0f}mm²（穴を引く前）、重さの見積もり：体積 {volume_mm3:.0f}mm³ × {PCB_DENSITY}g/cm³ ＝ 約 {weight_g:.2f}g（部品を除く）")
+
+
+def export_dxf(board):
+    """上から見た外形と穴の線を DXF に出す（基板の下の面の線を、高さ 0 に下ろして）。"""
+    bottom = board.translate((0, 0, -BOARD_BOTTOM_Z)).faces("<Z").wires().toPending()
+    section = cq.Workplane("XY").add(bottom.vals())
+    cq.exporters.export(section, str(OUT / "main_board.dxf"), "DXF")
+
+
+def draw_preview(shape):
+    """上から見た確認図。前（-y）を上に描く。"""
+    fig, ax = plt.subplots(figsize=(6, 8), dpi=150)
+    frame_points = lower_frame.outline_points()
+    ax.add_patch(Polygon(frame_points, closed=True, facecolor="#2b2e33", edgecolor="black", alpha=0.35))
+    ax.add_patch(Polygon(list(shape.exterior.coords), closed=True, facecolor="#1f6f4a", edgecolor="black", alpha=0.85))
+    for x, y, diameter, _name in all_holes():
+        ax.add_patch(Circle((x, y), diameter / 2, facecolor="white", edgecolor="black", linewidth=0.6))
+    for x0, x1 in TIRE_X:
+        ax.add_patch(Rectangle((x0, AXLE_Y - TIRE_R), x1 - x0, 2 * TIRE_R, fill=False, edgecolor="#d1495b", linewidth=1.2))
+    for x0, x1 in GEAR_X:
+        ax.add_patch(Rectangle((x0, AXLE_Y - GEAR_TIP_R), x1 - x0, 2 * GEAR_TIP_R, fill=False, edgecolor="#c8a55a", linewidth=1.0))
+    for x0, x1, y0, y1 in lower_frame.MOTOR_WALLS[:2]:
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#b6e3c6", linewidth=1.2, linestyle=":"))
+    for x0, x1, y0, y1 in BATTERIES:
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#d9a33a", linewidth=1.0, linestyle="--"))
+    for x0, x1, y0, y1 in ENCODER_BOARDS:
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="#f4b6c2", edgecolor="black", linewidth=0.5))
+    for x, y, _name in WALL_SENSORS:
+        ax.plot([x], [y], marker="x", color="#ff6a3d", markersize=6)
+    ax.add_patch(Circle((FAN_X, FAN_Y), lower_frame.FAN_RING_R, fill=False, edgecolor="#f0a202", linewidth=1.0))
+    ax.plot([CENTER_X, CENTER_X], [AXLE_Y - 34, AXLE_Y + 34], color="#888888", linewidth=0.5, linestyle="-.")
+    ax.text(CENTER_X, AXLE_Y - 35.5, "前", ha="center", fontsize=10)
+    ax.set_xlim(-12, 39)
+    ax.set_ylim(AXLE_Y + 38, AXLE_Y - 38)   # 前（-y）を上にする
+    ax.set_aspect("equal")
+    ax.set_xlabel("x [mm]（+ が機体の右）")
+    ax.set_ylabel("y [mm]（- が前）")
+    ax.set_title("Mk4 メイン基板（4 層・0.8mm）の外形", fontsize=11)
+    note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：41T　緑の点線：モーターマウント\n"
+            "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　×：壁センサ（仮の位置）　橙：ファンの台の輪")
+    fig.text(0.5, 0.01, note, ha="center", fontsize=7)
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.savefig(OUT / "preview.png")
+
+
+if __name__ == "__main__":
+    plt.rcParams["font.family"] = ["IPAGothic"]   # 日本語の字が出るフォント
+    board = board_solid()
+    shape = board_shape(board)
+    cq.exporters.export(board, str(OUT / "main_board.step"))
+    export_dxf(board)
+    draw_preview(shape)
+    check_frame_margin(shape)
+    check_hole_edges(shape)
+    check_clearance(shape)
+    check_overlaps(board)
+    print_weight(board, shape)
+    print(f"出力: {OUT}")
