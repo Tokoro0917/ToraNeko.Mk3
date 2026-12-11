@@ -42,11 +42,17 @@ AXLE_Y = 5.0             # ホイールの中心の y
 FRAME_TOP_Z = 2.96       # 下フレームの上の面
 BOARD_BOTTOM_Z = 12.3    # メイン基板の下の面（マウントの上の面）
 
-# タイヤ（2026-12-11 に作者が決めた φ15.5）
-TIRE_D = 15.5
-TIRE_INNER_D = 11.5      # タイヤの内径（＝ホイールのタイヤを付ける所の直径）。Mk3 のホイールと同じ（仮。タイヤが決まったら直す）
+# タイヤ（2026-12-11 に作者が決めた φ15.5）。RT のマイクロマウス用タイヤ 30 度（Mk3 と同じ。2026-12-11 に作者が決めた）
+# 買ったときの大きさ（アールティのお店の値）：外径 12.2・内径 8.6・幅 3.8・厚さ 1.8
+TIRE_FREE_ID = 8.6
+TIRE_FREE_T = 1.8
+TIRE_FREE_W = 3.8
+TIRE_D = 15.5            # はめたあとの外径（目標）
+TIRE_INNER_D = 12.4      # ホイールのタイヤを付ける所の直径。RT のタイヤ（内径 8.6）を、ここまで伸ばしてはめる。
+                         # 伸ばすと厚さと幅が細くなり、外径は約 15.5 になる（stretched_tire() で計算した。
+                         # 同じ計算で Mk3 の 11.5 は 14.7 になり、Mk3 で走って合わせた 14.65 とほぼ同じ）
 TIRE_OUTER_X = -6.3      # タイヤの外の面（Mk3 と同じ。下フレームの幅 41mm はこれから決めた）
-TIRE_W = 3.5             # タイヤの幅（Mk3 と同じ）
+TIRE_W = 3.5             # タイヤを付ける所（ホイールの輪）の幅。Mk3 と同じ。伸ばしたタイヤの幅は約 3.3
 AXLE_Z = TIRE_D / 2      # ホイールの中心の高さ（タイヤの半径）
 
 # 歯車（Mk3 と同じ m0.3 11:41。2026-12-11 に作者が決めた）
@@ -152,6 +158,21 @@ SLOT_X1 = ENCODER_X0 + ENCODER_IC[0] + ENCODER_BOARD_T + SLOT_CLEARANCE   # す�
 MOTOR_Y = AXLE_Y + math.sqrt(CENTER_DISTANCE ** 2 - (AXLE_Z - MOTOR_Z) ** 2)
 
 
+def stretched_tire(seat_d):
+    """RT のタイヤを、直径 seat_d の所にはめたときの、外径・厚さ・幅を出す。
+    ゴムは体積が変わらないとして、まわりの向きに「伸び」倍に伸びると、厚さと幅はどちらも 1/√伸び 倍になるとした。
+    伸びは厚さで変わる（厚さの真ん中の直径で決める）ので、10 回くり返して合わせる"""
+    free_mean_d = TIRE_FREE_ID + TIRE_FREE_T     # 買ったときの、厚さの真ん中の直径
+    thickness = TIRE_FREE_T
+    stretch = 1.0
+    for i in range(10):
+        stretch = (seat_d + thickness) / free_mean_d
+        thickness = TIRE_FREE_T / math.sqrt(stretch)
+    width = TIRE_FREE_W / math.sqrt(stretch)
+    outer_d = seat_d + 2 * thickness
+    return outer_d, thickness, width
+
+
 def cyl_x(radius, x0, x1, y=AXLE_Y, z=AXLE_Z):
     """x の向きの円柱（x0〜x1）。中心は (y, z)。"""
     return cq.Workplane("YZ", origin=(x0, y, z)).circle(radius).extrude(x1 - x0)
@@ -236,7 +257,8 @@ def motor_mount():
 def drive_parts():
     """確かめ用の部品。名前と形の一覧を返す（歯車は歯を描かず、ピッチ円の円柱にする）。"""
     parts = {}
-    parts["タイヤ"] = tube_x(TIRE_INNER_D / 2, TIRE_D / 2, TIRE_OUTER_X, TIRE_INNER_X)
+    _outer_d, _thickness, tire_width = stretched_tire(TIRE_INNER_D)
+    parts["タイヤ"] = tube_x(TIRE_INNER_D / 2, TIRE_D / 2, TIRE_OUTER_X, TIRE_OUTER_X + tire_width)
     parts["41T"] = tube_x(GEAR_BORE / 2, GEAR_PITCH_R, GEAR_OUTER_X, GEAR_INNER_X)
     for i in range(BEARING_COUNT):
         x0 = CUP_MOUTH_X + BEARING_W * i
@@ -317,6 +339,11 @@ def print_numbers():
           f"前のねじの下穴まで {pocket_to_screw:.2f}mm、はんだのくぼみの下まで {BOARD_BOTTOM_Z - SOLDER_RELIEF_H - pocket_z1:.2f}mm、"
           f"下の面まで {pocket_z0 - FRAME_TOP_Z:.2f}mm")
     print(f"壁の後ろの端と、後ろのねじの下穴：{WALL_Y1 - SCREWS[1][1] - TAP_D / 2:.2f}mm")
+    outer_d, thickness, width = stretched_tire(TIRE_INNER_D)
+    mk3_outer_d, _mk3_thickness, _mk3_width = stretched_tire(11.5)
+    print(f"タイヤ：φ{TIRE_INNER_D} の所にはめると、外径 {outer_d:.2f}・厚さ {thickness:.2f}・幅 {width:.2f}mm"
+          f"（内径 8.6 を {TIRE_INNER_D / TIRE_FREE_ID:.2f} 倍に伸ばす）。"
+          f"同じ計算で Mk3 の φ11.5 は {mk3_outer_d:.2f}（Mk3 で合わせた値 14.65）")
     half = math.sqrt((TIRE_D / 2) ** 2 - (AXLE_Z - FRAME_TOP_Z) ** 2)
     print(f"タイヤ：下フレームの上の面の高さで、前後 ±{half:.2f}mm（下フレームの切り欠きは ±6.50mm）")
     print(f"磁石 x {MAGNET_X0:.2f}〜{MAGNET_X1:.2f}、エンコーダの IC は x {ENCODER_X0:.2f} から（すき間 {ENCODER_GAP}mm）")

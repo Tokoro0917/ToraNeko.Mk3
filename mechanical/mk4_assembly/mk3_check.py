@@ -9,6 +9,8 @@ Mk3 の部品の体積は、Mk3 の STEP（../exported/TORANEKO.Mk3_v36.step）�
 STEP から部品ごとの体積を読むには細かい関数がいるので、ここには読んだ数だけを書いた。
 スカートの枠とバッテリーホルダーは、STEP に入っていないので、../skirt_slider/ と ../battery_holder/ の STEP から読んだ。
 """
+import math
+
 import assembly
 
 MK3_MEASURED_G = 26.0    # 2026-11-10 に吸引の力を測ったときの機体の重さ（docs/next-machine.md の 2 つ目）
@@ -35,7 +37,11 @@ def mk3_rows():
     rows.append(from_volume("基板（板だけ。0.6mm）", 1, 1209.9, a.PCB_DENSITY, "CAD"))
     rows.append(from_volume("上部固定基板（板だけ）", 1, 272.7, a.PCB_DENSITY, "CAD"))
     rows.append(from_volume("ホイール", 2, 320.5, MK3_RESIN_DENSITY, "CAD仮（材料がわからない）"))
-    rows.append(from_volume("タイヤ（ミニッツ）", 2, 168.6, a.TIRE_DENSITY, "CAD仮"))
+    # タイヤは Mk4 と同じ RT のマイクロマウス用タイヤ 30 度（2026-12-11 に作者が教えてくれた）。
+    # Mk3 の STEP のタイヤ（168.6mm³）は実物より細いので、買ったときの大きさ（外径 12.2・内径 8.6・幅 3.8）から体積を出す。
+    # 伸ばしてはめても、ゴムの体積は変わらない
+    tire_mm3 = math.pi / 4 * (12.2 ** 2 - 8.6 ** 2) * 3.8
+    rows.append(from_volume("タイヤ（RT 30 度）", 2, tire_mm3, a.TIRE_DENSITY, "データシート（RT の大きさ）"))
     rows.append(from_volume("41T", 2, 135.0, a.BRASS_DENSITY, "CAD（真鍮）"))
     rows.append(from_volume("ピニオン", 2, 14.7, a.BRASS_DENSITY, "CAD（真鍮）"))
     rows.append(from_volume("軸受 LF-630", 4, 36.2, a.STEEL_DENSITY, "CAD（玉まで描いてある）"))
