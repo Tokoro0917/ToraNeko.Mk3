@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  camera_marker.svg
+  定点カメラで軌跡を見るためのマーカー（tools/camera_track.py で読む）。A4 に 6 個。
+  黒い長方形（横 16mm × 縦 24mm）に、白い丸が 2 つ。大きい丸（φ6.5）が前、小さい丸（φ4.5）が後ろ。
+  2 つの丸の中心の間は 15mm で、長方形のまん中をはさんで前後に 7.5mm ずつ。
+  印刷は「実際のサイズ（100%）」で。下の 50mm の線を定規で測って、50mm になっていれば正しい大きさ。
+  つやのない紙（ふつうのコピー用紙）に印刷する（つやがあると、照明が白く映りこむ）。
+  下の段は、機体の ARマーカー（DICT_4X4_50 の 10 番）。白いカード 24mm 角のまん中に、18mm 角のマーカー。
+  絵の上の辺（「前 ↑」）を機体の前に向ける。白い丸 2 つと、どちらか 1 つを貼る。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">
+  <rect x="0" y="0" width="210" height="297" fill="#ffffff"/>
+  <text x="20" y="22" font-size="6" font-family="sans-serif" fill="#000000">ToraNeko 軌跡マーカー（camera_track.py 用）</text>
+  <text x="20" y="31" font-size="4" font-family="sans-serif" fill="#000000">上の段（白い丸）か下の段（ARマーカー）のどちらかを、「前」を機体の前に向けて、電池の上（左右のまん中）に貼る。</text>
+  <text x="20" y="37" font-size="4" font-family="sans-serif" fill="#000000">「実際のサイズ（100%）」で印刷し、下の線が 50mm かを定規で確かめる。</text>
+
+  <!-- 1 段目（3 個）：長方形の左上の角が (40,50)・(97,50)・(154,50) -->
+  <rect x="40" y="50" width="16" height="24" fill="#000000"/>
+  <circle cx="48" cy="54.5" r="3.25" fill="#ffffff"/>
+  <circle cx="48" cy="69.5" r="2.25" fill="#ffffff"/>
+  <text x="44" y="47" font-size="3.5" font-family="sans-serif" fill="#000000">前 ↑</text>
+
+  <rect x="97" y="50" width="16" height="24" fill="#000000"/>
+  <circle cx="105" cy="54.5" r="3.25" fill="#ffffff"/>
+  <circle cx="105" cy="69.5" r="2.25" fill="#ffffff"/>
+  <text x="101" y="47" font-size="3.5" font-family="sans-serif" fill="#000000">前 ↑</text>
+
+  <rect x="154" y="50" width="16" height="24" fill="#000000"/>
+  <circle cx="162" cy="54.5" r="3.25" fill="#ffffff"/>
+  <circle cx="162" cy="69.5" r="2.25" fill="#ffffff"/>
+  <text x="158" y="47" font-size="3.5" font-family="sans-serif" fill="#000000">前 ↑</text>
+
+  <!-- 2 段目（3 個）：機体の ARマーカー 10 番。カード 24mm 角（灰色の線で切る）、マーカー 18mm 角。左上の角が (36,95)・(93,95)・(150,95) -->
+  <rect x="36" y="95" width="24" height="24" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="39" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="42" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="45" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="48" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="51" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="54" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="39" y="101" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="54" y="101" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="39" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="45" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="48" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="54" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="39" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="45" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="48" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="54" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="39" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="42" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="45" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="48" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="54" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="39" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="42" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="45" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="48" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="51" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="54" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <text x="41" y="92" font-size="3.5" font-family="sans-serif" fill="#000000">前 ↑（10 番）</text>
+  <rect x="93" y="95" width="24" height="24" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="96" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="99" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="102" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="105" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="108" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="111" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="96" y="101" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="111" y="101" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="96" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="102" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="105" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="111" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="96" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="102" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="105" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="111" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="96" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="99" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="102" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="105" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="111" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="96" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="99" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="102" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="105" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="108" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="111" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <text x="98" y="92" font-size="3.5" font-family="sans-serif" fill="#000000">前 ↑（10 番）</text>
+  <rect x="150" y="95" width="24" height="24" fill="#ffffff" stroke="#999999" stroke-width="0.3"/>
+  <rect x="153" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="156" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="159" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="162" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="165" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="168" y="98" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="153" y="101" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="168" y="101" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="153" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="159" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="162" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="168" y="104" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="153" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="159" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="162" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="168" y="107" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="153" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="156" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="159" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="162" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="168" y="110" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="153" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="156" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="159" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="162" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="165" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <rect x="168" y="113" width="3.02" height="3.02" fill="#000000"/>
+  <text x="155" y="92" font-size="3.5" font-family="sans-serif" fill="#000000">前 ↑（10 番）</text>
+
+  <!-- 大きさを確かめる 50mm の線 -->
+  <line x1="40" y1="145" x2="90" y2="145" stroke="#000000" stroke-width="0.5"/>
+  <line x1="40" y1="142" x2="40" y2="148" stroke="#000000" stroke-width="0.5"/>
+  <line x1="90" y1="142" x2="90" y2="148" stroke="#000000" stroke-width="0.5"/>
+  <text x="56" y="141" font-size="4" font-family="sans-serif" fill="#000000">50mm</text>
+</svg>
