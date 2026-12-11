@@ -59,6 +59,7 @@ CANDIDATES = [
     (0.4, 10, 31, ""),
     (0.25, 11, 49, ""),
     (0.25, 10, 50, ""),
+    (0.2, 13, 51, "m0.2 で Mk3 に近い減速比（これより小さいとモーターがエンコーダに当たる）"),
     (0.2, 13, 62, "玄3 のピニオン"),
     (0.2, 11, 62, ""),
     (0.2, 10, 62, ""),
@@ -70,8 +71,10 @@ TIRE_TO_GEAR_TIP = 1.1           # タイヤの外の半径と、大きい歯車
 MOTOR_R = 4.05                   # 走るモーターの半径（Mk3 の STEP）
 ENCODER_IC_HALF = 2.0            # 車軸のまわりの、エンコーダの IC の大きさの半分（Mk3 と同じ置き方）
 MIN_GAP = 0.3                    # 部品どうしに残したいすき間 [mm]
-# DMM.make「高精細アクリル｜MJT｜3500HDMax」のデザインガイドライン（REV010）の値。大きい歯車（ホイールと一体）をこれで作る
-# 「浮き彫りのディティールの最小値 0.5mm（幅と高さの両方共）」。歯は面から出た形なので、この値と比べる
+# 大きい歯車を、ホイールと一体にして DMM.make「高精細アクリル｜MJT｜3500HDMax」で印刷するか。
+# 2026-12-11 に作者が「一体型はやめる。歯車は m0.2、むりなら m0.3」と決めたので False（歯車は買う）。
+# True にすると、デザインガイドライン（REV010）の「浮き彫りのディティールの最小値 0.5mm（幅と高さの両方共）」と歯を比べる
+PRINTED_GEAR = False
 PRINT_DETAIL_MIN = 0.5
 
 
@@ -157,7 +160,7 @@ def check_fit(module, pinion, gear):
         problems.append(f"ピニオンの歯の根元 φ{root_d:.2f} が細い（軸 φ{MOTOR_SHAFT_D}）")
     tooth_height = 2.25 * module                  # 歯の高さ（歯先から根元まで）
     tooth_thickness = math.pi * module / 2        # 歯の厚さ（真ん中の高さ＝ピッチ円の所で）
-    if tooth_height < PRINT_DETAIL_MIN or tooth_thickness < PRINT_DETAIL_MIN:
+    if PRINTED_GEAR and (tooth_height < PRINT_DETAIL_MIN or tooth_thickness < PRINT_DETAIL_MIN):
         problems.append(f"歯（高さ {tooth_height:.2f}・厚さ {tooth_thickness:.2f}）が DMM の目安 {PRINT_DETAIL_MIN} より細い")
     center = module * (pinion + gear) / 2
     need = MOTOR_R + ENCODER_IC_HALF + MIN_GAP
