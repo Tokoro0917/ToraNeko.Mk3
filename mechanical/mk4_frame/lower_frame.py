@@ -287,7 +287,7 @@ def draw_preview(windows):
 
 
 if __name__ == "__main__":
-    plt.rcParams["font.family"] = ["IPAGothic", "IPAexGothic", "Noto Sans CJK JP", "DejaVu Sans"]   # 日本語の字が出るフォント
+    plt.rcParams["font.family"] = ["IPAGothic"]   # 日本語の字が出るフォント
     windows = window_shapes()
     frame = frame_solid(windows)
     cq.exporters.export(frame, str(OUT / "lower_frame.step"))
