@@ -81,7 +81,18 @@ GEAR_X = [(-2.8, -0.8), (27.6, 29.6)]
 GEAR_TIP_R = 6.45
 BATTERIES = [(1.4, 13.2, -2.78, 22.22), (13.6, 25.4, -2.78, 22.22)]   # 電池 x0, x1, y0, y1（暫定の 3D と同じ。基板の上）
 ENCODER_BOARDS = [(0.0, 0.6, 2.0, 8.0), (26.2, 26.8, 2.0, 8.0)]      # エンコーダの基板（../mk4_drive/drive.py。基板の裏に立てる）
-WALL_SENSORS = [(1.5, -21.5, "左前"), (25.3, -21.5, "右前"), (-2.9, -7.2, "左"), (29.7, -7.2, "右")]   # 暫定の 3D の位置（仮）
+# 壁センサの LED（SFH 4045N。横向きに光る）の、光が出る点と光の向き
+#   向き：真っすぐ前を 0° として、機体の右へ回すとプラス [deg]
+#   前の角の 2 つ：前から外へ 20°（Mk3 と同じ）。位置は暫定の 3D の仮の位置
+#   縁の 2 つ：反対側の壁へ向けて、前へ 20° 傾ける（内へ 70°）。光は機体の前のほうで交差する。
+#     Mk3 と同じ内へ 80° だと、光がファンのモーターにかかるので、y −9.5 に置いて 70° にした（2026-12-11 に作者が決めた）
+WALL_SENSORS = [
+    (1.5, -21.5, -20.0, "左前"),
+    (25.3, -21.5, 20.0, "右前"),
+    (-5.6, -9.5, 70.0, "左"),
+    (32.4, -9.5, -70.0, "右"),
+]
+LED_HALF_ANGLE_DEG = 9.0   # SFH 4045N の光の広がり（明るさが半分になる角度）
 
 FRAME_STEP = OUT.parent / "mk4_frame" / "lower_frame.step"
 OTHER_STEPS = [
@@ -201,6 +212,30 @@ def check_clearance(shape):
         print(f"  41T（x {x0}〜{x1}）と基板：{shape.distance(gear_at_board_height(x0, x1)):.2f}mm")
 
 
+def light_direction(angle_deg):
+    """壁センサの光の向き（前が 0°、右へ回すとプラス）を、x・y の向きの長さ 1 の矢印にする。"""
+    angle_rad = math.radians(angle_deg)
+    return math.sin(angle_rad), -math.cos(angle_rad)   # 前は -y なので、y にマイナスを付ける
+
+
+def check_side_light_and_fan():
+    """縁の壁センサの光が、ファンのモーターにかからないかを、角度のすき間で出す。"""
+    print("縁の壁センサの光と、ファンのモーター（上から見て）")
+    for x, y, angle_deg, name in WALL_SENSORS[2:]:
+        dir_x, dir_y = light_direction(angle_deg)
+        to_fan_x = FAN_X - x
+        to_fan_y = FAN_Y - y
+        distance = math.hypot(to_fan_x, to_fan_y)
+        # 光軸とモーターの中心の向きのあいだの角度
+        cos_between = (dir_x * to_fan_x + dir_y * to_fan_y) / distance
+        between_deg = math.degrees(math.acos(cos_between))
+        # 光の点から見た、モーターの半分の幅の角度
+        motor_half_deg = math.degrees(math.asin((FAN_MOTOR_D / 2) / distance))
+        axis_gap_deg = between_deg - motor_half_deg
+        light_gap_deg = axis_gap_deg - LED_HALF_ANGLE_DEG
+        print(f"  {name}（{x}, {y}、向き {angle_deg}°）：光のすき間 {light_gap_deg:.1f}°（光軸だけなら {axis_gap_deg:.1f}°）。マイナスは光がかかる")
+
+
 def overlap_volume(a, b):
     """2 つの部品の重なった体積 [mm³]。0 ならぶつかっていない。"""
     common = a.intersect(b)
@@ -256,8 +291,15 @@ def draw_preview(shape):
         ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor="#d9a33a", linewidth=1.0, linestyle="--"))
     for x0, x1, y0, y1 in ENCODER_BOARDS:
         ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="#f4b6c2", edgecolor="black", linewidth=0.5))
-    for x, y, _name in WALL_SENSORS:
+    for x, y, angle_deg, _name in WALL_SENSORS:
         ax.plot([x], [y], marker="x", color="#ff6a3d", markersize=6)
+        # 光軸（実線）と、明るさが半分になる広がり（点線）を 40mm 先まで描く
+        dir_x, dir_y = light_direction(angle_deg)
+        ax.plot([x, x + 40 * dir_x], [y, y + 40 * dir_y], color="#ff6a3d", linewidth=0.8)
+        for spread_deg in (-LED_HALF_ANGLE_DEG, LED_HALF_ANGLE_DEG):
+            dir_x, dir_y = light_direction(angle_deg + spread_deg)
+            ax.plot([x, x + 40 * dir_x], [y, y + 40 * dir_y], color="#ff6a3d", linewidth=0.6, linestyle=":")
+    ax.add_patch(Circle((FAN_X, FAN_Y), FAN_MOTOR_D / 2, facecolor="#555555", edgecolor="black", linewidth=0.6))
     ax.add_patch(Circle((FAN_X, FAN_Y), lower_frame.FAN_RING_R, fill=False, edgecolor="#f0a202", linewidth=1.0))
     ax.plot([CENTER_X, CENTER_X], [AXLE_Y - 34, AXLE_Y + 34], color="#888888", linewidth=0.5, linestyle="-.")
     ax.text(CENTER_X, AXLE_Y - 35.5, "前", ha="center", fontsize=10)
@@ -268,9 +310,10 @@ def draw_preview(shape):
     ax.set_ylabel("y [mm]（- が前）")
     ax.set_title("Mk4 メイン基板（4 層・0.8mm）の外形", fontsize=11)
     note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：41T　緑の点線：モーターマウント\n"
-            "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　×：壁センサ（仮の位置）　橙：ファンの台の輪")
+            "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　灰の丸：ファンのモーター　橙：ファンの台の輪\n"
+            "×と線：壁センサの LED と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）")
     fig.text(0.5, 0.01, note, ha="center", fontsize=7)
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(OUT / "preview.png")
 
 
@@ -284,6 +327,7 @@ if __name__ == "__main__":
     check_frame_margin(shape)
     check_hole_edges(shape)
     check_clearance(shape)
+    check_side_light_and_fan()
     check_overlaps(board)
     print_weight(board, shape)
     print(f"出力: {OUT}")
