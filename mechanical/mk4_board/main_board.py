@@ -117,10 +117,11 @@ RECEIVERS_ON_BOTTOM = True       # 受光を基板の裏（下の面）に付け
 LED_SIZE = (3.1, 1.2, 1.6, 1.55, 1.2, 0.6)          # SFH 4045N（全体の奥行き 2.75mm）
 RECEIVER_SIZE = (3.2, 1.0, 1.62, 1.55, 1.6, 0.8)    # HST9-B400（全体の奥行き 2.55mm）
 
-# ToF（VL53L4CD）：小さな基板を、前のえぐりの奥（中心線の上）に立てて、前へ向ける（docs/next-machine.md の 4 つ目）
+# ToF（VL53L4CD）：小さな基板を、前のえぐりの奥（中心線の上）に立てて、前へ向ける（docs/next-machine.md の 4 つ目）。
+# 小さな基板は、メイン基板の裏から下へつり下げる（2026-12-11 に作者が決めた：「レーザセンサは裏側」）
 TOF_BOARD = (7.0, 5.0, 0.6)    # 小さな基板の幅（x）・高さ（z）・厚さ（y）
 TOF_CHIP = (4.4, 2.4, 1.0)     # VL53L4CD の幅（x）・高さ（z）・厚さ（y）
-TOF_CENTER_Z = 13.64           # センサの中心の、床からの高さ（基板の上の面から 1.4mm。車高を下げたので 14.5 から 0.86 下げた）
+TOF_CENTER_Z = 10.04           # センサの中心の、床からの高さ（基板の下の面から 1.4mm 下。上の面に立てていたときは 13.64）
 TOF_BOARD_FRONT_Y = -16.6      # 小さな基板の前の面の y（メイン基板の縁は、中心線の上で y −17.0）
 TOF_HALF_ANGLE_DEG = 9.0       # VL53L4CD の視野 18° の半分
 BEAM_LENGTH = 40.0             # 光のぶつかりを確かめる長さ [mm]
@@ -281,11 +282,11 @@ def light_cone(tip_x, tip_y, tip_z, angle_deg, half_angle_deg):
 
 
 def tof_shape():
-    """ToF の小さな基板と、その前の面に付けた VL53L4CD。"""
+    """ToF の小さな基板（メイン基板の裏からつり下げる）と、その前の面に付けた VL53L4CD。"""
     board_w, board_h, board_t = TOF_BOARD
     chip_w, chip_h, chip_t = TOF_CHIP
     small_board = cq.Workplane("XY").box(board_w, board_t, board_h, centered=(True, False, False))
-    small_board = small_board.translate((CENTER_X, TOF_BOARD_FRONT_Y, BOARD_BOTTOM_Z + BOARD_T))
+    small_board = small_board.translate((CENTER_X, TOF_BOARD_FRONT_Y, BOARD_BOTTOM_Z - board_h))
     chip = cq.Workplane("XY").box(chip_w, chip_t, chip_h, centered=(True, False, True))
     chip = chip.translate((CENTER_X, TOF_BOARD_FRONT_Y - chip_t, TOF_CENTER_Z))
     return small_board.union(chip)
@@ -408,7 +409,12 @@ def draw_preview(shape):
         for point in face.outerWire().positions([i / 200 for i in range(200)]):
             outline.append((point.x, point.y))
         # 基板の裏に付ける部品（受光）は、白っぽく塗って点線で囲む
+        on_bottom = False
         if "受光" in name and RECEIVERS_ON_BOTTOM:
+            on_bottom = True
+        if name == "ToF":
+            on_bottom = True
+        if on_bottom:
             ax.add_patch(Polygon(outline, closed=True, facecolor="#f5f5ff", edgecolor="#3c78d8", linewidth=0.7, linestyle=":"))
         else:
             ax.add_patch(Polygon(outline, closed=True, facecolor="#ffd6e7", edgecolor="#b0306a", linewidth=0.5))
@@ -425,7 +431,7 @@ def draw_preview(shape):
     note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：43T　緑の点線：モーターマウント\n"
             "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　灰の丸：ファンのモーター　橙：ファンの台の輪\n"
             "×と線：壁センサの LED と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）\n"
-            "青の点と破線：受光（HST9-B400。基板の裏）と、その向き　桃の形：LED・ToF（基板の上）　白い点線の形：受光（基板の裏）")
+            "青の点と破線：受光（HST9-B400。基板の裏）と、その向き　桃の形：LED（基板の上）　白い点線の形：受光・ToF（基板の裏）")
     fig.text(0.5, 0.01, note, ha="center", fontsize=7)
     fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig(OUT / "preview.png")
