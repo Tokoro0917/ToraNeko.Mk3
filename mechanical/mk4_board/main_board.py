@@ -107,6 +107,8 @@ WALL_RECEIVERS = [
     (24.3, -23.5, -70.0, "左向きの受光（左の壁）"),
 ]
 RECEIVER_HALF_ANGLE_DEG = 20.0   # HST9-B400 の見る範囲（感度が半分になる角度）
+RECEIVERS_ON_BOTTOM = True       # 受光を基板の裏（下の面）に付ける。上からの照明の光を、基板がさえぎる
+                                 # （2026-12-11 に作者が考えた：「フォトダイオードは裏面にすれば，照明光が入らなくなる」）
 
 # 横向きの部品の大きさ（データシートの図から）。本体の箱の前に、レンズが出っ張っている。
 #   幅（光軸に直角）、本体の奥行き、レンズの幅、レンズの出っ張り、高さ、レンズの中心の基板からの高さ
@@ -245,16 +247,27 @@ def light_direction(angle_deg):
     return math.sin(angle_rad), -math.cos(angle_rad)   # 前は -y なので、y にマイナスを付ける
 
 
-def side_looker(tip_x, tip_y, angle_deg, size):
+def side_looker(tip_x, tip_y, angle_deg, size, on_bottom):
     """横向きの部品（LED・受光）の形：レンズの箱 ＋ 後ろの本体の箱。(tip_x, tip_y) はレンズの先の点。
-    まず、前（-y）を向いた形を原点に作り、向きの角度だけ回して（上から見て左回りがプラス）、レンズの先へ動かす"""
+    まず、前（-y）を向いた形を原点に作り、向きの角度だけ回して（上から見て左回りがプラス）、レンズの先へ動かす。
+    on_bottom が True なら基板の裏（下の面にぶら下がる）、False なら基板の上の面に置く"""
     width, body_depth, lens_width, lens_depth, height, _lens_z = size
     # centered=(True, False, False)：x は真ん中を 0 に、y と z は 0 から始める箱
     lens = cq.Workplane("XY").box(lens_width, lens_depth + 0.01, height, centered=(True, False, False))
     body = cq.Workplane("XY").box(width, body_depth, height, centered=(True, False, False)).translate((0, lens_depth, 0))
     part = lens.union(body)
     part = part.rotate((0, 0, 0), (0, 0, 1), angle_deg)
+    if on_bottom:
+        return part.translate((tip_x, tip_y, BOARD_BOTTOM_Z - height))
     return part.translate((tip_x, tip_y, BOARD_BOTTOM_Z + BOARD_T))
+
+
+def lens_height(size, on_bottom):
+    """レンズの中心の、床からの高さ。"""
+    lens_z = size[5]
+    if on_bottom:
+        return BOARD_BOTTOM_Z - lens_z
+    return BOARD_BOTTOM_Z + BOARD_T + lens_z
 
 
 def light_cone(tip_x, tip_y, tip_z, angle_deg, half_angle_deg):
@@ -282,15 +295,13 @@ def sensor_parts():
     """壁センサ（LED 4・受光 4）と ToF の、名前・形・光の円すいの一覧。
     受光の円すいは ±20° ではなく LED と同じ ±9° にする（受光が見たいのは、壁の上の LED の光が当たる所なので）"""
     parts = []
-    lens_z = LED_SIZE[5]
     for x, y, angle_deg, name in WALL_SENSORS:
-        shape = side_looker(x, y, angle_deg, LED_SIZE)
-        beam = light_cone(x, y, BOARD_BOTTOM_Z + BOARD_T + lens_z, angle_deg, LED_HALF_ANGLE_DEG)
+        shape = side_looker(x, y, angle_deg, LED_SIZE, False)
+        beam = light_cone(x, y, lens_height(LED_SIZE, False), angle_deg, LED_HALF_ANGLE_DEG)
         parts.append((f"LED {name}", shape, beam))
-    lens_z = RECEIVER_SIZE[5]
     for x, y, angle_deg, name in WALL_RECEIVERS:
-        shape = side_looker(x, y, angle_deg, RECEIVER_SIZE)
-        beam = light_cone(x, y, BOARD_BOTTOM_Z + BOARD_T + lens_z, angle_deg, LED_HALF_ANGLE_DEG)
+        shape = side_looker(x, y, angle_deg, RECEIVER_SIZE, RECEIVERS_ON_BOTTOM)
+        beam = light_cone(x, y, lens_height(RECEIVER_SIZE, RECEIVERS_ON_BOTTOM), angle_deg, LED_HALF_ANGLE_DEG)
         parts.append((name, shape, beam))
     tof_front_y = TOF_BOARD_FRONT_Y - TOF_CHIP[2]
     beam = light_cone(CENTER_X, tof_front_y, TOF_CENTER_Z, 0.0, TOF_HALF_ANGLE_DEG)
@@ -396,7 +407,11 @@ def draw_preview(shape):
         outline = []
         for point in face.outerWire().positions([i / 200 for i in range(200)]):
             outline.append((point.x, point.y))
-        ax.add_patch(Polygon(outline, closed=True, facecolor="#ffd6e7", edgecolor="#b0306a", linewidth=0.5))
+        # 基板の裏に付ける部品（受光）は、白っぽく塗って点線で囲む
+        if "受光" in name and RECEIVERS_ON_BOTTOM:
+            ax.add_patch(Polygon(outline, closed=True, facecolor="#f5f5ff", edgecolor="#3c78d8", linewidth=0.7, linestyle=":"))
+        else:
+            ax.add_patch(Polygon(outline, closed=True, facecolor="#ffd6e7", edgecolor="#b0306a", linewidth=0.5))
     ax.add_patch(Circle((FAN_X, FAN_Y), FAN_MOTOR_D / 2, facecolor="#555555", edgecolor="black", linewidth=0.6))
     ax.add_patch(Circle((FAN_X, FAN_Y), lower_frame.FAN_RING_R, fill=False, edgecolor="#f0a202", linewidth=1.0))
     ax.plot([CENTER_X, CENTER_X], [AXLE_Y - 34, AXLE_Y + 34], color="#888888", linewidth=0.5, linestyle="-.")
@@ -410,7 +425,7 @@ def draw_preview(shape):
     note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：41T　緑の点線：モーターマウント\n"
             "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　灰の丸：ファンのモーター　橙：ファンの台の輪\n"
             "×と線：壁センサの LED と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）\n"
-            "青の点と破線：受光（HST9-B400）と、その向き　桃の形：LED・受光・ToF の部品（上から見た形）")
+            "青の点と破線：受光（HST9-B400。基板の裏）と、その向き　桃の形：LED・ToF（基板の上）　白い点線の形：受光（基板の裏）")
     fig.text(0.5, 0.01, note, ha="center", fontsize=7)
     fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.savefig(OUT / "preview.png")
