@@ -10,8 +10,11 @@
 | `assembly.step` | 全部の部品を組み上がった位置に置いた STEP。Fusion 360 で開くと、部品ごとに名前と色が付いている |
 | `preview.png` | 左：上から見た図。右：右から見た図（前が左）。黄色の ＋ が重心 |
 | `mk3_check.py` | Mk3 を同じ仮の値で見積もり、測った 26g とくらべる（仮の値の確かめ） |
+| `export_web.py` | 暫定の 3D（[docs/mk4/mk4_concept.html](../../docs/mk4/mk4_concept.html)）に、今の CAD の形を書きこむ。部品を三角形に分けて、ページの中に入れる（約 0.5MB）。CAD を直したら動かす |
 
 先に `../mk4_frame/lower_frame.py`・`../mk4_fan/fan.py`・`../mk4_drive/drive.py`・`../mk4_board/main_board.py` を動かして、それぞれの STEP を作っておく。
+
+暫定の 3D を直す順：上の 4 つ → `python3 assembly.py` → `python3 export_web.py`（ページの部品の色と説明は、ページの中の `PART_STYLE` で変える）。
 
 ## 重さの見積もり（2026-12-11）
 
