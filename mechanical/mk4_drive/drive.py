@@ -105,6 +105,7 @@ TAP_DEPTH = 3.0
 SCREWS = [(2.1, 0.8), (1.5, 18.75)]      # ねじの位置 (x, y)。下フレームの裏からと、メイン基板の上から、同じ位置に入れる
                                          # 前は Mk3 の (1.5, 1.25) だと下フレームの切り欠きの縁から 0.65mm しかないので、内へ寄せた
 SCREW_BOSS = (3.0, 3.8, 0.2, 1.8)        # 前のねじのまわりを厚くする出っ張り x0, x1, y0, y1（下から 3.5mm の高さまで）
+                                         # 内の面（x 3.8）に、ファンの台の左右の当てが当たる（../mk4_fan/fan.py。左右のマウントで台をはさむ）
 # カップの付け根を太くする輪（2026-12-11 に作者が選んだ「カップのつながり」）。
 # カップの上は、エンコーダのすき間で切れているので、付け根（壁の外の面のすぐ外）を大きな輪にして、横と下を太くする。
 # 43T の内側の面（x -0.8）から 0.2mm あけた所から、壁までを埋める。半径はピニオンの歯先（ホイールの中心から 6.21mm）に当たらない大きさ
@@ -112,10 +113,6 @@ CUP_ROOT_R = 5.5
 CUP_ROOT_X0 = -0.6
 # 軽くするくぼみ（2026-12-11 に作者が選んだ「軽くする」）。壁の内側の面から掘る。エンコーダのすき間の後ろ
 POCKET = (1.6, 2.2, 7.6, 3.6, 10.2)      # x0（ここから壁の内の面まで掘る）, y0, y1, z0, z1
-# ファンの台の足を差しこむ横穴（2026-12-11。作者：「モータマウントを使用して，吸引ファンを固定すれば，下板に穴を開けなくて済む」）。
-# 前の端の面から後ろへ彫る。ファンの台（../mk4_fan/fan.py）の舌を、前から差しこむ。上と下の面で、台が浮かないように押さえる。
-# 高さは、前のねじの下穴（下から z 5.96 まで、上から z 9.30 から）のあいだにして、下穴の横の壁を薄くしない
-FAN_SLOT = (0.6, 1.4, 0.1, 6.4, 8.0)     # x0, x1, 奥（y）, z0, z1
 # エンコーダの基板とメイン基板を、直角にはんだ付けする所（Mk3 と同じやり方。2026-12-11 に作者が決めた）。
 # メイン基板の縁は x = 0 で終わるので、パッドは 6 個とも、エンコーダの基板の内側の面（IC のない面）に並べる。
 # メイン基板の裏のパッドは、エンコーダの基板の面から内へ 1.0mm。そこにはんだが盛れるように、マウントの壁の上の端をくぼませる
@@ -252,9 +249,6 @@ def motor_mount():
     # 軽くするくぼみ（壁の内の面から掘る）
     pocket_x0, pocket_y0, pocket_y1, pocket_z0, pocket_z1 = POCKET
     body = body.cut(box(pocket_x0, WALL_X1 + 1, pocket_y0, pocket_y1, pocket_z0, pocket_z1))
-    # ファンの台の足を差しこむ横穴（前の端の面から奥へ）
-    slot_x0, slot_x1, slot_back_y, slot_z0, slot_z1 = FAN_SLOT
-    body = body.cut(box(slot_x0, slot_x1, WALL_Y0 - 1, slot_back_y, slot_z0, slot_z1))
     # ねじの下穴（下から・上から）
     for x, y in SCREWS:
         body = body.cut(cq.Workplane("XY", origin=(x, y, FRAME_TOP_Z - 1)).circle(TAP_D / 2).extrude(TAP_DEPTH + 1))
@@ -346,16 +340,6 @@ def print_numbers():
           f"すき間の後ろの面まで {pocket_x0 - SLOT_X1:.2f}mm、モーターの穴まで {pocket_to_bore:.2f}mm、"
           f"前のねじの下穴まで {pocket_to_screw:.2f}mm、はんだのくぼみの下まで {BOARD_BOTTOM_Z - SOLDER_RELIEF_H - pocket_z1:.2f}mm、"
           f"下の面まで {pocket_z0 - FRAME_TOP_Z:.2f}mm")
-    slot_x0, slot_x1, slot_back_y, slot_z0, slot_z1 = FAN_SLOT
-    front_screw_x, front_screw_y = SCREWS[0]
-    slot_to_tap_xy = math.hypot(front_screw_x - slot_x1, front_screw_y - slot_back_y) - TAP_D / 2
-    lower_tap_top_z = FRAME_TOP_Z + TAP_DEPTH
-    upper_tap_bottom_z = BOARD_BOTTOM_Z - TAP_DEPTH
-    print(f"ファンの台の横穴：x {slot_x0}〜{slot_x1}・y {WALL_Y0}〜{slot_back_y}・z {slot_z0}〜{slot_z1}。"
-          f"前のねじの下穴まで 横 {slot_to_tap_xy:.2f}mm、"
-          f"下からの下穴の上（z {lower_tap_top_z:.2f}）まで {slot_z0 - lower_tap_top_z:.2f}mm、"
-          f"上からの下穴の下（z {upper_tap_bottom_z:.2f}）まで {upper_tap_bottom_z - slot_z1:.2f}mm、"
-          f"壁の外の面まで {slot_x0 - WALL_X0:.2f}mm")
     print(f"壁の後ろの端と、後ろのねじの下穴：{WALL_Y1 - SCREWS[1][1] - TAP_D / 2:.2f}mm")
     outer_d, thickness, width = stretched_tire(TIRE_INNER_D)
     mk3_outer_d, _mk3_thickness, _mk3_width = stretched_tire(11.5)
