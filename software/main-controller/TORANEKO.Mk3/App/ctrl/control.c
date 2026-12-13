@@ -120,6 +120,7 @@ static volatile float s_wall_error = 0.0f;          /* 横の壁からのずれ�
 static volatile float s_wall_error_rate = 0.0f;     /* ずれの変わる速さ [1/s] */
 static volatile float s_wall_omega_deg_s = 0.0f;    /* 補正で曲げた角速度（ログ用） */
 static volatile int s_wall_used = 0;                /* 使った壁（ログ用） */
+static volatile bool s_wall_error_restart = true;   /* 次の周期で、横の壁からのずれを測り直すか（ターンのあと・走り出し。update_wall_error） */
 static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログに前のセンサの値を残す） */
 static volatile bool s_diag_control = false;        /* 斜めの補正を入れるか */
 static volatile float s_diag_error = 0.0f;          /* 斜めの補正のずれ（+ なら左の柱・壁に近い。ログ用） */
@@ -151,6 +152,7 @@ static void start_common(void)
   s_start_angle_deg = imu_get_angle_deg();
   s_target_heading_deg = s_start_angle_deg;  /* 今の向きを、目標の向きにする（最短走行なら、スタートの向き = 0°） */
   s_both_walls_mm = 0.0f;
+  s_wall_error_restart = true;  /* 走り出しは、横の壁からのずれを測り直す（前の走りの値を使わない） */
   wall_ctrl_reset_end_check(odometry_get_distance_mm());
   side_edge_reset();
   s_slow_ticks = 0;
@@ -379,6 +381,16 @@ static float forward_friction_v(void)
   return friction_v;
 }
 
+/* 前に進む分の、摩擦の分の電圧 [V]。前壁合わせのあいだは足さない（目標の速さが 0 のまわりで + と − を行き来するので、
+ * 摩擦の分も ±0.15V（吸引中は ±0.45V）で入れ替わり、機体がガタつくため。2026-12-13 の見直し） */
+static float forward_friction_voltage(float target_speed_mm_s)
+{
+  if (s_front_align) {
+    return 0.0f;
+  }
+  return friction_voltage(target_speed_mm_s, forward_friction_v());
+}
+
 /* 前に進む分の電圧 [V] を決める */
 static float forward_voltage(void)
 {
@@ -388,22 +400,29 @@ static float forward_voltage(void)
 
   float feedforward_v = target_speed * FF_SPEED_V_PER_MM_S
                       + target_accel_mm_s2() * FF_ACCEL_V_PER_MM_S2
-                      + friction_voltage(target_speed, forward_friction_v());
+                      + forward_friction_voltage(target_speed);
 
   float feedback_v = speed_error_mm_s * SPEED_KP + s_position_error_mm * SPEED_KI;
   return feedforward_v + feedback_v;
 }
 
 /* 横の壁からのずれを読み、ゆれを減らして、変わる速さも求める。使う壁が変わったときは、そこから測り直す
- * （壁が急に見えたり見えなくなったりしたときに、変わる速さが大きく出ないように） */
+ * （壁が急に見えたり見えなくなったりしたときに、変わる速さが大きく出ないように）。
+ * 直進でないとき（ターン・その場旋回）も測り直す。曲がっているあいだは、横のセンサが壁をなめて、ずれが大きく動くので、
+ * それを直進に持ち込むと、ターンを抜けた最初の周期に D の分が上限（45deg/s）まで振り切れていたため
+ * （2026-12-13 の見直し。logs/20261104-214500_log.txt の t=7.672 で wall_d 91.9・w_target −45） */
 static void update_wall_error(void)
 {
   float raw_error = wall_ctrl_get_side_error();
   int used = wall_ctrl_get_side_walls_used();
-  if (used != s_wall_used) {
+  if (trajectory_get_kind() != TRAJECTORY_STRAIGHT) {
+    s_wall_error_restart = true;
+  }
+  if (used != s_wall_used || s_wall_error_restart) {
     s_wall_used = used;
     s_wall_error = raw_error;
     s_wall_error_rate = 0.0f;
+    s_wall_error_restart = false;
     return;
   }
   float last_error = s_wall_error;
@@ -549,7 +568,9 @@ static float turn_voltage(void)
                       + wheel_accel_mm_s2 * FF_ACCEL_V_PER_MM_S2;
   /* 摩擦の分は、その場旋回のときだけ足す（左右のタイヤが逆に回り、床をこするので摩擦が大きい）。
    * スラロームでは左右とも前に回っていて、摩擦の分は前に進む分（forward_voltage）に入っている */
-  if (trajectory_get_kind() == TRAJECTORY_PIVOT) {
+  /* 前壁合わせのあいだは足さない（目標の動きは止まっていて、trajectory_get_kind() は前の動き〈その場旋回など〉のまま残っているため。
+   * 2026-12-13 の見直し。logs/20261110-203956_log.txt の t=3.58〜4.06 秒で、回る分の電圧が ±0.2V 行き来していた） */
+  if (trajectory_get_kind() == TRAJECTORY_PIVOT && !s_front_align) {
     feedforward_v = feedforward_v + friction_voltage(wheel_speed_mm_s, FF_TURN_FRICTION_V);
   }
   /* 吸引しながらスラロームで曲がるときは、タイヤが横にこすれる分を足す（config/ctrl_gains.h の FF_SUCTION_SLALOM_V_PER_DEG_S） */

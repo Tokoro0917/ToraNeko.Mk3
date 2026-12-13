@@ -317,7 +317,7 @@ function summary(b) {
   if (STREAM_TYPES.has(b.type) && b.updates > 1) return `測定中 ${b.updates} 回(最後 ${timeStr(b.lastTime)})`;
   return `${b.lines.length} 行`;
 }
-const typeName = { LOG: "走行ログ", EDGE: "壁切れ", MAZE: "迷路", CENTER: "感度合わせ", NOISE: "センサのノイズ", SENSOR: "センサ値の記録", RESULT: "調整の結果" };
+const typeName = { LOG: "走行ログ", EDGE: "壁切れ", MAZE: "迷路", CENTER: "感度合わせ", NOISE: "センサのノイズ", SENSOR: "センサ値の記録", RESULT: "調整の結果", WALLREF: "壁制御の目標" };
 
 let bulk = false;	//ファイルを読み込むあいだは、データ1つごとに描き直さない(終わってから1回だけ)
 /* 測っているあいだ出し続ける種類(感度合わせ)。続けて届いたら一覧に増やさず、いちばん新しい値に置き換える。
@@ -718,7 +718,7 @@ function parseCSV(b) {
 const LOG_GROUPS = [
   { title: "速度", unit: "mm/s", cols: [["v", "速度"], ["v_target", "目標"]] },
   { title: "角速度", unit: "deg/s", cols: [["w", "角速度"], ["w_target", "目標"]] },
-  { title: "角度(動作ごとに0から)", unit: "deg", cols: [["angle", "角度"]] },
+  { title: "角度(制御を始めたときが0)", unit: "deg", cols: [["angle", "角度"]] },
   { title: "横の壁までの距離(区画中心で42。壁合わせのあいだは前センサの値)", unit: "mm", cols: [["dist_L", "左"], ["dist_R", "右"]] },
   { title: "横壁制御", unit: "", cols: [["wall_out", "出力"], ["wall_p", "P項"], ["wall_d", "D項"]] },
   { title: "横壁の誤差", unit: "", cols: [["wall_err", "誤差"]] },
@@ -1420,7 +1420,7 @@ function renderLive(view) {
     download(`${stamp(new Date())}_sensor.csv`, rows.join("\n") + "\n");
   });
   const tiles = el("div", { class: "row" });
-  card.append(el("h2", { text: live.kind === "cal" ? "距離の表(モード3 No.4)の値" : "センサの値(モード4 No.0)" }),
+  card.append(el("h2", { text: live.kind === "cal" ? "距離の表(モード5 No.3)の値" : "センサの値(モード5 No.1)" }),
     el("div", { class: "row" }, pause, save, el("span", { class: "note", text: `直近${LIVE_SHOW_S}秒を流れるグラフにする(覚えているのは${LIVE_KEEP_S}秒)。指すと値が出る。` })),
     tiles);
   view.append(card);

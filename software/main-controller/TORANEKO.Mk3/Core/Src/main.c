@@ -28,6 +28,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app.h"
+#include "drv/fan.h"
+#include "drv/motor.h"
 
 /* USER CODE END Includes */
 
@@ -177,6 +179,8 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
+  motor_stop();  /* このあとずっと止まったままになるので、モーターと吸引ファンを止めておく（2026-12-13 の見直し） */
+  fan_stop();
   while (1)
   {
   }

@@ -2043,6 +2043,12 @@ void run_search_back_to_wall(void)
   s_sim_back_to_wall_count = s_sim_back_to_wall_count + 1;
 }
 
+/* 区画のまん中で止まっているときの前の壁（sys/shortest.c のゴール）。シミュレーションでは、入口で見るときと同じにする */
+bool wall_ctrl_has_wall_front_at_center(void)
+{
+  return wall_ctrl_has_wall_front();
+}
+
 /* 壁を見る。explore.c は前・左・右の順に見てから記録するので、前を見たときに「記録する直前の地図」を写しておく */
 bool wall_ctrl_has_wall_front(void)
 {

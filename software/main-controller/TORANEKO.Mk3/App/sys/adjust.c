@@ -131,6 +131,10 @@
 #define DEG_TO_RAD_VALUE        0.0174533f  /* 1° は何ラジアンか（円周率 ÷ 180） */
 
 #define STRAIGHT_DISTANCE_MM  280.0f   /* 走る距離 [mm]（スタートから 4 区画目のまん中まで：10 + 3 × 90） */
+/* モード6 No.2 壁に沿って直進で走る距離 [mm]（区画のまん中から 4 区画先のまん中まで：4 × 90）。
+ * はじめは No.1 と同じ STRAIGHT_DISTANCE_MM を使っていたので、2026-11-03 に No.1 を 360 → 280mm にしたとき、
+ * No.2 も 280mm（区画のまん中に置くと、3 区画先のまん中より 10mm 先）になっていた。説明のとおり 360mm に戻した（2026-12-13 の見直し） */
+#define ALONG_WALL_DISTANCE_MM 360.0f
 #define STRAIGHT_LONG_DISTANCE_MM 1360.0f  /* 長い直進で走る距離 [mm]（スタートから 16 区画目のまん中まで：10 + 15 × 90。モード6 No.6） */
 #define STRAIGHT_SPEED_MM_S   200.0f   /* 最高速 [mm/s] */
 #define STRAIGHT_ACCEL_MM_S2  1000.0f  /* 加速度 [mm/s²] */
@@ -517,12 +521,12 @@ void adjust_straight_along_wall(void)
   log_start(STRAIGHT_LOG_INTERVAL_MS);
   control_set_wall_control(true);  /* 横の壁に沿って走る補正を入れる */
   control_start();
-  trajectory_start_straight(STRAIGHT_DISTANCE_MM, SEARCH_SPEED_MM_S, 0.0f, SEARCH_ACCEL_MM_S2);
+  trajectory_start_straight(ALONG_WALL_DISTANCE_MM, SEARCH_SPEED_MM_S, 0.0f, SEARCH_ACCEL_MM_S2);
   wait_until_done();
   settle_and_stop();
   control_set_wall_control(false);
 
-  save_straight_result(STRAIGHT_DISTANCE_MM, start_distance_mm, start_angle_deg);
+  save_straight_result(ALONG_WALL_DISTANCE_MM, start_distance_mm, start_angle_deg);
   adjust_print_last_result();
   signal_end();
 }
@@ -531,6 +535,7 @@ void adjust_straight_along_wall(void)
  * その場で 180° 回って、元の区画のまん中まで戻って止まる（探索の U ターンと同じ動き。ctrl/run.c を使う） */
 void adjust_uturn(void)
 {
+  s_result.kind = RESULT_NONE;  /* RESULT は出さない動き。前に走らせた動きの結果が、この動きの結果のように出ないように消す */
   imu_remeasure_offset();  /* ジャイロのゼロ点を測り直す（約 0.5 秒） */
   log_start(UTURN_LOG_INTERVAL_MS);
   /* 今の向きを迷路の向きの基準にして、制御を始める（run_search_go_from_center() は control_restart() で、基準を
@@ -552,6 +557,7 @@ void adjust_uturn(void)
 /* モード2 No.4 壁合わせだけ：区画のまん中で、前の壁で位置と向きを直して止まる */
 void adjust_front_align(void)
 {
+  s_result.kind = RESULT_NONE;  /* RESULT は出さない動き（adjust_uturn() と同じ） */
   imu_remeasure_offset();
   log_start(ALIGN_LOG_INTERVAL_MS);
   control_set_wall_control(false);

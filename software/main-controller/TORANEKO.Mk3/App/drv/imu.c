@@ -52,7 +52,9 @@
 #define GYRO_Z_SIGN           1           /* 左回りで + になるなら 1、- になるなら -1（実機で確かめる） */
 #define OFFSET_SAMPLE_COUNT   1000        /* ゼロ点を測る回数（制御周期 1000 回 = 0.5 秒） */
 #define GYRO_SETTLE_MS        150         /* ジャイロを動かし始めてから、ゼロ点を測り始めるまで待つ時間 [ms] */
-#define SPI_TIMEOUT_MS        1           /* SPI のやり取りを待つ上限 [ms] */
+/* SPI のやり取りを待つ上限 [ms]。HAL は「HAL_GetTick() − 始めた時刻 >= 上限」で調べるので、1 にすると、やり取りの途中で
+ * 1ms の区切り（SysTick）をまたいだだけで失敗になる（起動時など、割り込みの外から呼んだとき。2026-12-13 の見直しで 1 → 2） */
+#define SPI_TIMEOUT_MS        2
 
 /* 割り込みの中で書き換える値（volatile の理由は sys/scheduler.c の先頭のコメント） */
 static volatile float s_gyro_z_dps = 0.0f;

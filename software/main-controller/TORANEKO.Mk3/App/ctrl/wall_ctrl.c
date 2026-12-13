@@ -33,6 +33,13 @@
 
 #define FRONT_LEFT_WALL_THRESHOLD  300   /* 左前：これより大きければ前に壁 */
 #define FRONT_RIGHT_WALL_THRESHOLD 700   /* 右前：同じく（2026-11-10 に 900 → 700。横の壁がないところから行き止まりに入ると、入口で右前が 900 を下回って前の壁を見落とし、ぶつかっていた） */
+/* 区画のまん中で止まっているときの、前の壁のしきい値（2026-12-13 の見直しで足した）。上の FRONT_*_WALL_THRESHOLD は
+ * 区画の入口（前の壁まで約 87mm）で見るための値なので、まん中で前の壁がないとき（1 区画先の壁が見える。左前 374〜387・
+ * 右前 689〜702。先頭のコメントの表）でも、左前は必ず、右前も半分くらい「壁あり」になってしまう。そうなると、前に壁が
+ * ないのに前壁合わせをして機体が回り、その向きを迷路の向きとして覚えてしまう。まん中で前の壁があるときは 3334・3392 なので、
+ * そのあいだの値にした */
+#define CENTER_FRONT_LEFT_WALL_THRESHOLD  1500  /* 左前：これより大きければ前に壁（区画のまん中で止まっているとき） */
+#define CENTER_FRONT_RIGHT_WALL_THRESHOLD 1500  /* 右前：同じく */
 #define LEFT_WALL_THRESHOLD        500   /* 左：これより大きければ左に壁 */
 #define RIGHT_WALL_THRESHOLD       400   /* 右：これより大きければ右に壁 */
 /* 区画のまん中にいるときの、横のセンサの値。壁に沿って走る補正の目標。
@@ -304,6 +311,17 @@ bool wall_ctrl_has_wall_front(void)
 {
   if (wall_ctrl_get_front_left() > FRONT_LEFT_WALL_THRESHOLD
       && wall_ctrl_get_front_right() > FRONT_RIGHT_WALL_THRESHOLD) {
+    return true;
+  }
+  return false;
+}
+
+/* 区画のまん中で止まっているときに、前に壁があるか（左前と右前の両方が、まん中用のしきい値より大きいとき）。
+ * 前壁合わせをするかどうかと、ゴールで止まったときの前の壁に使う（ctrl/run.c・sys/shortest.c） */
+bool wall_ctrl_has_wall_front_at_center(void)
+{
+  if (wall_ctrl_get_front_left() > CENTER_FRONT_LEFT_WALL_THRESHOLD
+      && wall_ctrl_get_front_right() > CENTER_FRONT_RIGHT_WALL_THRESHOLD) {
     return true;
   }
   return false;

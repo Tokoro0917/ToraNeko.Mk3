@@ -370,19 +370,23 @@ float trajectory_get_alpha_deg_s2(void)
 }
 
 /* 今の直進の進む距離を delta_mm だけ長くする（− なら短くする）。壁切れ（ctrl/run.c）で、位置のずれを直すのに使う。
- * もう進んだ量より短くはしない。メインの処理から呼ぶ。割り込みが進んだ量（s_amount）を読んでから書くまでに
+ * もう進んだ量より短くはしない。本当に変えた量 [mm] を返す（短くしきれなかったときは、delta_mm より小さくなる。
+ * 直進でないときは 0）。メインの処理から呼ぶ。割り込みが進んだ量（s_amount）を読んでから書くまでに
  * 書きかえないように、割り込みを止める */
-void trajectory_add_distance(float delta_mm)
+float trajectory_add_distance(float delta_mm)
 {
+  float changed_mm = 0.0f;
   irq_disable();
   if (s_kind == TRAJECTORY_STRAIGHT && s_running) {
     float goal = s_goal_amount + delta_mm;
     if (goal < s_amount + MIN_DISTANCE_MM) {
       goal = s_amount + MIN_DISTANCE_MM;
     }
+    changed_mm = goal - s_goal_amount;
     s_goal_amount = goal;
   }
   irq_enable();
+  return changed_mm;
 }
 
 /* 今の動きが終わってから、まだ次の動きを頼まれていないあいだに進んだ距離 [mm]（次の直進から引く分）。

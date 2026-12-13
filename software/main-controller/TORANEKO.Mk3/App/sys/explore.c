@@ -68,7 +68,7 @@ static int s_y = 0;
 static direction_t s_dir = DIR_NORTH;
 static bool s_stopped = true;
 
-static bool s_use_known = false;  /* 既知区間加速をするか（No.4 のときだけ true） */
+static bool s_use_known = false;  /* 既知区間加速をするか（No.4・6 のときだけ true） */
 
 /* ---------------------------------------------------------------------------
  * 1 区画ぶんの動き
