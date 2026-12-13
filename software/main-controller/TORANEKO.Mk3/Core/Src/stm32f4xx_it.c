@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "drv/fan.h"
 #include "drv/motor.h"
+#include "tim.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -57,11 +58,17 @@
 /* 故障（HardFault など）で止まるときに、モーターと吸引ファンを止める。
  * 故障の割り込みは、このあと while (1) でずっと止まったままになる。何もしないと、PWM（タイマー）はその瞬間の出力のまま
  * 動き続けるので、走っている途中なら、モーターとファンが回ったままになる（2026-12-13 の見直し）。
- * motor_stop()・fan_stop() は、タイマーの比較の値を書きかえるだけなので、故障のあとでも呼べる */
+ * motor_stop()・fan_stop() は、タイマーの比較の値を書きかえるだけなので、故障のあとでも呼べる。
+ * ただし、タイマーの初期化（MX_TIM4_Init()・MX_TIM2_Init()）の前は、htim4・htim2 の中身（Instance）が空なので呼ばない
+ * （そのときは、まだ出力も出ていない） */
 static void stop_outputs_on_fault(void)
 {
-  motor_stop();
-  fan_stop();
+  if (htim4.Instance != NULL) {
+    motor_stop();
+  }
+  if (htim2.Instance != NULL) {
+    fan_stop();
+  }
 }
 
 /* USER CODE END 0 */

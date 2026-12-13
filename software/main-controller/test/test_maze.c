@@ -253,6 +253,15 @@ static void test_undo_recent_cells(void)
  * 2. 歩数マップのテスト
  * ------------------------------------------------------------------------- */
 
+
+/* スタート区画と、その北の (0,1) を壁で囲む（閉じ込められたときのテスト用。スタート区画の北の壁は規則で必ず開いているので、
+ * (0,1) の北と東をふさいで、2 区画から出られないようにする。西は外周） */
+static void close_start_area(void)
+{
+  maze_map_set_wall(0, 1, DIR_NORTH, WALL_EXIST);
+  maze_map_set_wall(0, 1, DIR_EAST, WALL_EXIST);
+}
+
 static void test_step_map(void)
 {
   printf("[2] 歩数マップ\n");
@@ -275,19 +284,26 @@ static void test_step_map(void)
   check(search_decide_action(3, 0, DIR_NORTH) == ACTION_FORWARD, "前・左・右の歩数が同じなら、直進を選ぶ（前 → 左 → 右 → 後ろの順）");
   check(search_decide_action(0, 2, DIR_NORTH) == ACTION_TURN_RIGHT, "右が近ければ右");
 
+  /* スタート区画の北の壁は、規則で必ず開いているので、「あり」を書き込んでも「なし」のまま（2026-12-13） */
+  maze_map_init();
+  maze_map_set_wall(0, 0, DIR_NORTH, WALL_EXIST);
+  check(maze_map_get_wall(0, 0, DIR_NORTH) == WALL_NONE, "スタート区画の北の壁は、あり を書き込んでも なし のまま");
+  maze_map_set_wall(0, 1, DIR_SOUTH, WALL_EXIST);
+  check(maze_map_get_wall(0, 0, DIR_NORTH) == WALL_NONE, "(0,1) の南から書き込んでも なし のまま");
+
   /* 未知壁探索の経路を計算していないときは「全部見た」ではなく「経路がない」 */
   int cell_x;
   int cell_y;
   direction_t wall_dir;
   maze_map_init();
-  maze_map_set_wall(0, 0, DIR_NORTH, WALL_EXIST);
+  close_start_area();
   check(!search_plan_unknown_walls(10, 10, 1, 1), "閉じ込められていたら未知壁探索の経路は計算できない");
   check(search_check_unknown_walls(&cell_x, &cell_y, &wall_dir) == UNKNOWN_WALL_NO_PLAN,
         "経路が計算できなかったら UNKNOWN_WALL_NO_PLAN（「全部見た」と区別する）");
 
   /* 囲まれていてたどり着けないときは止まる */
   maze_map_init();
-  maze_map_set_wall(0, 0, DIR_NORTH, WALL_EXIST);
+  close_start_area();
   search_set_target(10, 10, 1, 1);
   search_update_step_map();
   check(search_decide_action(0, 0, DIR_NORTH) == ACTION_STOP, "閉じ込められたら ACTION_STOP");

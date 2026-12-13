@@ -383,7 +383,7 @@ static float forward_friction_v(void)
 
 /* 前に進む分の、摩擦の分の電圧 [V]。前壁合わせのあいだは足さない（目標の速さが 0 のまわりで + と − を行き来するので、
  * 摩擦の分も ±0.15V（吸引中は ±0.45V）で入れ替わり、機体がガタつくため。2026-12-13 の見直し） */
-static float forward_friction_voltage(float target_speed_mm_s)
+static float forward_friction_ff_v(float target_speed_mm_s)
 {
   if (s_front_align) {
     return 0.0f;
@@ -400,7 +400,7 @@ static float forward_voltage(void)
 
   float feedforward_v = target_speed * FF_SPEED_V_PER_MM_S
                       + target_accel_mm_s2() * FF_ACCEL_V_PER_MM_S2
-                      + forward_friction_voltage(target_speed);
+                      + forward_friction_ff_v(target_speed);
 
   float feedback_v = speed_error_mm_s * SPEED_KP + s_position_error_mm * SPEED_KI;
   return feedforward_v + feedback_v;
@@ -569,7 +569,7 @@ static float turn_voltage(void)
   /* 摩擦の分は、その場旋回のときだけ足す（左右のタイヤが逆に回り、床をこするので摩擦が大きい）。
    * スラロームでは左右とも前に回っていて、摩擦の分は前に進む分（forward_voltage）に入っている */
   /* 前壁合わせのあいだは足さない（目標の動きは止まっていて、trajectory_get_kind() は前の動き〈その場旋回など〉のまま残っているため。
-   * 2026-12-13 の見直し。logs/20261110-203956_log.txt の t=3.58〜4.06 秒で、回る分の電圧が ±0.2V 行き来していた） */
+   * 2026-12-13 の見直し。logs/20261110-203956_log.txt の t=3.58〜4.06 秒で、volt_L と volt_R が逆向きに ±0.2〜0.4V 行き来していた） */
   if (trajectory_get_kind() == TRAJECTORY_PIVOT && !s_front_align) {
     feedforward_v = feedforward_v + friction_voltage(wheel_speed_mm_s, FF_TURN_FRICTION_V);
   }

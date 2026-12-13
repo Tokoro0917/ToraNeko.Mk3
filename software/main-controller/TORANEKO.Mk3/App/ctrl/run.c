@@ -437,8 +437,8 @@ static bool use_found_edge(bool is_left, int enable, bool skip_start_cell)
   float changed_mm = trajectory_add_distance(correction_mm);
   /* 本当に直したぶんだけ、思っている位置もずらす。直進の終わり近くでは、残りの距離より多くは短くできない
    * （trajectory_add_distance() が切り捨てる）。そのときに頼んだ量の全部をずらすと、直しきれなかったずれが
-   * 次の壁切れで見えなくなるため（2026-12-13 の見直し。logs/20261122-114636_result.txt の edge 3 で −13.2mm を頼み、
-   * 直ったのは約 2.7mm だった） */
+   * 次の壁切れで見えなくなるため（2026-12-13 の見直し。logs/20261122-114636_result.txt の edge 3 は、直進の終わりで
+   * 減速している途中に −13.2mm を頼んでいた。そのときの残りの距離は、速さから計算すると数 mm しかなかった） */
   s_watch_origin_mm = s_watch_origin_mm - changed_mm;
   s_last_used_cell = cell;
   s_last_used_is_left = is_left;

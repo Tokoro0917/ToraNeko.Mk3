@@ -179,8 +179,14 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
-  motor_stop();  /* このあとずっと止まったままになるので、モーターと吸引ファンを止めておく（2026-12-13 の見直し） */
-  fan_stop();
+  /* このあとずっと止まったままになるので、モーターと吸引ファンを止めておく（2026-12-13 の見直し）。
+   * タイマーの初期化の前に呼ばれたとき（htim4・htim2 の中身が空）は、まだ出力が出ていないので何もしない */
+  if (htim4.Instance != NULL) {
+    motor_stop();
+  }
+  if (htim2.Instance != NULL) {
+    fan_stop();
+  }
   while (1)
   {
   }
