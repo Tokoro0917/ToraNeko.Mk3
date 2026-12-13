@@ -141,6 +141,8 @@ static volatile control_failsafe_reason_t s_failsafe_reason = CONTROL_FAILSAFE_N
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
 
+#define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.3mm ぶん。forward_friction_ff_v） */
+
 #define WALL_FILTER_RATIO 0.05f  /* ずれのゆれを減らす割合（1 周期で新しい値に 5% 近づける。約 10ms で落ち着く） */
 
 /* control_start()・control_restart() の、共通のところ。今の向きを、まっすぐの向きにする */
@@ -381,11 +383,13 @@ static float forward_friction_v(void)
   return friction_v;
 }
 
-/* 前に進む分の、摩擦の分の電圧 [V]。前壁合わせのあいだは足さない（目標の速さが 0 のまわりで + と − を行き来するので、
- * 摩擦の分も ±0.15V（吸引中は ±0.45V）で入れ替わり、機体がガタつくため。2026-12-13 の見直し） */
+/* 前に進む分の、摩擦の分の電圧 [V]。前壁合わせのあいだは、目標の速さが ALIGN_FRICTION_MIN_SPEED_MM_S より小さいときは足さない。
+ * 合わせ終わりのあたりでは、目標の速さが 0 のまわりで + と − を行き来するので、摩擦の分も ±0.15V（吸引中は ±0.45V）で
+ * 入れ替わり、機体がガタついていた。ただし、全部やめると、1mm くらいのずれを直す力が静止摩擦に負けて残るので、
+ * 動かしたいときは足す（2026-12-13 の見直し） */
 static float forward_friction_ff_v(float target_speed_mm_s)
 {
-  if (s_front_align) {
+  if (s_front_align && fabsf(target_speed_mm_s) < ALIGN_FRICTION_MIN_SPEED_MM_S) {
     return 0.0f;
   }
   return friction_voltage(target_speed_mm_s, forward_friction_v());
