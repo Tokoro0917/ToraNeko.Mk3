@@ -61,7 +61,8 @@
  *      タイヤを机にこすりつけたりしない）
  *
  * ■ モード6 No.2 壁に沿って直進（adjust_straight_along_wall）
- * 区画のまん中から 4 区画（360mm）を、探索の速さ（300mm/s）で、横の壁に沿って走る補正を入れて走って止まる。
+ * No.1 と同じく、スタート区画にお尻を後ろの壁に付けて置き、4 区画目のまん中まで（280mm）を、探索の速さ（300mm/s）で、
+ * 横の壁に沿って走る補正を入れて走って止まる（作者の通路は 4 区画なので、360mm だと前の壁に当たる）。
  *   - 左右に壁がある通路で、少し左か右に寄せて（または少し斜めに）置いて走らせ、まん中に戻るかを見る
  *   - 走行ログの wall_err（ずれ）、wall_p・wall_d（P・D の分）、w_target（補正を足した目標の角速度）で、
  *     config/ctrl_gains.h の WALL_KP・WALL_KD を合わせる
@@ -131,9 +132,6 @@
 #define DEG_TO_RAD_VALUE        0.0174533f  /* 1° は何ラジアンか（円周率 ÷ 180） */
 
 #define STRAIGHT_DISTANCE_MM  280.0f   /* 走る距離 [mm]（スタートから 4 区画目のまん中まで：10 + 3 × 90） */
-/* モード6 No.2 壁に沿って直進で走る距離 [mm]（区画のまん中から 4 区画先のまん中まで：4 × 90）。
- * No.1 とはスタートの位置が違う（No.2 は区画のまん中に置く）ので、別の値にする */
-#define ALONG_WALL_DISTANCE_MM 360.0f
 #define STRAIGHT_LONG_DISTANCE_MM 1360.0f  /* 長い直進で走る距離 [mm]（スタートから 16 区画目のまん中まで：10 + 15 × 90。モード6 No.6） */
 #define STRAIGHT_SPEED_MM_S   200.0f   /* 最高速 [mm/s] */
 #define STRAIGHT_ACCEL_MM_S2  1000.0f  /* 加速度 [mm/s²] */
@@ -510,7 +508,7 @@ void adjust_slalom_90(void)
   signal_end();
 }
 
-/* モード6 No.2 壁に沿って直進：区画のまん中から 4 区画を、横の壁に沿って走る補正を入れて、探索の速さで走って止まる */
+/* モード6 No.2 壁に沿って直進：スタート区画から 4 区画目のまん中まで（280mm）を、横の壁に沿って走る補正を入れて、探索の速さで走って止まる */
 void adjust_straight_along_wall(void)
 {
   imu_remeasure_offset();  /* ジャイロのゼロ点を測り直す（約 0.5 秒） */
@@ -520,12 +518,12 @@ void adjust_straight_along_wall(void)
   log_start(STRAIGHT_LOG_INTERVAL_MS);
   control_set_wall_control(true);  /* 横の壁に沿って走る補正を入れる */
   control_start();
-  trajectory_start_straight(ALONG_WALL_DISTANCE_MM, SEARCH_SPEED_MM_S, 0.0f, SEARCH_ACCEL_MM_S2);
+  trajectory_start_straight(STRAIGHT_DISTANCE_MM, SEARCH_SPEED_MM_S, 0.0f, SEARCH_ACCEL_MM_S2);
   wait_until_done();
   settle_and_stop();
   control_set_wall_control(false);
 
-  save_straight_result(ALONG_WALL_DISTANCE_MM, start_distance_mm, start_angle_deg);
+  save_straight_result(STRAIGHT_DISTANCE_MM, start_distance_mm, start_angle_deg);
   adjust_print_last_result();
   signal_end();
 }
