@@ -262,6 +262,50 @@ static void close_start_area(void)
   maze_map_set_wall(0, 1, DIR_EAST, WALL_EXIST);
 }
 
+/* 全面探索で、3 方向が壁の区画（行き止まり）を塞ぐ。塞いだ区画のとなりも 3 方向が壁になれば塞ぐ（連鎖） */
+static void test_dead_ends(void)
+{
+  printf("[2] 歩数マップ：全面探索で、行き止まりを塞ぐ（連鎖する）\n");
+  maze_map_init();
+  /* (5, 5)〜(5, 7) の、北へのびる行き止まりの通路を作る。入口は (5, 4) との境目（まだ見ていない）。
+   * 通路の東西は壁、いちばん奥の (5, 7) の北も壁。通路の中の南北の境目は、まだ見ていない */
+  for (int y = 5; y <= 7; y++) {
+    maze_map_set_wall(5, y, DIR_EAST, WALL_EXIST);
+    maze_map_set_wall(5, y, DIR_WEST, WALL_EXIST);
+  }
+  maze_map_set_wall(5, 7, DIR_NORTH, WALL_EXIST);
+  /* ゴール (10, 10) も、3 方向を壁にしておく（ゴールは塞がない） */
+  maze_map_set_wall(10, 10, DIR_EAST, WALL_EXIST);
+  maze_map_set_wall(10, 10, DIR_WEST, WALL_EXIST);
+  maze_map_set_wall(10, 10, DIR_NORTH, WALL_EXIST);
+  /* 外周の角 (31, 0) は、外周の 2 枚と、北に 1 枚で行き止まり */
+  maze_map_set_wall(MAZE_SIZE - 1, 0, DIR_NORTH, WALL_EXIST);
+
+  search_set_target_unknown_cells(10, 10, 1, 1);
+  search_update_step_map();  /* 全面探索のときは、歩数マップを作るときに塞ぎ直す */
+  check(search_is_dead_end(5, 7), "いちばん奥の (5,7) は、3 方向が壁なので塞ぐ");
+  check(search_is_dead_end(5, 6), "(5,6) は、2 方向が壁で、奥の (5,7) を塞いだので、連鎖して塞ぐ");
+  check(search_is_dead_end(5, 5), "(5,5) も、連鎖して塞ぐ");
+  check(!search_is_dead_end(5, 4), "通路の入口の手前 (5,4) は、塞いだ側が 1 つだけなので塞がない");
+  check(!search_is_in_target(5, 6), "塞いだ区画は、まだ見ていない壁があっても目的地にしない");
+  check(search_is_in_target(5, 4), "塞いでいない区画は、まだ見ていない壁があれば目的地");
+  check(search_is_dead_end(MAZE_SIZE - 1, 0), "外周の壁も数える（角の (31,0) は、外周の 2 枚と北の 1 枚で塞ぐ）");
+  check(!search_is_dead_end(10, 10), "ゴールは、3 方向が壁でも塞がない");
+  check(!search_is_dead_end(0, 0), "スタートは、3 方向が壁でも塞がない");
+  check(search_get_step(5, 7) != STEP_MAX, "塞いだ区画も歩数マップでは通れるままにする（中にいても出てこられる）");
+
+  /* 通路の入口に壁があるとわかったら、(5,4) 側からは入れない。(5,4) の南と東も壁なら、(5,4) も連鎖して塞ぐ */
+  maze_map_set_wall(5, 4, DIR_SOUTH, WALL_EXIST);
+  maze_map_set_wall(5, 4, DIR_EAST, WALL_EXIST);
+  search_update_step_map();
+  check(search_is_dead_end(5, 4), "(5,4) は、南・東の壁と、北の塞いだ (5,5) で 3 方向になるので塞ぐ");
+  check(!search_is_dead_end(4, 4), "その先の (4,4) は塞がない");
+
+  /* 全面探索でないとき（目的地が長方形）は、塞ぎ直さない（塞いだ区画も目的地になりうる） */
+  search_set_target(5, 6, 1, 1);
+  check(search_is_in_target(5, 6), "全面探索でないときは、塞いだ区画も目的地にできる");
+}
+
 static void test_step_map(void)
 {
   printf("[2] 歩数マップ\n");
@@ -2233,8 +2277,9 @@ static bool is_full_type(explore_type_t type)
   return false;
 }
 
-/* 行ける区画（スタートから本当の迷路でたどり着ける区画）に、まだ見ていない壁が残っている数 */
-static int count_reachable_unknown_cells(void)
+/* 行ける区画（スタートから本当の迷路でたどり着ける区画）に、まだ見ていない壁が残っている数。
+ * skip_dead_ends なら、行き止まりとして塞いだ区画（search_is_dead_end()）は数えない */
+static int count_reachable_unknown_cells(bool skip_dead_ends)
 {
   static bool reached[MAZE_SIZE][MAZE_SIZE];
   static int queue_x[MAZE_SIZE * MAZE_SIZE];
@@ -2273,6 +2318,9 @@ static int count_reachable_unknown_cells(void)
       queue_x[write] = next_x;
       queue_y[write] = next_y;
       write = write + 1;
+    }
+    if (skip_dead_ends && search_is_dead_end(x, y)) {
+      unknown = false;
     }
     if (unknown) {
       count = count + 1;
@@ -2335,9 +2383,13 @@ static bool explore_and_check(explore_type_t type, bool verbose)
   if (is_unknown_walls_type(type) && cost != best_cost) {
     ok = false;
   }
-  /* 全面探索：行ける区画は全部見て（見に行く回数の上限 FULL_SEARCH_MAX_MOVES より前に終わったとき）、最短経路も同じ */
+  /* 全面探索：行ける区画は、行き止まりとして塞いだ区画のほかは全部見て（見に行く回数の上限 FULL_SEARCH_MAX_MOVES より前に
+   * 終わったとき）、最短経路も同じ。塞いだ区画は、最後の壁で数え直してから数える */
+  if (is_full_type(type)) {
+    search_update_dead_ends();
+  }
   if (is_full_type(type) && s_sim_motion_count < FULL_SEARCH_MAX_MOVES) {
-    if (count_reachable_unknown_cells() != 0 || cost != best_cost) {
+    if (count_reachable_unknown_cells(true) != 0 || cost != best_cost) {
       ok = false;
     }
   }
@@ -2347,7 +2399,8 @@ static bool explore_and_check(explore_type_t type, bool verbose)
            explore_type_name(type), s_sim_motion_count, s_sim_known_count, s_sim_known_cells, s_sim_stop_count, s_sim_x, s_sim_y, cost, best_cost);
   }
   if (verbose && is_full_type(type)) {
-    printf("    行ける区画で、見ていない壁が残った区画 %d 個\n", count_reachable_unknown_cells());
+    printf("    行ける区画で、見ていない壁が残った区画 %d 個（そのうち、行き止まりとして塞いでいない区画 %d 個）\n",
+           count_reachable_unknown_cells(false), count_reachable_unknown_cells(true));
   }
   return ok;
 }
@@ -3384,6 +3437,7 @@ int main(void)
 {
   test_maze_map();
   test_undo_recent_cells();
+  test_dead_ends();
   test_step_map();
   test_known_path();
   test_explore("mazes/maze32_center2x2.txt");

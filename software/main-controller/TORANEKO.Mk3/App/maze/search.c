@@ -10,6 +10,18 @@
  * ■ 次の動きの決め方
  * 前・左・右・後ろの区画のうち、壁がなくて歩数がいちばん小さい区画へ進む。
  * 同じ歩数なら 前 → 左 → 右 → 後ろ の順に選ぶ（KOGUMA と同じ。直進を優先すると速い）。
+ *
+ * ■ 行き止まりを塞ぐ（全面探索のときだけ。2026-12-14。作者の依頼）
+ * 3 方向が壁の区画は行き止まりで、最短経路は通らないので、見に行かなくてよい。そこで、残りの 1 方向（入口）も
+ * 壁があるものとみなして「塞ぐ」。塞いだ区画のとなりは、塞いだ側も壁として数える。すると、となりも 3 方向が壁に
+ * なることがあり、そのときは、となりも塞ぐ（連鎖する。行き止まりの通路が、奥から順に全部塞がる）。
+ *   - 数える壁は「あると確かめた壁」だけ（まだ見ていない壁は、壁として数えない）
+ *   - ゴールの区画とスタートの区画は塞がない（ゴールへ行く道・スタートへ戻る道がなくならないように）
+ *   - 塞いだ区画は、まだ見ていない壁があっても目的地にしない（search_is_in_target()）
+ * 歩数マップを作るときは、塞いだ区画も通れるままにしておく。塞いだ区画のかたまりは、入口が 1 つしかないので、
+ * ほかの目的地へ行く道が中を通り抜けることはない（通れるままでも、塞いだのと同じ道になる）。
+ * 塞いだ区画の中に機体がいるとき（行き止まりに入ってから、奥が行き止まりとわかったとき）に、出てこられるようにするため。
+ * 毎回（歩数マップを作るたびに）、今の壁から全部数え直す（フェイルセーフで壁を戻したときも、そのまま正しくなる）
  */
 #include "maze/search.h"
 
@@ -24,9 +36,20 @@ static int s_target_height = 1;
 
 static uint16_t s_step_map[MAZE_SIZE][MAZE_SIZE];
 
+/* 塞がない区画（ゴールの範囲）。全面探索を始めるときに受け取る（search_set_target_unknown_cells()） */
+static int s_keep_x = 0;
+static int s_keep_y = 0;
+static int s_keep_width = 0;
+static int s_keep_height = 0;
+
+/* 行き止まりとして塞いだ区画か（先頭のコメントの「行き止まりを塞ぐ」。search_update_dead_ends() で決める） */
+static bool s_dead_end[MAZE_SIZE][MAZE_SIZE];
+
 /* 歩数マップを作るときの「次に調べる区画」の列（待ち行列）。
  * 1 つの区画は 1 回しか入らないので、大きさは区画の数あれば足りる。
- * 座標は 0〜31 なので、メモリを節約するため 1 バイトの整数にする */
+ * 座標は 0〜31 なので、メモリを節約するため 1 バイトの整数にする。
+ * 行き止まりを塞ぐとき（search_update_dead_ends()）も、同じ列を使う（RAM が残り少ないため。
+ * 歩数マップを作る前に使い終わるので、ぶつからない） */
 static uint8_t s_queue_x[MAZE_SIZE * MAZE_SIZE];
 static uint8_t s_queue_y[MAZE_SIZE * MAZE_SIZE];
 
@@ -42,10 +65,15 @@ void search_set_target(int x, int y, int width, int height)
 
 /* 全面探索（2026-11-21）：まだ見ていない壁がある区画を、全部目的地にする。
  * 歩数マップは「いちばん近い、まだ見ていない壁がある区画まであと何区画か」になる。
- * その区画に入ると壁を見るので、目的地ではなくなる（目的地が少しずつ減っていく） */
-void search_set_target_unknown_cells(void)
+ * その区画に入ると壁を見るので、目的地ではなくなる（目的地が少しずつ減っていく）。
+ * 行き止まりとして塞いだ区画は目的地にしない（先頭のコメント）。ゴールの範囲（左下 (goal_x, goal_y)、幅・高さ）は塞がない */
+void search_set_target_unknown_cells(int goal_x, int goal_y, int goal_width, int goal_height)
 {
   s_target_unknown_cells = true;
+  s_keep_x = goal_x;
+  s_keep_y = goal_y;
+  s_keep_width = goal_width;
+  s_keep_height = goal_height;
 }
 
 /* 区画 (x, y) に、まだ見ていない壁が 1 枚でもあるか */
@@ -66,10 +94,13 @@ static bool has_unknown_wall(int x, int y)
   return false;
 }
 
-/* (x, y) が目的地か（長方形の範囲の中か。全面探索なら、まだ見ていない壁がある区画か） */
+/* (x, y) が目的地か（長方形の範囲の中か。全面探索なら、まだ見ていない壁があって、塞いでいない区画か） */
 bool search_is_in_target(int x, int y)
 {
   if (s_target_unknown_cells) {
+    if (s_dead_end[x][y]) {
+      return false;  /* 行き止まりとして塞いだ区画は、見に行かない */
+    }
     return has_unknown_wall(x, y);
   }
   return maze_is_in_area(x, y, s_target_x, s_target_y, s_target_width, s_target_height);
@@ -84,12 +115,127 @@ static bool can_pass(int x, int y, direction_t dir)
   return true;
 }
 
+/* (x, y) の dir 側を、塞いだ数に入れるか（あると確かめた壁か、迷路の外か、となりを塞いだか） */
+static bool is_closed_side(int x, int y, direction_t dir)
+{
+  if (maze_map_get_wall(x, y, dir) == WALL_EXIST) {
+    return true;
+  }
+  int next_x = maze_next_x(x, dir);
+  int next_y = maze_next_y(y, dir);
+  if (!maze_is_inside(next_x, next_y)) {
+    return true;
+  }
+  return s_dead_end[next_x][next_y];
+}
+
+/* (x, y) を、今、行き止まりとして塞ぐか（3 方向以上が壁か塞いだ区画で、ゴールでもスタートでもなく、まだ塞いでいない） */
+static bool should_close(int x, int y)
+{
+  if (s_dead_end[x][y]) {
+    return false;  /* もう塞いである */
+  }
+  if (x == 0 && y == 0) {
+    return false;  /* スタートは塞がない */
+  }
+  if (maze_is_in_area(x, y, s_keep_x, s_keep_y, s_keep_width, s_keep_height)) {
+    return false;  /* ゴールは塞がない */
+  }
+  int closed_count = 0;
+  if (is_closed_side(x, y, DIR_NORTH)) {
+    closed_count = closed_count + 1;
+  }
+  if (is_closed_side(x, y, DIR_EAST)) {
+    closed_count = closed_count + 1;
+  }
+  if (is_closed_side(x, y, DIR_SOUTH)) {
+    closed_count = closed_count + 1;
+  }
+  if (is_closed_side(x, y, DIR_WEST)) {
+    closed_count = closed_count + 1;
+  }
+  if (closed_count >= 3) {
+    return true;
+  }
+  return false;
+}
+
+/* 行き止まりの区画を、今の壁から全部数え直して塞ぐ（先頭のコメントの「行き止まりを塞ぐ」）。
+ * 1. 全部「塞いでいない」にする
+ * 2. 全部の区画を見て、3 方向が壁の区画を塞ぎ、待ち行列に入れる
+ * 3. 待ち行列から 1 つ取り出し、壁のない側のとなりが、塞いだせいで 3 方向が壁になったら、となりも塞いで待ち行列に入れる
+ *    （連鎖。待ち行列が空になるまで繰り返す）
+ * 1 つの区画は、塞いだときに 1 回だけ待ち行列に入るので、大きさは区画の数あれば足りる */
+void search_update_dead_ends(void)
+{
+  int queue_read = 0;   /* 次に取り出す位置 */
+  int queue_write = 0;  /* 次に入れる位置 */
+
+  /* 1. */
+  for (int x = 0; x < MAZE_SIZE; x++) {
+    for (int y = 0; y < MAZE_SIZE; y++) {
+      s_dead_end[x][y] = false;
+    }
+  }
+
+  /* 2. */
+  for (int x = 0; x < MAZE_SIZE; x++) {
+    for (int y = 0; y < MAZE_SIZE; y++) {
+      if (should_close(x, y)) {
+        s_dead_end[x][y] = true;
+        s_queue_x[queue_write] = (uint8_t)x;
+        s_queue_y[queue_write] = (uint8_t)y;
+        queue_write = queue_write + 1;
+      }
+    }
+  }
+
+  /* 3. */
+  while (queue_read < queue_write) {
+    int x = s_queue_x[queue_read];
+    int y = s_queue_y[queue_read];
+    queue_read = queue_read + 1;
+
+    for (int i = 0; i < 4; i++) {
+      direction_t dir = (direction_t)i;
+      if (maze_map_get_wall(x, y, dir) == WALL_EXIST) {
+        continue;  /* 壁の向こうは、この区画を塞いでも変わらない */
+      }
+      int next_x = maze_next_x(x, dir);
+      int next_y = maze_next_y(y, dir);
+      if (!maze_is_inside(next_x, next_y)) {
+        continue;
+      }
+      if (should_close(next_x, next_y)) {
+        s_dead_end[next_x][next_y] = true;
+        s_queue_x[queue_write] = (uint8_t)next_x;
+        s_queue_y[queue_write] = (uint8_t)next_y;
+        queue_write = queue_write + 1;
+      }
+    }
+  }
+}
+
+/* (x, y) を行き止まりとして塞いだか（search_update_dead_ends() で決めたもの。PC のテストと出力で使う） */
+bool search_is_dead_end(int x, int y)
+{
+  if (!maze_is_inside(x, y)) {
+    return false;
+  }
+  return s_dead_end[x][y];
+}
+
 /* 歩数マップを作り直す。
- * 目的地の区画を 0 にして、そこから壁のないところへ 1 区画ずつ広げていく（幅優先探索） */
+ * 目的地の区画を 0 にして、そこから壁のないところへ 1 区画ずつ広げていく（幅優先探索）。
+ * 全面探索のときは、先に行き止まりを塞ぎ直す（塞いだ区画は目的地にしない） */
 void search_update_step_map(void)
 {
   int queue_read = 0;   /* 次に取り出す位置 */
   int queue_write = 0;  /* 次に入れる位置 */
+
+  if (s_target_unknown_cells) {
+    search_update_dead_ends();
+  }
 
   /* 1. 全部「たどり着けない」にしてから、目的地の区画を 0 にして待ち行列に入れる */
   for (int x = 0; x < MAZE_SIZE; x++) {

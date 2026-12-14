@@ -25,6 +25,8 @@
  * ■ 全面探索（2026-11-21。KOGUMA の全面探索と同じ考え方）
  * search_set_target_unknown_cells() で、まだ見ていない壁がある区画を全部目的地にして、足立法でいちばん近いところへ進む。
  * 入った区画の壁を見ると、その区画は目的地でなくなる。行ける目的地がなくなると search_decide_action() が ACTION_STOP を返す。
+ * 3 方向が壁の区画（行き止まり）は塞いで、目的地にしない。塞ぐと、となりも行き止まりになることがあり、連鎖する
+ * （2026-12-14。search.c の先頭のコメントの「行き止まりを塞ぐ」）。
  * ダイクストラは使わないので、止まって計算することはない（止まるのは U ターンのときだけ）。
  */
 #ifndef MAZE_SEARCH_H
@@ -55,7 +57,9 @@ typedef enum {
 } action_t;
 
 void search_set_target(int x, int y, int width, int height);
-void search_set_target_unknown_cells(void);
+void search_set_target_unknown_cells(int goal_x, int goal_y, int goal_width, int goal_height);
+void search_update_dead_ends(void);
+bool search_is_dead_end(int x, int y);
 bool search_is_in_target(int x, int y);
 void search_update_step_map(void);
 uint16_t search_get_step(int x, int y);
