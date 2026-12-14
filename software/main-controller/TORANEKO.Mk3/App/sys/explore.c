@@ -345,6 +345,12 @@ static bool stop_and_plan(int goal_x, int goal_y, int goal_width, int goal_heigh
  * （止まったまま。このあとスタートへ戻る） */
 static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_width, int goal_height)
 {
+  /* ゴールに着いたのと、ほぼ同時に時間の上限をこえたときは、止まらずにそのままスタートへ向かう
+   * （行きの run_to_target() は、着いたかを先に調べるので、着いた区画では時間を見ていない） */
+  if (time_is_up()) {
+    return EXPLORE_RESULT_DONE;
+  }
+
   /* ゴールの区画の真ん中で止まって、見に行く壁を計算する */
   if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
     return EXPLORE_RESULT_FAILSAFE;

@@ -17,6 +17,7 @@
 #include "sys/ui.h"
 
 #include "ctrl/wall_ctrl.h"
+#include "sys/goal.h"
 #include "drv/encoder.h"
 #include "drv/led.h"
 #include "drv/switch.h"
@@ -102,7 +103,7 @@ void ui_show_value(int value)
 void ui_show_contest_size(int contest_size)
 {
   led_all_off();
-  if (contest_size == 32) {
+  if (contest_size == CONTEST_SIZE_32) {
     led_set(2, true);
   } else {
     led_set(3, true);

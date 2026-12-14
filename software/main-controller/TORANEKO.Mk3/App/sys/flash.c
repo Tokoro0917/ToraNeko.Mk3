@@ -358,9 +358,10 @@ static goal_area_t read_goal_area(void)
   return area;
 }
 
-/* ゴールと感度の保存場所を消して、今の形で書く。大会の迷路の大きさは、あとから足したので、ほかの値と分けて渡す */
-static void write_goal_area_with_size(uint32_t goal_x, uint32_t goal_y, sensor_scale_t scale, wall_reference_t reference,
-                                      uint32_t contest_size)
+/* ゴールと感度の保存場所を消して、今の形で書く。変えない値は、呼ぶ側が read_goal_area() で読んだものを渡す
+ * （消すと全部なくなるので、全部を書き直す） */
+static void write_goal_area(uint32_t goal_x, uint32_t goal_y, sensor_scale_t scale, wall_reference_t reference,
+                            uint32_t contest_size)
 {
   show_saving(true);
   start_writing(FLASH_AREA_GOAL);
@@ -383,19 +384,12 @@ static void write_goal_area_with_size(uint32_t goal_x, uint32_t goal_y, sensor_s
   show_saving(false);
 }
 
-/* ゴールと感度の保存場所を、大会の迷路の大きさだけは保存してあるものをそのまま残して書く（ゴール・倍率・目標を保存するとき） */
-static void write_goal_area(uint32_t goal_x, uint32_t goal_y, sensor_scale_t scale, wall_reference_t reference)
-{
-  goal_area_t saved = read_goal_area();
-  write_goal_area_with_size(goal_x, goal_y, scale, reference, saved.contest_size);
-}
-
 /* ゴールの位置（左下の区画）を保存する。保存してある感度の倍率と壁制御の目標は、先に読んで一緒に書き直すので消えない（迷路も消えない）。
  * 消しているあいだ（約 1〜2 秒）は CPU が止まるので、モーターを止めているときだけ呼ぶ */
 void flash_save_goal(int goal_x, int goal_y)
 {
   goal_area_t saved = read_goal_area();
-  write_goal_area(goal_x, goal_y, saved.scale, saved.reference);
+  write_goal_area(goal_x, goal_y, saved.scale, saved.reference, saved.contest_size);
 }
 
 /* 保存したゴールの位置を goal_x、goal_y に入れて true。保存したことがない・壊れているときは、
@@ -420,7 +414,7 @@ bool flash_load_goal(int *goal_x, int *goal_y)
 void flash_save_sensor_scale(sensor_scale_t scale)
 {
   goal_area_t saved = read_goal_area();
-  write_goal_area(saved.goal_x, saved.goal_y, scale, saved.reference);
+  write_goal_area(saved.goal_x, saved.goal_y, scale, saved.reference, saved.contest_size);
 }
 
 /* 保存した感度の倍率。保存したことがない・壊れているときや、前の形（倍率なし）のときは、全部 1 */
@@ -435,7 +429,7 @@ sensor_scale_t flash_load_sensor_scale(void)
 void flash_save_wall_reference(wall_reference_t reference)
 {
   goal_area_t saved = read_goal_area();
-  write_goal_area(saved.goal_x, saved.goal_y, saved.scale, reference);
+  write_goal_area(saved.goal_x, saved.goal_y, saved.scale, reference, saved.contest_size);
 }
 
 /* 保存した壁制御の目標。保存したことがない・壊れているときや、前の形のときは、is_set が false */
@@ -449,7 +443,7 @@ wall_reference_t flash_load_wall_reference(void)
 void flash_save_sensor_scale_and_reference(sensor_scale_t scale, wall_reference_t reference)
 {
   goal_area_t saved = read_goal_area();
-  write_goal_area(saved.goal_x, saved.goal_y, scale, reference);
+  write_goal_area(saved.goal_x, saved.goal_y, scale, reference, saved.contest_size);
 }
 
 /* 大会の迷路の大きさ（16 か 32）を保存する（モード7 No.13）。保存してあるゴール・倍率・目標は消えない。
@@ -457,7 +451,7 @@ void flash_save_sensor_scale_and_reference(sensor_scale_t scale, wall_reference_
 void flash_save_contest_size(int contest_size)
 {
   goal_area_t saved = read_goal_area();
-  write_goal_area_with_size(saved.goal_x, saved.goal_y, saved.scale, saved.reference, contest_size);
+  write_goal_area(saved.goal_x, saved.goal_y, saved.scale, saved.reference, contest_size);
 }
 
 /* 保存した大会の迷路の大きさ（CONTEST_SIZE_16 か CONTEST_SIZE_32）。保存したことがない・壊れているときや、

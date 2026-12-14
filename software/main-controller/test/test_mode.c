@@ -1324,7 +1324,8 @@ static void test_goal_input(void)
   check(s_flash_goal_save_count == 1 && s_flash_goal_x == 20 && s_flash_goal_y == 3, "Flash に (20, 3) を 1 回保存する");
 }
 
-/* モード7 No.13 を選んで、大会の迷路の大きさを 16×16 → 32×32 → 16×16 → 32×32 と変えて、32×32 で決める */
+/* モード7 No.13 を選んで、大会の迷路の大きさを 16×16 → 32×32 → 16×16 → 32×32 と変えて、32×32 で決める
+ * （2026-12-14 から、前に回すと 32×32、後ろに回すと 16×16） */
 static void test_contest_size_input(void)
 {
   printf("[6] 大会の迷路の大きさを選ぶ\n");
@@ -1335,15 +1336,17 @@ static void test_contest_size_input(void)
   rotate_right_at(100, -3);   /* No.13 */
   press_switch_at(1000);      /* 決定 */
   hand_at(2000, 500);         /* スタート：3530 ms ごろから大きさの入力 */
-  rotate_right_at(5000, 1);   /* 32×32 */
-  rotate_right_at(7000, -3);  /* 何段回しても、1 回入れかわるだけ：16×16 */
+  rotate_right_at(5000, 1);   /* 前に回す：32×32 */
+  rotate_right_at(6500, 1);   /* もう一度前に回しても 32×32 のまま（入れかわらない） */
+  rotate_right_at(7000, -3);  /* 後ろに回す：16×16 */
   rotate_right_at(9000, 1);   /* 32×32 */
   press_switch_at(11000);     /* 決める：保存 */
   mode_run_once();
 
   check_leds_at(4500, "0010000", "最初は今の大きさ（16×16）を LED3 で出す");
   check_leds_at(6000, "0100000", "32×32 は LED2 で出す");
-  check_leds_at(8000, "0010000", "逆に 3 段回すと 16×16 に戻る");
+  check_leds_at(6900, "0100000", "前に 2 回回しても 32×32 のまま");
+  check_leds_at(8000, "0010000", "後ろに回すと 16×16 になる");
   check_leds_at(11500, "1111111", "保存できたら、全部を 1 秒点ける");
   check(goal_get_contest_size() == 32, "大会の大きさが 32×32 になる");
   check(s_flash_contest_save_count == 1 && s_flash_contest_size == 32, "Flash に 32×32 を 1 回保存する");

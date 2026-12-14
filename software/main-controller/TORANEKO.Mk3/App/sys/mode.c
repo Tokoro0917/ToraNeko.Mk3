@@ -299,7 +299,7 @@ static void input_goal(void)
 }
 
 /* 大会の迷路の大きさ（16×16 か 32×32）を選んで、Flash に保存する（MODES.md のモード7 No.13）。
- * 右タイヤを 1 段回すたびに 16 と 32 が入れかわる。32 なら LED2、16 なら LED3 が点く。スイッチで決める */
+ * 右タイヤを前に回すと 32、後ろに回すと 16 になる。32 なら LED2、16 なら LED3 が点く。スイッチで決める */
 static void input_contest_size(void)
 {
   ui_blink_all(1);
@@ -307,13 +307,13 @@ static void input_contest_size(void)
   ui_forget_tire_rotation();
   while (true) {
     int steps = ui_read_right_steps();
-    if (steps != 0) {
-      /* 2 つしかないので、どちらに何段回しても入れかえる */
-      if (contest_size == CONTEST_SIZE_32) {
-        contest_size = CONTEST_SIZE_16;
-      } else {
-        contest_size = CONTEST_SIZE_32;
-      }
+    /* 回した向きで決める（2026-12-14。前は回すたびに入れかえていたが、ゆっくり 2 段回すと 2 回入れかわって
+     * 元に戻り、速く回すと 1 回だけ入れかわるので、同じ回し方でも結果が変わることがあった） */
+    if (steps > 0) {
+      contest_size = CONTEST_SIZE_32;  /* 前に回した（数字を大きくする向き）：大きいほう */
+    }
+    if (steps < 0) {
+      contest_size = CONTEST_SIZE_16;  /* 後ろに回した：小さいほう */
     }
     ui_show_contest_size(contest_size);
 

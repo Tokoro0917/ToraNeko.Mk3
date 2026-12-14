@@ -2620,18 +2620,18 @@ static void test_explore_time_limit(const char *file_path)
     /* 時間の上限が、20・100・250 回目の動きのあたりで来るようにする */
     int limit_motions[3] = {20, 100, 250};
     int timed_motions[3] = {0, 0, 0};
-    for (int k = 0; k < 3; k++) {
-      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_16_MS / limit_motions[k] + 1;
+    for (int limit_index = 0; limit_index < 3; limit_index++) {
+      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_16_MS / limit_motions[limit_index] + 1;
       if (!explore_with_clock(types[i], ms_per_motion)) {
         ok = false;
       }
-      if (k == 0 && !explore_was_time_up()) {
+      if (limit_index == 0 && !explore_was_time_up()) {
         early_all_time_up = false;  /* 20 回目では、どの走り方もまだ終わらないので、時間で帰るはず */
       }
       if (explore_was_time_up() && s_sim_motion_count >= untimed_motions) {
         fewer_motions = false;
       }
-      timed_motions[k] = s_sim_motion_count;
+      timed_motions[limit_index] = s_sim_motion_count;
     }
     printf("  %s：動く回数（帰り道も入れる）は、時間なし %d 回、上限が 20・100・250 回目のあたりなら %d・%d・%d 回\n",
            explore_type_name(types[i]), untimed_motions, timed_motions[0], timed_motions[1], timed_motions[2]);
