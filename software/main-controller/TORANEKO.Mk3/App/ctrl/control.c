@@ -612,6 +612,7 @@ static void record_log(void)
   values.omega_deg_s = imu_get_gyro_z_dps();
   values.omega_target_deg_s = target_omega_deg_s() + s_wall_omega_deg_s + s_diag_omega_deg_s + s_heading_hold_omega_deg_s;
   values.wall_used = s_wall_used;
+  values.suction_v = fan_get_voltage();
   values.wall_error = s_wall_error;
   values.wall_p = s_wall_error * WALL_KP;
   values.wall_d = s_wall_error_rate * WALL_KD;

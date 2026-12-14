@@ -17,7 +17,9 @@
  *   - log_print() は、log_stop() のあと（記録していないとき）に呼ぶ
  *
  * ■ 出力の形（KOGUMA のビューア tools/viewer.html で読める）
- *   #BEGIN LOG dt=間隔[s] n=行数 div=間隔[ms] full=いっぱいになったか(1/0) turn_acc=1
+ *   #BEGIN LOG dt=間隔[s] n=行数 div=間隔[ms] full=いっぱいになったか(1/0) turn_acc=1 suction=吸引の電圧[V]
+ *     suction= は、記録したあいだの吸引ファンの電圧のいちばん大きい値（2026-12-14 から。0.0 なら吸引なし）。
+ *     ビューアは、直進の加速度のグラフで、電圧から加速度を見積もるときの摩擦を、これで選ぶ
  *     turn_acc=1 は、ターン（phase 4）の行の wall_p の列が IMU の横の加速度 [m/s²] という印（2026-12-14 から。
  *     ctrl/control.c の record_log()）。ビューアと tools/turn_speed.py は、この印があるログだけ、床の上の速さを計算する
  *   列名の行
@@ -84,6 +86,11 @@ static volatile int s_period_count = 0;           /* 前に残してから、何
 /* log_record()（割り込み）の中だけで使う変数 */
 static float s_start_distance_mm = 0.0f;          /* 記録を始めたときの距離 [mm] */
 
+/* 記録したあいだの、吸引ファンの電圧のいちばん大きい値 [V]（2026-12-14）。log_start() で 0 にし、log_record()（割り込み）で
+ * 大きくし、log_print()（記録が終わったあと）で #BEGIN LOG の行に出す。記録中に読み書きが重ならないので volatile は要らない
+ * （s_start_distance_mm と同じ） */
+static float s_suction_max_v = 0.0f;
+
 /* 記録を始める。interval_ms [ms] ごとに 1 行残す（制御周期の何回ぶんかに直す。2kHz なら 1ms = 2 回）。
  * 1 より小さい値を渡されたら 1ms にする（出力の dt・div と、本当の間隔をそろえるため）。前のログは消える */
 void log_start(int interval_ms)
@@ -103,6 +110,7 @@ void log_start(int interval_ms)
   s_period_count = periods - 1;  /* 最初に呼ばれたときに 1 行目を残す */
   s_count = 0;
   s_full = false;
+  s_suction_max_v = 0.0f;
 
   s_recording = true;  /* 最後に記録中にする */
 }
@@ -148,6 +156,11 @@ void log_record(log_values_t values)
     s_full = true;
     s_recording = false;
     return;
+  }
+
+  /* 吸引の電圧のいちばん大きい値を覚える（列には残さない。#BEGIN LOG の行に出す） */
+  if (values.suction_v > s_suction_max_v) {
+    s_suction_max_v = values.suction_v;
   }
 
   int row = s_count;
@@ -251,7 +264,8 @@ void log_print(void)
   float interval_s = s_interval_ms / 1000.0f;
 
   uart_wait_free(LINE_LENGTH_MAX);
-  printf("\r\n#BEGIN LOG dt=%.3f n=%d div=%d full=%d turn_acc=1\r\n", interval_s, count, s_interval_ms, full);
+  printf("\r\n#BEGIN LOG dt=%.3f n=%d div=%d full=%d turn_acc=1 suction=%.1f\r\n", interval_s, count, s_interval_ms, full,
+         s_suction_max_v);
   uart_wait_free(LINE_LENGTH_MAX);
   printf("t,x,v,v_target,w,w_target,angle,sensor_L,sensor_R,dist_L,dist_R,wall,"
          "wall_err,wall_p,wall_d,wall_out,volt_L,volt_R,batt,phase,acc_y,angle_target,v_L,v_R\r\n");

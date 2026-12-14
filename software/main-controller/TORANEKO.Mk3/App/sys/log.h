@@ -58,6 +58,7 @@ typedef struct {
   float left_speed_mm_s;     /* 左のタイヤの速さ [mm/s]（エンコーダ） */
   float right_speed_mm_s;    /* 右のタイヤの速さ [mm/s]（エンコーダ） */
   log_phase_t phase;         /* 何の動作中か */
+  float suction_v;           /* 吸引ファンの電圧 [V]（列には残さない。いちばん大きい値を #BEGIN LOG の行に suction= で出す） */
 } log_values_t;
 
 void log_start(int interval_ms);
