@@ -42,6 +42,6 @@ int goal_get_y(void);
 bool goal_is_valid(int goal_x, int goal_y);
 bool goal_set(int goal_x, int goal_y);
 int goal_get_contest_size(void);
-void goal_set_contest_size(int contest_size);
+bool goal_set_contest_size(int contest_size);
 
 #endif /* SYS_GOAL_H */

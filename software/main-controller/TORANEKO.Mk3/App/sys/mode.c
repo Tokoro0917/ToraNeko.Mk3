@@ -65,7 +65,7 @@
  *   モード7 No.3     壁制御の目標（区画の中心で測って、横の壁に沿う補正の目標を Flash に保存する。No.2 と同じく 2 秒後に測る）
  *   モード7 No.4     倍率と壁制御の目標を元に戻す（倍率 1、目標は家の値にして保存する。決定するとすぐ）
  *   モード7 No.13    大会の迷路の大きさ（16×16 か 32×32）を選ぶ（探索の時間の上限が変わる。Flash に保存する。2026-12-14）
- *   モード7 No.14    ゴールの位置を入れる
+ *   モード7 No.14    ゴールの位置を入れる（入れられるのは、No.13 が 16×16 なら 0〜14、32×32 なら 0〜30。2026-12-14）
  *   モード7 No.15    迷路呼び出し（Flash に保存した迷路を RAM に戻す）
  *   （ゴールの位置と迷路呼び出しは、2026-11-11 に作者の案で No.14・15 へ移し、あいたところを詰めた）
  * Flash に書く・読む操作（ゴール、倍率、目標、迷路呼び出し）は、モード7 にまとめる（2026-11-10。作者が決めた）。
@@ -280,15 +280,28 @@ static int input_goal_value(int value, int value_max)
   }
 }
 
+/* ゴールの入力の最初の値。今のゴールの値 value が value_max より大きければ（32×32 で入れたあと 16×16 にしたとき）、value_max にする */
+static int start_value(int value, int value_max)
+{
+  if (value > value_max) {
+    return value_max;
+  }
+  return value;
+}
+
 /* ゴールの位置（左下の区画の x・y）を入れて、Flash に保存する（MODES.md のモード7 No.14）。
- * 使えない位置（スタートの区画を含む）なら、保存せずに x の入力に戻る */
+ * 使えない位置（スタートの区画を含む）なら、保存せずに x の入力に戻る（Flash に保存できなかったときも、入力に戻る） */
 static void input_goal(void)
 {
+  /* 入れられるいちばん大きい値は、大会の迷路の大きさ（No.13）で決める。16×16 なら 14、32×32 なら 30
+   * （2×2 のゴールが、大会の迷路からはみ出さないように。前は 16×16 でも 30 まで入れられ、0 から 1 段戻すと 30 になった。2026-12-14） */
+  int value_max_x = goal_get_contest_size() - GOAL_WIDTH;
+  int value_max_y = goal_get_contest_size() - GOAL_HEIGHT;
   while (true) {
     ui_blink_all(1);  /* x の入力 */
-    int goal_x = input_goal_value(goal_get_x(), GOAL_X_MAX);
+    int goal_x = input_goal_value(start_value(goal_get_x(), value_max_x), value_max_x);
     ui_blink_all(2);  /* y の入力 */
-    int goal_y = input_goal_value(goal_get_y(), GOAL_Y_MAX);
+    int goal_y = input_goal_value(start_value(goal_get_y(), value_max_y), value_max_y);
 
     if (goal_set(goal_x, goal_y)) {
       ui_signal_ok();
@@ -318,8 +331,11 @@ static void input_contest_size(void)
     ui_show_contest_size(contest_size);
 
     if (ui_switch_pushed()) {
-      goal_set_contest_size(contest_size);
-      ui_signal_ok();
+      if (goal_set_contest_size(contest_size)) {
+        ui_signal_ok();
+      } else {
+        ui_signal_error();  /* Flash に保存できなかった */
+      }
       return;
     }
     ui_wait_ms(UI_POLL_MS);

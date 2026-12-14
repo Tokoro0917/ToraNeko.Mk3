@@ -60,7 +60,16 @@
 #define SCALE_MIN           0.5f   /* これより小さい倍率は、壁がない・遠いとみなして使わない */
 #define SCALE_MAX           2.0f   /* これより大きい倍率は、壁が近すぎる（置き方がおかしい）とみなして使わない */
 
-/* 最後に測った値（モード7 No.1 で出すため。電源を切ると消える） */
+/* 4 つの壁センサの、1 秒測った平均（そのままの値） */
+typedef struct {
+  float front_left;
+  float left;
+  float right;
+  float front_right;
+} measured_values_t;
+
+/* No.2 で最後に測った値（モード7 No.1 で出すため。電源を切ると消える）。No.3 で測った値は入れない
+ * （前は No.3 も同じ所に入れていたので、No.3 のあとに出すと、区画の中心の値が No.2 の値として出ていた。2026-12-14） */
 static bool s_measured = false;            /* No.2 で測ったか */
 static float s_measured_front_left = 0.0f;
 static float s_measured_left = 0.0f;
@@ -84,9 +93,9 @@ static bool scale_is_usable(float scale)
   return true;
 }
 
-/* 4 つの壁センサの、そのままの値を 1 秒測って平均し、s_measured_… に入れる。
+/* 4 つの壁センサの、そのままの値を 1 秒測って平均を返す。
  * 測っているあいだは、真ん中の 3 個（LED3・4・5）だけを点ける（センサ値の記録と同じ） */
-static void measure_values(void)
+static measured_values_t measure_values(void)
 {
   int32_t sum_front_left = 0;  /* 4095 × 1000 でも int32_t に入る */
   int32_t sum_left = 0;
@@ -104,10 +113,12 @@ static void measure_values(void)
   }
   ui_all_off();
   /* (float) で小数にしてから割る（整数どうしで割ると小数が切り捨てられる） */
-  s_measured_front_left = (float)sum_front_left / MEASURE_COUNT;
-  s_measured_left = (float)sum_left / MEASURE_COUNT;
-  s_measured_right = (float)sum_right / MEASURE_COUNT;
-  s_measured_front_right = (float)sum_front_right / MEASURE_COUNT;
+  measured_values_t values;
+  values.front_left = (float)sum_front_left / MEASURE_COUNT;
+  values.left = (float)sum_left / MEASURE_COUNT;
+  values.right = (float)sum_right / MEASURE_COUNT;
+  values.front_right = (float)sum_front_right / MEASURE_COUNT;
+  return values;
 }
 
 /* 測った値から、倍率（測った値 ÷ 家の迷路で同じ置き方で測った値）を出す */
@@ -121,12 +132,29 @@ static sensor_scale_t scale_from_measured(void)
   return scale;
 }
 
+/* Flash に保存できたら「うまくいった」、できなかったら「失敗」の LED を見せる（2026-12-14。前は、保存に失敗しても
+ * 「うまくいった」を見せていた。使い始めた値は、電源を切るまでは使われる） */
+static void signal_saved(bool saved)
+{
+  if (saved) {
+    ui_signal_ok();
+  } else {
+    uart_wait_free(VENUE_PRINT_SPACE);  /* すぐ前の venue_print() の文字が残っていても、捨てないように待つ */
+    printf("\r\nFLASH NG: not saved (the values are used until power off)\r\n");
+    ui_signal_error();
+  }
+}
+
 /* モード7 No.2：区画の境目で測って倍率を決め、使える値なら使い始めて保存する（流れは先頭のコメント） */
 void venue_measure_scale_run(void)
 {
   ui_wait_ms(MEASURE_WAIT_MS);
-  measure_values();
+  measured_values_t values = measure_values();
   s_measured = true;
+  s_measured_front_left = values.front_left;
+  s_measured_left = values.left;
+  s_measured_right = values.right;
+  s_measured_front_right = values.front_right;
 
   sensor_scale_t scale = scale_from_measured();
   bool usable = scale_is_usable(scale.front_left) && scale_is_usable(scale.left)
@@ -139,32 +167,32 @@ void venue_measure_scale_run(void)
   }
 
   wall_ctrl_set_sensor_scale(scale);
-  flash_save_sensor_scale(scale);  /* 保存しているあいだは外側の 4 個が点く（sys/flash.c） */
-  venue_print();                   /* ケーブルを挿したまま測ったときのために、すぐにも出す */
-  ui_signal_ok();
+  bool saved = flash_save_sensor_scale(scale);  /* 保存しているあいだは外側の 4 個が点く（sys/flash.c） */
+  venue_print();                                /* ケーブルを挿したまま測ったときのために、すぐにも出す */
+  signal_saved(saved);
 }
 
 /* モード7 No.3：区画の中心で左右を測り、左右とも壁があると読めたら、壁制御の目標にして保存する（流れは先頭のコメント） */
 void venue_measure_reference_run(void)
 {
   ui_wait_ms(MEASURE_WAIT_MS);
-  measure_values();
+  measured_values_t values = measure_values();
 
   /* 左右とも壁があるか（倍率で直した値で、壁のあり・なしのしきい値と比べる。測り終わったときの値で見る） */
   if (!wall_ctrl_has_wall_left() || !wall_ctrl_has_wall_right()) {
-    printf("\r\nWALL_REFERENCE NG: L %.1f R %.1f (walls not seen on both sides, not saved)\r\n", s_measured_left, s_measured_right);
+    printf("\r\nWALL_REFERENCE NG: L %.1f R %.1f (walls not seen on both sides, not saved)\r\n", values.left, values.right);
     ui_signal_error();
     return;
   }
 
   wall_reference_t reference;
   reference.is_set = true;
-  reference.left = s_measured_left;
-  reference.right = s_measured_right;
+  reference.left = values.left;
+  reference.right = values.right;
   wall_ctrl_set_wall_reference(reference);
-  flash_save_wall_reference(reference);
+  bool saved = flash_save_wall_reference(reference);
   venue_print();
-  ui_signal_ok();
+  signal_saved(saved);
 }
 
 /* モード7 No.4：倍率を全部 1（直さない）に、壁制御の目標を家の値（測っていない）に戻して、保存する */
@@ -181,9 +209,9 @@ void venue_reset_run(void)
   reference.right = 0.0f;
   wall_ctrl_set_sensor_scale(scale);
   wall_ctrl_set_wall_reference(reference);
-  flash_save_sensor_scale_and_reference(scale, reference);
+  bool saved = flash_save_sensor_scale_and_reference(scale, reference);
   venue_print();
-  ui_signal_ok();
+  signal_saved(saved);
 }
 
 /* 倍率の 1 つのセンサの行を出す（名前,今の倍率,最後に測った値,家の迷路での値）。まだ測っていなければ、測った値は 0 */
@@ -200,7 +228,7 @@ static void print_scale_row(const char *name, float scale, float measured, float
  *   #END CENTER
  *   #BEGIN WALLREF set=会場で測った目標を使っているか（1 か 0）
  *   sensor,raw,home
- *   L,1350.0,1460.0             （left・right の順。raw は会場で測ったそのままの値〈測っていなければ 0〉、home は家の値）
+ *   L,1350.0,1460               （left・right の順。raw は会場で測ったそのままの値〈測っていなければ 0〉、home は家の値）
  *   #END WALLREF */
 void venue_print(void)
 {

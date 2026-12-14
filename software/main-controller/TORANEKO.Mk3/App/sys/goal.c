@@ -62,6 +62,7 @@ bool goal_is_valid(int goal_x, int goal_y)
 }
 
 /* ゴールを (goal_x, goal_y) にして、Flash に保存する。使えない位置なら何もしないで false。
+ * Flash に保存できなかったときも false（ゴールは変えるが、電源を切ると前のゴールに戻る）。
  * Flash に書いているあいだは CPU が止まるので、モーターを止めているときに呼ぶ */
 bool goal_set(int goal_x, int goal_y)
 {
@@ -70,8 +71,7 @@ bool goal_set(int goal_x, int goal_y)
   }
   s_goal_x = goal_x;
   s_goal_y = goal_y;
-  flash_save_goal(goal_x, goal_y);
-  return true;
+  return flash_save_goal(goal_x, goal_y);
 }
 
 /* 今の大会の迷路の大きさ（CONTEST_SIZE_16 か CONTEST_SIZE_32） */
@@ -81,13 +81,14 @@ int goal_get_contest_size(void)
 }
 
 /* 大会の迷路の大きさを contest_size にして、Flash に保存する。CONTEST_SIZE_32 でなければ CONTEST_SIZE_16 にする。
+ * Flash に保存できたら true（できなくても大きさは変えるが、電源を切ると前の大きさに戻る）。
  * Flash に書いているあいだは CPU が止まるので、モーターを止めているときに呼ぶ */
-void goal_set_contest_size(int contest_size)
+bool goal_set_contest_size(int contest_size)
 {
   if (contest_size == CONTEST_SIZE_32) {
     s_contest_size = CONTEST_SIZE_32;
   } else {
     s_contest_size = CONTEST_SIZE_16;
   }
-  flash_save_contest_size(s_contest_size);
+  return flash_save_contest_size(s_contest_size);
 }

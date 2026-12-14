@@ -251,6 +251,7 @@ static void print_edge_list(void)
   if (count == 0) {
     return;
   }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);  /* すぐ前の前壁の補正の一覧で送信待ちバッファが一杯でも、文字を捨てないように待つ */
   printf("Wall edge: %d times (search applied=%d, shortest applied=%d)\r\n", count, WALL_EDGE_ENABLE, FAST_WALL_EDGE_ENABLE);
   for (int i = 0; i < count; i++) {
     const char *side = "right";

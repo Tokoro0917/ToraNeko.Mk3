@@ -472,7 +472,7 @@ static void test_goal(void)
   int goal_x = 0;
   int goal_y = 0;
 
-  flash_save_goal(20, 3);
+  check(flash_save_goal(20, 3), "保存できたら true を返す");
   check(flash_load_goal(&goal_x, &goal_y), "保存したゴールを読める");
   check(goal_x == 20 && goal_y == 3, "読んだゴールは (20, 3)");
   /* 書くのは 11 語。壁制御の目標を測っていないときの 2 語は、消したままと同じ 0xFFFFFFFF を書くので、数えると 9 */
@@ -714,6 +714,14 @@ static void test_contest_size(void)
   flash_save_contest_size(32);
   check(flash_load_contest_size() == 32 && flash_load_goal(&goal_x, &goal_y) && goal_x == 6 && goal_y == 7,
         "前の形のあとに大きさを保存すると、ゴールは消えずに今の形で書き直す");
+
+  /* 消すのに失敗したら false を返す（呼ぶ側が「できなかった」を出す。2026-12-14） */
+  reset_flash();
+  s_erase_fails = true;
+  check(!flash_save_goal(5, 6), "消すのに失敗したら、ゴールの保存は false を返す");
+  check(!flash_save_contest_size(32), "消すのに失敗したら、大会の大きさの保存も false を返す");
+  s_erase_fails = false;
+  check(flash_save_contest_size(32), "消せれば、保存は true を返す");
 }
 
 /* ---------------------------------------------------------------------------

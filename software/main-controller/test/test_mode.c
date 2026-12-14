@@ -219,6 +219,7 @@ static bool s_flash_has_maze = false;    /* Flash に迷路が保存されてい
 static int s_flash_maze_load_count = 0;
 static int s_flash_contest_size = 16;    /* Flash に保存されている大会の迷路の大きさ（保存していなければ 16） */
 static int s_flash_contest_save_count = 0;
+static bool s_flash_save_fails = false;  /* true なら、ゴールの場所への保存が失敗する（Flash を消せなかったときのまね） */
 
 static int s_failsafe_clear_count = 0;
 
@@ -272,6 +273,7 @@ static void reset_world(void)
   s_flash_has_maze = false;
   s_flash_maze_load_count = 0;
   s_flash_contest_size = 16;
+  s_flash_save_fails = false;
   s_flash_contest_save_count = 0;
   s_failsafe_clear_count = 0;
   s_sensor_view_count = 0;
@@ -383,20 +385,28 @@ bool flash_load_maze(void)
   return s_flash_has_maze;
 }
 
-/* ゴールの保存：仮の Flash に覚えて、回数を数える */
-void flash_save_goal(int goal_x, int goal_y)
+/* ゴールの保存：仮の Flash に覚えて、回数を数える。s_flash_save_fails なら、覚えずに false */
+bool flash_save_goal(int goal_x, int goal_y)
 {
+  s_flash_goal_save_count = s_flash_goal_save_count + 1;
+  if (s_flash_save_fails) {
+    return false;
+  }
   s_flash_has_goal = true;
   s_flash_goal_x = goal_x;
   s_flash_goal_y = goal_y;
-  s_flash_goal_save_count = s_flash_goal_save_count + 1;
+  return true;
 }
 
-/* 大会の迷路の大きさの保存：仮の Flash に覚えて、回数を数える */
-void flash_save_contest_size(int contest_size)
+/* 大会の迷路の大きさの保存：仮の Flash に覚えて、回数を数える。s_flash_save_fails なら、覚えずに false */
+bool flash_save_contest_size(int contest_size)
 {
-  s_flash_contest_size = contest_size;
   s_flash_contest_save_count = s_flash_contest_save_count + 1;
+  if (s_flash_save_fails) {
+    return false;
+  }
+  s_flash_contest_size = contest_size;
+  return true;
 }
 
 /* 大会の迷路の大きさの読み込み：仮の Flash に覚えた大きさを返す */
@@ -1300,11 +1310,12 @@ static void test_uturn_and_align(void)
   check(s_align_count == 1 && s_uturn_count == 0 && s_pivot_count == 0, "No.4 で壁合わせだけが 1 回呼ばれる");
 }
 
-/* モード7 No.14 を選んで、x = 20、y = 3 を入れる */
+/* モード7 No.14 を選んで、x = 20、y = 3 を入れる（32×32 の大会。x は 0〜30 まで入れられる） */
 static void test_goal_input(void)
 {
   printf("[6] ゴールの位置を入れる\n");
   reset_world();
+  s_flash_contest_size = 32;
   mode_init();   /* Flash にゴールがないので、最初は基準のゴール (7, 7) */
 
   rotate_left_at(100, -1);    /* モード7 */
@@ -1351,6 +1362,51 @@ static void test_contest_size_input(void)
   check(goal_get_contest_size() == 32, "大会の大きさが 32×32 になる");
   check(s_flash_contest_save_count == 1 && s_flash_contest_size == 32, "Flash に 32×32 を 1 回保存する");
   check(s_flash_goal_save_count == 0, "ゴールの位置は保存しない");
+}
+
+/* 16×16 の大会では、ゴールは 0〜14 まで。0 から 1 段戻すと 14 になる（30 にはならない）。
+ * 32×32 のときに入れた大きいゴール (20, 3) は、いちばん大きい値 14 から始まる */
+static void test_goal_input_16(void)
+{
+  printf("[6] 16×16 の大会では、ゴールは 0〜14\n");
+  reset_world();
+  s_flash_has_goal = true;
+  s_flash_goal_x = 20;   /* 32×32 のときに入れたゴール */
+  s_flash_goal_y = 3;
+  mode_init();           /* 大会の大きさは 16×16 */
+
+  rotate_left_at(100, -1);
+  rotate_right_at(100, -2);    /* No.14 */
+  press_switch_at(1000);
+  hand_at(2000, 500);          /* 3530 ms ごろから x の入力 */
+  rotate_right_at(5000, -14);  /* x = 14 - 14 = 0 */
+  rotate_right_at(6000, -1);   /* 0 から 1 段戻す：14 */
+  press_switch_at(7000);       /* x を決める */
+  press_switch_at(9000);       /* y = 3 のまま */
+  mode_run_once();
+
+  check_leds_at(4500, "0001110", "x は、今のゴール 20 ではなく、いちばん大きい 14 から始まる（LED4 + LED5 + LED6）");
+  check_leds_at(5500, "0000000", "14 段戻すと 0");
+  check_leds_at(6500, "0001110", "0 から 1 段戻すと 14（30 にならない）");
+  check(goal_get_x() == 14 && goal_get_y() == 3, "ゴールが (14, 3) になる");
+}
+
+/* Flash に保存できなかったときは、「できなかった」を出す（ゴールの位置・大会の大きさ） */
+static void test_save_failed(void)
+{
+  printf("[6] Flash に保存できなかったとき\n");
+  reset_world();
+  s_flash_save_fails = true;
+  mode_init();
+  rotate_left_at(100, -1);
+  rotate_right_at(100, -3);   /* No.13 */
+  press_switch_at(1000);
+  hand_at(2000, 500);
+  rotate_right_at(5000, 1);   /* 32×32 */
+  press_switch_at(7000);      /* 保存：失敗する */
+  mode_run_once();
+  check_leds_at(7050, "1100011", "大会の大きさを保存できなかったら、外側の 4 個を速く点滅させる");
+  check(s_flash_contest_save_count == 1 && s_flash_contest_size == 16, "Flash の大きさは 16×16 のまま");
 }
 
 /* (0, 0) を入れると、保存せずに x の入力に戻る。入れ直すと保存する */
@@ -1447,6 +1503,8 @@ int main(void)
   test_no_route();
   test_output();
   test_goal_input();
+  test_goal_input_16();
+  test_save_failed();
   test_contest_size_input();
   test_goal_input_invalid();
   test_load_maze();
