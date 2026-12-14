@@ -109,6 +109,11 @@ void log_start(int interval_ms)
 static int16_t to_int16(float value, float scale)
 {
   float scaled = value * scale;
+  /* NaN（計算できなかった値。0 で割ったときなど）は、どの数とくらべても false になり、下の端にそろえる処理を
+   * すり抜ける。NaN を整数にするのは C では決まっていない動きなので、先に 0 にする（NaN は自分と等しくない数） */
+  if (scaled != scaled) {
+    return 0;
+  }
   if (scaled > 32767.0f) {
     scaled = 32767.0f;
   }

@@ -28,6 +28,12 @@
  * ■ DMA
  * DMA は、CPU を使わずに、周辺機能（ここでは AD 変換）の結果をメモリに写す仕組み。
  *
+ * ■ 測定が止まったとき（2026-12-14 に足した）
+ * AD 変換や DMA がエラーで止まると、HAL_ADC_ConvCpltCallback() が呼ばれず、連鎖がそこで止まる。
+ * そのままだと、壁の値が古いまま変わらず、LED を点けたままになることもある（連続で流してよい電流をこえる）。
+ * そこで、制御周期が来たときに前の測定が続けて STUCK_OVERRUN_LIMIT 回（2ms）終わっていなければ、止まったとみなし、
+ * AD 変換・DMA・TIM3 を止めて LED を消し、最初からやり直す（ふつうの測定は 0.16ms で終わるので、2ms はまず起きない）。
+ *
  * ■ 受光の番号と AD 変換の順番（CUBEMX_SETUP.md の 5）
  *   s_adc_buffer[0]：電池（PA2）
  *   s_adc_buffer[1]：受光 4（PA3）
@@ -40,6 +46,7 @@
 #include <stdbool.h>
 
 #include "adc.h"
+#include "drv/irq.h"
 #include "main.h"
 #include "tim.h"
 
@@ -47,6 +54,7 @@
 #define ADC_FULL_SCALE    4095.0f
 #define ADC_VREF_V        3.3f
 #define BATTERY_DIVIDER   (147.0f / 47.0f)  /* 電池の電圧を 100kΩ と 47kΩ で分けて測っているので、(100 + 47) / 47 倍する */
+#define STUCK_OVERRUN_LIMIT 4  /* 前の測定が続けてこの回数（4 回 = 2ms）終わっていなければ、止まったとみなす */
 
 /* 今どの測定をしているか */
 typedef enum {
@@ -68,6 +76,7 @@ static volatile uint16_t s_dark[WALL_SENSOR_COUNT + 1];
 static volatile uint16_t s_battery_raw = 0;
 static volatile wall_stage_t s_stage = STAGE_IDLE;
 static volatile uint32_t s_overrun_count = 0;
+static volatile int s_overrun_in_row = 0;  /* 前の測定が終わっていなかった回数（続けて何回か。終わっていれば 0 に戻す） */
 
 /* 組A・組B の LED を点ける（true）・消す（false） */
 static void set_led_a(bool on)
@@ -113,13 +122,31 @@ void wall_init(void)
   s_stage = STAGE_IDLE;
 }
 
+/* 止まった測定をやめる（先頭のコメントの「測定が止まったとき」）。AD 変換・DMA・TIM3 を止め、LED を消す。
+ * 止めている途中で DMA の割り込み（制御周期の割り込みより強い）が入って、次の測定に進まないように、割り込みを止めておく */
+static void reset_stuck_measure(void)
+{
+  irq_disable();
+  HAL_ADC_Stop_DMA(&hadc1);
+  __HAL_TIM_DISABLE(&htim3);  /* TIM3 を止める（数えている途中なら、そこでやめる） */
+  set_led_a(false);
+  set_led_b(false);
+  s_stage = STAGE_IDLE;
+  irq_enable();
+}
+
 /* 制御周期ごとに呼ぶ。LED を全部消したまま、測定の 1 回目を始める */
 void wall_start_measure(void)
 {
   if (s_stage != STAGE_IDLE) {
     s_overrun_count = s_overrun_count + 1;  /* 前の測定がまだ終わっていない */
-    return;
+    s_overrun_in_row = s_overrun_in_row + 1;
+    if (s_overrun_in_row < STUCK_OVERRUN_LIMIT) {
+      return;  /* 少し遅れているだけかもしれないので、次の周期まで待つ */
+    }
+    reset_stuck_measure();  /* 止まったとみなして、やめる。このあと最初から測り直す */
   }
+  s_overrun_in_row = 0;
   s_stage = STAGE_DARK;
   start_conversion_after_wait();
 }

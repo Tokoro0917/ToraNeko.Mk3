@@ -114,6 +114,8 @@ void scheduler_start(void)
 void scheduler_stop(void)
 {
   HAL_TIM_Base_Stop_IT(&htim11);
+  /* 止めていたあいだ（Flash を消す 1〜2 秒）を、割り込みの間隔として記録しないように、前の回の時刻を忘れる */
+  s_has_last_start = false;
 }
 
 /* 前に取り出してからの記録を stats に入れて、記録を 0 から取り直す。メインの処理から呼ぶ（今は呼んでいるところがない。先頭のコメント） */

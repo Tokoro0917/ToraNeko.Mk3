@@ -57,8 +57,11 @@
 #define ANGLE_MASK     0x3FFF         /* 受け取った 16 ビットの、角度の部分（下の 14 ビット） */
 #define HALF_REV_COUNT 8192           /* 半回転のカウント数 */
 /* SPI のやり取りを待つ上限 [ms]。HAL は「HAL_GetTick() − 始めた時刻 >= 上限」で調べるので、1 にすると、やり取りの途中で
- * 1ms の区切り（SysTick）をまたいだだけで失敗になる（起動時など、割り込みの外から呼んだとき。2026-12-13 の見直しで 1 → 2） */
+ * 1ms の区切り（SysTick）をまたいだだけで失敗になる（起動時など、割り込みの外から呼んだとき。2026-12-13 の見直しで 1 → 2）。
+ * 制御周期の割り込みの中では SysTick（優先度 15）が進まないので、この上限は効かない。もしやり取りが止まると、割り込みから
+ * 戻れなくなる。ただし、こちらがクロックを出す側（マスター）なので、ふつうは止まらない（2026-12-14 のレビューで書き足した） */
 #define SPI_TIMEOUT_MS 2
+#define INIT_READ_TRY_COUNT 3   /* 起動時に角度を読むとき、読めなければ何回まで読み直すか */
 
 typedef enum {
   ENCODER_LEFT = 0,
@@ -238,14 +241,23 @@ void encoder_init(void)
   print_diagnostics(ENCODER_LEFT, "L");
   print_diagnostics(ENCODER_RIGHT, "R");
 
+  /* 今の角度を読む。読めなかったら、INIT_READ_TRY_COUNT 回まで読み直す。
+   * 読めないまま始めると、前の角度が 0 のままなので、最初の encoder_update() で、0 から今の角度までの差
+   * （最大で半回転、約 23mm）を、回った量に足してしまう（2026-12-14 のレビューで見つけた。起動したときなので、害は小さい） */
   uint16_t angle = 0;
-  if (read_angle(ENCODER_LEFT, &angle)) {
-    s_left_angle = angle;
-    s_left_corrected = correct_angle(angle, ENCODER_LEFT_CORRECTION);
+  for (int i = 0; i < INIT_READ_TRY_COUNT; i++) {
+    if (read_angle(ENCODER_LEFT, &angle)) {
+      s_left_angle = angle;
+      s_left_corrected = correct_angle(angle, ENCODER_LEFT_CORRECTION);
+      break;
+    }
   }
-  if (read_angle(ENCODER_RIGHT, &angle)) {
-    s_right_angle = angle;
-    s_right_corrected = correct_angle(angle, ENCODER_RIGHT_CORRECTION);
+  for (int i = 0; i < INIT_READ_TRY_COUNT; i++) {
+    if (read_angle(ENCODER_RIGHT, &angle)) {
+      s_right_angle = angle;
+      s_right_corrected = correct_angle(angle, ENCODER_RIGHT_CORRECTION);
+      break;
+    }
   }
   s_left_total = 0;
   s_right_total = 0;
