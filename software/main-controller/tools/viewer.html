@@ -363,6 +363,13 @@ function addBlock(b, source) {
 }
 let selectTimer = 0;
 let lastSensorRaw = "";	//最後に届いたセンサ値の記録(メモを付ける前)。同じものがもう一度届いたかを見る
+/* もう一度届いた同じセンサ値の記録なら、一覧に出す断り書き。そうでなければ空 */
+function resentNote(block) {
+  if (block.resent) {
+    return " ・前と同じ記録(保存しない)";
+  }
+  return "";
+}
 function renderList() {
   $("count").textContent = blocks.length;
   const list = $("list");
@@ -377,7 +384,7 @@ function renderList() {
   for (const b of [...blocks].reverse()) {
     const d = el("div", { class: "blk" + (b === selected ? " sel" : "") },
       el("div", { class: "t", text: `${typeName[b.type] || b.type}  ${timeStr(b.time)}` + (b.memo ? `  [${b.memo}]` : "") }),
-      el("div", { class: "s", text: summary(b) + (b.source !== "serial" ? `(${b.source})` : "") + (b.saved ? " ・保存済み" : "") + (b.resent ? " ・前と同じ記録(保存しない)" : "") }));
+      el("div", { class: "s", text: summary(b) + (b.source !== "serial" ? `(${b.source})` : "") + (b.saved ? " ・保存済み" : "") + resentNote(b) }));
     if (b.type === "LOG" && selected && selected.type === "LOG" && b !== selected) {
       const c = el("label", { class: "cmp" });
       const cb = el("input", { type: "checkbox" });
@@ -481,7 +488,7 @@ async function fileExists(name) {
   try {
     await dirHandle.getFileHandle(name);	//create を付けないと、ないときは失敗する
     return true;
-  } catch (e) {
+  } catch (error) {
     return false;
   }
 }
@@ -1543,11 +1550,11 @@ function renderSensor(view, b) {
 }
 /* ファイルに保存するときの中身。開いたファイルのデータは、メモの行が b.raw に入っていないので、先頭に足す
  * (足さないと、保存し直したファイルを wall_table.py が読めない。2026-12-14) */
-function rawWithMemo(b) {
-  if (b.memo && !b.raw.startsWith("# memo:")) {
-    return `# memo: ${b.memo}\n` + b.raw;
+function rawWithMemo(block) {
+  if (block.memo && !block.raw.startsWith("# memo:")) {
+    return `# memo: ${block.memo}\n` + block.raw;
   }
-  return b.raw;
+  return block.raw;
 }
 function rawCard(view, b) {
   const btn = el("button", { text: "ファイルに保存" });

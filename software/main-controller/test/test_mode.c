@@ -1407,6 +1407,20 @@ static void test_save_failed(void)
   mode_run_once();
   check_leds_at(7050, "1100011", "大会の大きさを保存できなかったら、外側の 4 個を速く点滅させる");
   check(s_flash_contest_save_count == 1 && s_flash_contest_size == 16, "Flash の大きさは 16×16 のまま");
+
+  /* ゴールの位置（No.14）：保存できなくても、入力に戻らずに終わる（戻すと、失敗し続けたときに抜けられない） */
+  reset_world();
+  s_flash_save_fails = true;
+  mode_init();
+  rotate_left_at(100, -1);
+  rotate_right_at(100, -2);   /* No.14 */
+  press_switch_at(1000);
+  hand_at(2000, 500);         /* 3530 ms ごろから x の入力 */
+  press_switch_at(5000);      /* x = 7 */
+  press_switch_at(7000);      /* y = 7：保存は失敗する */
+  mode_run_once();
+  check_leds_at(7050, "1100011", "ゴールを保存できなかったら、外側の 4 個を速く点滅させる");
+  check(s_flash_goal_save_count == 1, "保存は 1 回だけ試す（入力に戻らない）");
 }
 
 /* (0, 0) を入れると、保存せずに x の入力に戻る。入れ直すと保存する */

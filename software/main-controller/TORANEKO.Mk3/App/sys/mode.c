@@ -290,7 +290,8 @@ static int start_value(int value, int value_max)
 }
 
 /* ゴールの位置（左下の区画の x・y）を入れて、Flash に保存する（MODES.md のモード7 No.14）。
- * 使えない位置（スタートの区画を含む）なら、保存せずに x の入力に戻る（Flash に保存できなかったときも、入力に戻る） */
+ * 使えない位置（スタートの区画を含む）なら、保存せずに x の入力に戻る。
+ * Flash に保存できなかったときは「できなかった」を出して終わる（入力に戻すと、失敗し続けたときに抜けられないため） */
 static void input_goal(void)
 {
   /* 入れられるいちばん大きい値は、大会の迷路の大きさ（No.13）で決める。16×16 なら 14、32×32 なら 30
@@ -303,11 +304,16 @@ static void input_goal(void)
     ui_blink_all(2);  /* y の入力 */
     int goal_y = input_goal_value(start_value(goal_get_y(), value_max_y), value_max_y);
 
+    if (!goal_is_valid(goal_x, goal_y)) {
+      ui_signal_error();
+      continue;  /* 使えない位置：x の入力に戻る */
+    }
     if (goal_set(goal_x, goal_y)) {
       ui_signal_ok();
-      return;
+    } else {
+      ui_signal_error();  /* Flash に保存できなかった（ゴールは変わったが、電源を切ると前のゴールに戻る） */
     }
-    ui_signal_error();
+    return;
   }
 }
 

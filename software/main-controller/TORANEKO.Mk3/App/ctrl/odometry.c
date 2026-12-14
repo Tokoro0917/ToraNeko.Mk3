@@ -31,7 +31,10 @@
  * 前は 1 回前からの差を mm（float）にして足していたが、float は大きな数ほど細かい桁が落ちるので、
  * 長く走って距離が大きくなる（65m をこえる）と、0.5ms に 0.01mm も進まないゆっくりした動き（壁合わせ）の
  * 足し算で、20mm 進むあいだに 1〜2mm ずれることがあった（PC で計算して確かめた。2026-12-14）。
- * カウントの差は整数なので、いくら走ってもずれない（int32_t で、約 3km まで数えられる）。
+ * カウントの差は整数なので、いくら走ってもずれない（1 カウント 約 0.0028mm。左右を足した数を int32_t で数えるので、
+ * 約 3km まで数えられる）。
+ * 機体の距離は、左右を足したカウントを 1 つの変数に入れておく。左右を別々に読んで足すと、読むあいだに割り込みが入って、
+ * 左と右で違う周期の値をまぜることがあるため（1 つの int32_t は 1 回で読めるので、まざらない）。
  *
  * ■ 割り込み
  * odometry_update() は制御周期の割り込み（sys/scheduler.c）で、encoder_update() のあとに呼ぶ。
@@ -58,6 +61,7 @@ static volatile int32_t s_start_left_count = 0;   /* 起動したときの左の
 static volatile int32_t s_start_right_count = 0;
 static volatile int32_t s_left_moved_count = 0;   /* 起動してから、左のタイヤが進んだカウント（後ろに回ると減る） */
 static volatile int32_t s_right_moved_count = 0;
+static volatile int32_t s_both_moved_count = 0;   /* 左右を足したカウント（機体の距離に使う。先頭のコメント） */
 static volatile int32_t s_left_history[SPEED_WINDOW_COUNT];   /* 最近 4 回分の左のカウント（速さに使う） */
 static volatile int32_t s_right_history[SPEED_WINDOW_COUNT];
 static volatile int s_history_index = 0;  /* s_*_history の中で、いちばん古い（4 回前の）カウントがある場所 */
@@ -75,6 +79,7 @@ void odometry_init(void)
   s_start_right_count = right_count;
   s_left_moved_count = 0;
   s_right_moved_count = 0;
+  s_both_moved_count = 0;
   for (int i = 0; i < SPEED_WINDOW_COUNT; i++) {
     s_left_history[i] = left_count;
     s_right_history[i] = right_count;
@@ -89,6 +94,7 @@ static void update_distance(int32_t left_count, int32_t right_count)
 {
   s_left_moved_count = left_count - s_start_left_count;
   s_right_moved_count = right_count - s_start_right_count;
+  s_both_moved_count = s_left_moved_count + s_right_moved_count;
 }
 
 /* 4 回前からの差で、左右の速さを求め、今のカウントを覚える（先頭のコメントの「4 回前のカウントの覚え方」） */
@@ -142,7 +148,7 @@ float odometry_get_speed_mm_s(void)
 /* 電源を入れてから走った距離 [mm] */
 float odometry_get_distance_mm(void)
 {
-  return (odometry_get_left_distance_mm() + odometry_get_right_distance_mm()) / 2.0f;
+  return s_both_moved_count * MM_PER_COUNT / 2.0f;  /* 左右の平均 */
 }
 
 /* 電源を入れてから、左のタイヤだけで走った距離 [mm]（後ろに回ると減る） */

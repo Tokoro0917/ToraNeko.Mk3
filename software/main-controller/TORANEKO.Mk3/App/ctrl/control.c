@@ -681,7 +681,8 @@ static bool held_long_enough(bool condition, volatile int *ticks)
 
 /* 目標の速さより、測った速さがずっと遅いか（F2。ぶつかった）。
  * 後ろへ進むとき（目標の速さが負）は、引き算が負になるので見ない。後ろへ下がるのは、お尻を後ろの壁に押し当てる動き
- * （ctrl/run.c の run_search_back_to_wall()）だけで、わざと壁を押すため（見ると、押し当てたところで止まってしまう） */
+ * （ctrl/run.c の run_search_back_to_wall()。わざと壁を押すため、見ると押し当てたところで止まってしまう）と、
+ * 前壁合わせで前の壁に近すぎて少し下がるとき（update_align_target() の目標の速さが負になる）。どちらも、この見分けは効かない */
 static bool is_much_slower(void)
 {
   float drop_mm_s = target_speed_mm_s() - odometry_get_speed_mm_s();
