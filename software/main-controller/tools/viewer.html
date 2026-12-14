@@ -897,9 +897,10 @@ function bandColor(kind) {
 function renderLog(view, b) {
   const A = parseCSV(b);
   const B = compare ? parseCSV(compare) : null;
-  /* #BEGIN LOG の行に turn_acc=1 があるログ(2026-12-14 より後のファームウェア)だけ、ターン中の横の加速度を計算する */
+  /* 直進の加速度を 3 通りで出す(どのログでも) */
   addStraightAccel(A);
   if (B) addStraightAccel(B);
+  /* #BEGIN LOG の行に turn_acc=1 があるログ(2026-12-14 より後のファームウェア)だけ、ターン中の横の加速度を計算する */
   let turnRatios = [];
   if (b.params.turn_acc === "1") turnRatios = addTurnAccel(A);
   if (B && compare.params.turn_acc === "1") addTurnAccel(B);

@@ -59,7 +59,7 @@
  *   モード6 No.6     長い直進（16 区画 1360mm を、横の壁に沿う補正を入れて走って止まる。タイヤの直径を合わせる。2026-11-21）
  *   モード6 No.7     ジャイロの倍率を測る（手で 10 回転させて、スイッチを押す。2026-12-07）。
  *                    回したあいだの左右のタイヤの距離と、そこから求めたトレッド幅も出す（2026-12-08）
- *   モード7 No.1     ログ出力（迷路と走行ログを PC へ出す）
+ *   モード7 No.1     ログ出力（迷路と走行ログを PC へ出す。調整の結果は、最後に走らせた動きが調整の動きのときだけ出る。2026-12-14）
  *   モード7 No.2     倍率合わせ（区画の境目で測って、感度の倍率を Flash に保存する。置いた位置がずれないように、
  *                    スタート待ちをせず、決定してから 2 秒後に測る）
  *   モード7 No.3     壁制御の目標（区画の中心で測って、横の壁に沿う補正の目標を Flash に保存する。No.2 と同じく 2 秒後に測る）
@@ -218,8 +218,6 @@ static void select_mode(void)
  * 既知区間加速なしの未知壁探索（EXPLORE_UNKNOWN_WALLS）と全面探索（EXPLORE_FULL）は、2026-12-14 にモードから外した */
 static void run_explore(int number)
 {
-  adjust_forget_last_result();  /* 前に走らせた調整の動きの結果が、探索のログといっしょに出ないように消す */
-
   explore_type_t type = EXPLORE_ROUND_TRIP;
   if (number == 2) {
     type = EXPLORE_ONE_WAY;
@@ -249,8 +247,6 @@ static void run_explore(int number)
 /* 最短走行をする（No. で直進の速さを選ぶ） */
 static void run_shortest(int number)
 {
-  adjust_forget_last_result();  /* 探索と同じ */
-
   shortest_result_t result = shortest_run(number, goal_get_x(), goal_get_y());
 
   if (result == SHORTEST_RESULT_DONE) {
@@ -387,6 +383,13 @@ static void run_setting(int number)
 /* 選んだモードを走らせる（スタートしたあと） */
 static void run_selected(void)
 {
+  /* 前に走らせた調整の動きの結果を消す（2026-12-14）。消さないと、ログ出力（モード7 No.1）で、
+   * あとで走らせた動き（探索・ターンのテストなど）の走行ログといっしょに、前の結果が出てしまう。
+   * 結果を出す動き（直進のテストなど）は、走り終わったときに結果を入れ直す。モード7 は走らない（ログ出力もここ）ので消さない */
+  if (s_mode != 7) {
+    adjust_forget_last_result();
+  }
+
   if (s_mode == 0) {
     run_explore(s_number);
   } else if (s_mode == 1) {

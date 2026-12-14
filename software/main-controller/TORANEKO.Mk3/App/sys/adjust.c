@@ -403,7 +403,7 @@ void adjust_print_last_result(void)
   printf("#END RESULT\r\n");
 }
 
-/* 覚えている調整の動きの結果を消す。探索・最短走行を始めるときに呼ぶ（mode.c）。
+/* 覚えている調整の動きの結果を消す。モード7 以外を走らせる前に呼ぶ（mode.c の run_selected()）。
  * 消さないと、たとえば直進のテストのあとに探索をして、ログ出力（モード7 No.1）をしたとき、
  * 前の直進のテストの結果が、探索のログといっしょに出てしまう（2026-12-14 のレビューで見つけた） */
 void adjust_forget_last_result(void)
