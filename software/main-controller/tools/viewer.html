@@ -770,6 +770,7 @@ const LOG_GROUPS = [
   { title: "横センサの値(LPFだけ)", unit: "", cols: [["sensor_L", "左"], ["sensor_R", "右"]] },
   { title: "電圧", unit: "V", cols: [["volt_L", "左"], ["volt_R", "右"]] },
   { title: "電池", unit: "V", cols: [["batt", "電池"]] },
+  { title: "直進の加速度(滑りを見る。20ms の平均。直進の加速・減速のあいだだけ見る。3 本が重なれば滑っていない。エンコーダだけ大きければタイヤが空回り。電圧の線は、上の「摩擦」の選択が走ったときの吸引と合っているときだけ)", unit: "mm/s²", cols: [["acc_enc", "エンコーダ(速さの変わり方)"], ["acc_imu", "IMU(acc_y)"], ["acc_volt", "電圧から見積もった加速度"]] },
   { title: "ターン中の横の加速度(ターンのあいだだけ。ほかは 0。#BEGIN LOG に turn_acc=1 があるログだけ)", unit: "mm/s²", cols: [["turn_acc_enc", "エンコーダの速さ×角速度"], ["turn_acc_imu", "IMU(位置を直したもの)"]] },
 ];
 /* ターン中の横の加速度(2026-12-14 から。ターン(phase 4)の行の wall_p の列に、IMU の横の加速度 [m/s²] が入る)。
@@ -840,6 +841,51 @@ const PHASE_FILTERS = [
   ["turn", "ターン", (p) => p === 4 || p === 8], ["post", "後距離", (p) => p === 5 || p === 7],
 ];
 let logXMode = "t";	//横軸: t 時間 / x 走った距離
+let logFrictionV = 0.45;	//電圧から加速度を見積もるときの摩擦の分 [V](吸引あり 0.15 + 0.3、吸引なし 0.15)
+/* 直進の加速度を 3 通りで出す(README の「やりたいこと」の「直進で滑ったのを、モーターの電圧と速さから見分ける」。2026-12-14)。
+   ・エンコーダ: 速さ v の変わり方(前後 10ms の行で、直線を当てはめた傾き)
+   ・IMU: 前後の加速度 acc_y の、前後 10ms の平均
+   ・電圧: (左右の電圧の平均 − 速さ × FF_SPEED − 摩擦) ÷ FF_ACCEL。FF_ACCEL は、2026-11-03 の加速度テストで
+     滑っていないときに 3 本が重なる値(約 0.000096。config/ctrl_gains.h は今は見積もりの 0.00007)を使う
+   滑るとタイヤだけ速く回るので、エンコーダが大きく、IMU と電圧が小さくなる。ターンのあいだは意味がない */
+const ACC_FF_SPEED_V_PER_MM_S = 0.000845;
+const ACC_FF_ACCEL_V_PER_MM_S2 = 0.000096;
+const ACC_WINDOW_S = 0.010;
+function addStraightAccel(A) {
+  const d = A.data;
+  if (!d.t || !d.v || !d.volt_L || !d.volt_R) return;
+  const enc = new Float64Array(A.n);
+  const imu = new Float64Array(A.n);
+  const volt = new Float64Array(A.n);
+  let lo = 0, hi = 0;
+  for (let i = 0; i < A.n; i++) {
+    while (d.t[lo] < d.t[i] - ACC_WINDOW_S) lo++;
+    while (hi + 1 < A.n && d.t[hi + 1] <= d.t[i] + ACC_WINDOW_S) hi++;
+    /* lo 〜 hi 行目の、速さの直線の傾き(最小二乗)と、acc_y・電圧の平均 */
+    const n = hi - lo + 1;
+    let sumT = 0, sumV = 0, sumAy = 0, sumVolt = 0;
+    for (let k = lo; k <= hi; k++) {
+      sumT += d.t[k];
+      sumV += d.v[k];
+      if (d.acc_y) sumAy += d.acc_y[k];
+      sumVolt += (d.volt_L[k] + d.volt_R[k]) / 2;
+    }
+    const meanT = sumT / n, meanV = sumV / n;
+    let num = 0, den = 0;
+    for (let k = lo; k <= hi; k++) {
+      num += (d.t[k] - meanT) * (d.v[k] - meanV);
+      den += (d.t[k] - meanT) * (d.t[k] - meanT);
+    }
+    if (den > 0) enc[i] = num / den;
+    imu[i] = sumAy / n;
+    volt[i] = (sumVolt / n - meanV * ACC_FF_SPEED_V_PER_MM_S - logFrictionV) / ACC_FF_ACCEL_V_PER_MM_S2;
+  }
+  d.acc_enc = enc;
+  if (d.acc_y) d.acc_imu = imu;
+  d.acc_volt = volt;
+  A.cols.push("acc_enc", "acc_volt");
+  if (d.acc_y) A.cols.push("acc_imu");
+}
 function bandColor(kind) {
   const dark = document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
   const a = dark ? 0.16 : 0.10;
@@ -852,6 +898,8 @@ function renderLog(view, b) {
   const A = parseCSV(b);
   const B = compare ? parseCSV(compare) : null;
   /* #BEGIN LOG の行に turn_acc=1 があるログ(2026-12-14 より後のファームウェア)だけ、ターン中の横の加速度を計算する */
+  addStraightAccel(A);
+  if (B) addStraightAccel(B);
   let turnRatios = [];
   if (b.params.turn_acc === "1") turnRatios = addTurnAccel(A);
   if (B && compare.params.turn_acc === "1") addTurnAccel(B);
@@ -868,12 +916,17 @@ function renderLog(view, b) {
   sel.value = useX ? "x" : "t";
   if (!A.data.x) sel.disabled = true;
   sel.addEventListener("change", () => { logXMode = sel.value; renderView(); });
+  /* 電圧から加速度を見積もるときの摩擦の分(吸引しているかで変わる。ログには吸引の電圧が入っていないので選ぶ) */
+  const fsel = el("select");
+  fsel.append(el("option", { value: "0.45", text: "電圧の見積もり: 吸引あり(摩擦 0.45V)" }), el("option", { value: "0.15", text: "電圧の見積もり: 吸引なし(摩擦 0.15V)" }));
+  fsel.value = String(logFrictionV);
+  fsel.addEventListener("change", () => { logFrictionV = +fsel.value; renderView(); });
   const legend = el("span", { class: "title" });
   for (const [k, n] of [["turn", "ターン"], ["pp", "前距離・後距離"], ["stop", "止まる・壁合わせ"]]) {
     const sw = el("i", { class: "dot" }); sw.style.background = bandColor(k).replace(/[\d.]+\)$/, "0.5)"); sw.style.borderRadius = "2px";
     legend.append(el("span", { class: "key" }, sw, el("span", { text: n })));
   }
-  card.append(el("div", { class: "row" }, sel, A.data.phase ? legend : null, link.resetButton()),
+  card.append(el("div", { class: "row" }, sel, fsel, A.data.phase ? legend : null, link.resetButton()),
     el("div", { class: "note", text: "ドラッグで拡大、ダブルクリックか Esc か「拡大を元に戻す」で元に戻す。グラフを指すと、その時刻の値と動作が出る。左の一覧で別のログに印を付けると破線で重ねる。" }));
   if (turnRatios.length > 0) {
     const parts = turnRatios.map((r) => `t=${fmt(r.t, 3)} s ${fmt(r.deg, 0)}° ${fmt(r.v, 0)} mm/s → ${fmt(r.ratio, 3)}`);
