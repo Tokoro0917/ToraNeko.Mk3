@@ -78,7 +78,7 @@
  * 上限は drv/fan.c の FAN_LIMIT_V（7.0V）。2026-11-10 の吸引の力のテストで、5V 130g、6V 150g、7V 170g。
  * 6V・7V はファンのモーターの定格（3.7V）の 2 倍近いので、熱くなりやすい。続けて何回も走らせない。
  * 吸引を強くすると摩擦も増える（config/ctrl_gains.h の FF_SUCTION_FRICTION_V は 5V で決めた値）。
- * ターンの前距離・後距離も、走るときと同じ電圧で合わせる（config/turn_params.h の TURN_TEST_SUCTION_V） */
+ * ターンの前距離・後距離も、走るときと同じ電圧で合わせる（モード3 は、走らせる組を使う No. の電圧を自動で使う。sys/turn_test.c） */
 #define SHORTEST4_SUCTION_V 5.0f
 #define SHORTEST5_SUCTION_V 5.0f
 #define SHORTEST6_SUCTION_V 5.0f

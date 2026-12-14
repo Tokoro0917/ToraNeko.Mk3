@@ -456,10 +456,8 @@
  * 2026-12-08 に、組 1 を合わせ直すため 1 にした。ほかの組を走らせたいときは、その番号にして書き込み直す */
 #define TURN_TEST_TURN_SET 1
 
-/* モード3（ターンの調整）で吸う電圧 [V]（2026-11-10）。最短走行の、その組を使う No. と同じ電圧にする
- * （組 1 なら config/run_params.h の SHORTEST4_SUCTION_V・SHORTEST5_SUCTION_V、組 2 なら SHORTEST6_SUCTION_V、
- * 組 3 なら SHORTEST7_SUCTION_V）。
- * 吸う強さで滑り方が変わり、前距離・後距離に足す分も変わるため */
-#define TURN_TEST_SUCTION_V 5.0f
+/* モード3（ターンの調整）で吸う電圧は、2026-12-14 から、走らせる組を使う最短走行の No. の電圧
+ * （config/run_params.h の SHORTEST*_SUCTION_V）を自動で使う（sys/turn_test.c の suction_v_of_set()）。
+ * それまでの TURN_TEST_SUCTION_V（5.0V で固定）は、組を変えたときに直し忘れると、組 5・6 を 7V でなく 5V で合わせてしまうのでやめた */
 
 #endif /* CONFIG_TURN_PARAMS_H */

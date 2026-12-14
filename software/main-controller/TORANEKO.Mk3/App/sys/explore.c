@@ -396,12 +396,18 @@ static explore_result_t run_full_search(void)
 
 /* 途中で終わったときの後始末をして、result をそのまま返す。
  * フェイルセーフで止まったときは、最後に壁を記録した 5 区画ぶんを戻してから、迷路を Flash に保存する
- * （ぶつかる直前に読み間違えたかもしれない壁を残さないため。モーターは止まっている） */
+ * （ぶつかる直前に読み間違えたかもしれない壁を残さないため。モーターは止まっている）。
+ * 道がなくなって止まったときも、最後の 5 区画ぶんを戻す（2026-12-14。道がなくなったのは、壁を読み間違えて
+ * 「ある」としたからかもしれない。戻さないと、続けて最短走行や探索をしたときに、その壁を信じてしまう）。
+ * こちらは保存しない（Flash に残っているのは、前に保存した迷路のまま） */
 static explore_result_t finish_early(explore_result_t result)
 {
   if (result == EXPLORE_RESULT_FAILSAFE) {
     maze_map_undo_recent_cells();
     flash_save_maze();
+  }
+  if (result == EXPLORE_RESULT_NO_ROUTE) {
+    maze_map_undo_recent_cells();
   }
   return result;
 }

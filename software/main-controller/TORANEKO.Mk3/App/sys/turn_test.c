@@ -11,7 +11,9 @@
  *
  * ■ 流れ
  *   1. 吸引を上げて（0.5 秒）、0.5 秒待つ（最短走行は吸引して走るので、ターンも吸引して合わせる。
- *      吸引なしでは 4000mm/s² で前後に滑っていて、500mm/s のターンの横向きの加速度 3000〜5800mm/s² では滑る）
+ *      吸引なしでは 4000mm/s² で前後に滑っていて、500mm/s のターンの横向きの加速度 3000〜5800mm/s² では滑る）。
+ *      吸う電圧は、その組を使う最短走行の No. と同じにする（2026-12-14。下の suction_v_of_set()。今は組 1〜3 が 5.0V、
+ *      組 5・6 が 7.0V。吸う強さで滑り方が変わり、前距離・後距離に足す分も変わるため）
  *   2. ジャイロのゼロ点を測り直す（約 0.5 秒。吸ったまま測る）
  *   3. そのターンの速さ（config/turn_params.h の *_SPEED_MM_S。組 1 は、ゆるいターン 800mm/s、きついターン 600mm/s。
  *      組 2 は 7 つとも 1000mm/s、組 3 はゆるいターン 1200mm/s・きついターン 1000mm/s。組 4〜6 は config/turn_params.h の
@@ -22,6 +24,10 @@
  *   4. 調べるターンを 1 つ走る
  *   5. 止まる：区画のまん中で終わるターンのあとは 1 区画（90mm）、斜めで終わるターンのあとは
  *      斜めの直進 1 つぶん（63.6mm）進みながら止まる
+ *   3 と 5 の加速度は、ふつうは 8000mm/s²。速い組（組 3・5・6）では 8000mm/s² では距離が足りず、ターンの速さまで
+ *   上がらない（止まりきれない）ので、その距離でちょうど間に合う加速度の 1.1 倍にする（2026-12-14。下の accel_for()。
+ *   いちばん大きいのは組 6 の斜め出 45°〈1400mm/s を 63.6mm で〉の約 16900mm/s²。7.0V の吸引で滑り始める約 21700mm/s²
+ *   より小さい）
  *   6. 吸引を止める
  * 走行ログは 1ms ごと（1 秒ぶん）。モード7 No.1 で出す。
  *
@@ -89,7 +95,10 @@
 #define TURN_TEST_LOG_INTERVAL_MS 1        /* 走行ログの間隔 [ms]（1000 行で 1 秒ぶん） */
 #define TURN_TEST_ACCEL_MM_S2     8000.0f  /* 速くする・止まるときの加速度 [mm/s²]（1000mm/s まで 62.5mm。斜め 1 つぶん 63.6mm で
                                               1000mm/s〈組 2〉に上げて止めるため。2026-11-10 に 6000 から上げた。
-                                              吸引 5.0V では 10000mm/s² まで滑らない） */
+                                              吸引 5.0V では 10000mm/s² まで滑らない）。これで間に合わない速い組は、
+                                              accel_for() で大きくする */
+#define TURN_TEST_ACCEL_MARGIN    1.1f     /* 速い組で、ちょうど間に合う加速度の何倍にするか（accel_for()。
+                                              ちょうどだと、0.5ms ごとの計算の分だけ足りないことがあるため） */
 #define TURN_TEST_SUCTION_WAIT_MS 500      /* 吸引を上げてから、走り出す前に待つ時間 [ms]（ファンの回り方を落ち着かせる） */
 #define DIAG_TEST_STEPS           6        /* 斜めの直進のテスト（No.8・9）で進む、斜めの直進の数（6 つで 382mm） */
 #define DIAG_TEST_SPEED_MM_S      SHORTEST4_DIAG_MAX_SPEED_MM_S  /* 同じく、速さ [mm/s]（最短走行 No.4 の斜めと同じ 800） */
@@ -98,12 +107,45 @@
 #define SLIP_TEST_SLOW_MM_S       300.0f   /* 滑りを測る走行の、遅いほうの速さ [mm/s]（No.10・12） */
 #define SLIP_TEST_MIDDLE_MM_S     500.0f   /* 同じく、まん中の速さ [mm/s]（No.11） */
 
+/* 組 turn_set（1〜6）を使う最短走行の No. の、吸引の電圧 [V]（config/run_params.h。どの No. がどの組かは sys/shortest.c の
+ * turn_set_of()）。組 1 は No.4・5、組 3 は No.7・8 のように 2 つの No. が使うときは、小さいほうの No. の電圧にする。
+ * 組 4 は使う No. がないので、組 1 と同じにする */
+static float suction_v_of_set(int turn_set)
+{
+  if (turn_set == 2) {
+    return SHORTEST6_SUCTION_V;
+  }
+  if (turn_set == 3) {
+    return SHORTEST7_SUCTION_V;
+  }
+  if (turn_set == 5) {
+    return SHORTEST9_SUCTION_V;
+  }
+  if (turn_set == 6) {
+    return SHORTEST11_SUCTION_V;
+  }
+  return SHORTEST4_SUCTION_V;
+}
+
+/* distance_mm 進むあいだに、止まっているところから speed_mm_s まで上げる（または speed_mm_s から止まる）ときの加速度 [mm/s²]。
+ * ふつうは TURN_TEST_ACCEL_MM_S2。それでは間に合わないとき（速い組）は、ちょうど間に合う加速度
+ * （速さ² ÷（2 × 距離））の TURN_TEST_ACCEL_MARGIN 倍にする（先頭のコメントの「流れ」の 3 と 5） */
+static float accel_for(float speed_mm_s, float distance_mm)
+{
+  float needed_mm_s2 = speed_mm_s * speed_mm_s / (2.0f * distance_mm);
+  float accel_mm_s2 = needed_mm_s2 * TURN_TEST_ACCEL_MARGIN;
+  if (accel_mm_s2 < TURN_TEST_ACCEL_MM_S2) {
+    accel_mm_s2 = TURN_TEST_ACCEL_MM_S2;
+  }
+  return accel_mm_s2;
+}
+
 /* 吸引を上げ、制御とログを始める（まだ動かない）。start_on_diagonal は、北東を向けて置いたか（No.5〜9） */
 static void prepare(bool start_on_diagonal)
 {
   run_fast_set_turn_set(TURN_TEST_TURN_SET);  /* 走らせる組（config/turn_params.h） */
   run_fast_set_diag_correction(false);  /* ターンの調整では、斜めの補正を入れない（先頭のコメント） */
-  suction_ramp_up_to(TURN_TEST_SUCTION_V);  /* 0.5 秒かけて吸引を上げる（sys/suction.c。電圧は config/turn_params.h） */
+  suction_ramp_up_to(suction_v_of_set(TURN_TEST_TURN_SET));  /* 0.5 秒かけて吸引を上げる（sys/suction.c。電圧は最短走行と同じ） */
   ui_wait_ms(TURN_TEST_SUCTION_WAIT_MS);
   run_fast_start_open_area(start_on_diagonal);  /* ジャイロのゼロ点を測り直してから、制御を始める（向きは最短走行と同じ。先頭のコメント） */
   log_start(TURN_TEST_LOG_INTERVAL_MS);  /* ターンを細かく見たいので、ログは 1ms ごとにし直す */
@@ -115,26 +157,27 @@ static void prepare(bool start_on_diagonal)
  * 2026-11-23 までは、補正のない直進として斜めの直進 run_fast_diag_straight を使っていた） */
 static void approach_from_start(float speed_mm_s)
 {
-  run_fast_open_straight(START_OFFSET_MM + CELL_MM, speed_mm_s, speed_mm_s, TURN_TEST_ACCEL_MM_S2);
+  float distance_mm = START_OFFSET_MM + CELL_MM;
+  run_fast_open_straight(distance_mm, speed_mm_s, speed_mm_s, accel_for(speed_mm_s, distance_mm));
 }
 
 /* No.5〜7：区画の辺のまん中から、斜めに 1 つぶん進みながら、速さ speed_mm_s にする */
 static void approach_on_diag(float speed_mm_s)
 {
-  run_fast_diag_straight(DIAG_STEP_MM, speed_mm_s, speed_mm_s, TURN_TEST_ACCEL_MM_S2);
+  run_fast_diag_straight(DIAG_STEP_MM, speed_mm_s, speed_mm_s, accel_for(speed_mm_s, DIAG_STEP_MM));
 }
 
 /* 区画のまん中から、1 区画進みながら止まる（速さ speed_mm_s から）。横の壁に沿う補正は入れない（approach_from_start と同じ）。
  * 向きは戻さない（run_fast_end_open_area() のあとに呼ぶ。先頭のコメントの「向き」） */
 static void stop_after_cell(float speed_mm_s)
 {
-  run_fast_open_stop(CELL_MM, speed_mm_s, TURN_TEST_ACCEL_MM_S2);
+  run_fast_open_stop(CELL_MM, speed_mm_s, accel_for(speed_mm_s, CELL_MM));
 }
 
 /* 斜めの上（壁の辺のまん中）から、斜めの直進 1 つぶん進みながら止まる（速さ speed_mm_s から） */
 static void stop_after_diag(float speed_mm_s)
 {
-  run_fast_diag_stop(DIAG_STEP_MM, speed_mm_s, TURN_TEST_ACCEL_MM_S2);
+  run_fast_diag_stop(DIAG_STEP_MM, speed_mm_s, accel_for(speed_mm_s, DIAG_STEP_MM));
 }
 
 /* ターン turn を、そのターンの速さで、左に 1 つ走る */

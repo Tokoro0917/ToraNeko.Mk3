@@ -2498,6 +2498,7 @@ static void test_explore_no_route(void)
   check(s_sim_stopped, "その場で止まっている");
   check(s_sim_save_count == 0, "保存しない");
   check(s_sim_error_count == 0, "おかしな動きをしない");
+  check(!maze_map_is_visited(0, 1), "最後に記録した区画 (0,1) を、RAM の迷路でも記録する前に戻す");
 
   /* 道がなくなって止まる途中（2 回目の動き）でぶつかったときは、フェイルセーフとして扱う */
   maze_map_init();
