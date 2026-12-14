@@ -17,7 +17,9 @@
  *   - log_print() は、log_stop() のあと（記録していないとき）に呼ぶ
  *
  * ■ 出力の形（KOGUMA のビューア tools/viewer.html で読める）
- *   #BEGIN LOG dt=間隔[s] n=行数 div=間隔[ms] full=いっぱいになったか(1/0)
+ *   #BEGIN LOG dt=間隔[s] n=行数 div=間隔[ms] full=いっぱいになったか(1/0) turn_acc=1
+ *     turn_acc=1 は、ターン（phase 4）の行の wall_p の列が IMU の横の加速度 [m/s²] という印（2026-12-14 から。
+ *     ctrl/control.c の record_log()）。ビューアと tools/turn_speed.py は、この印があるログだけ、床の上の速さを計算する
  *   列名の行
  *   値の行（CSV）
  *   #END LOG
@@ -249,7 +251,7 @@ void log_print(void)
   float interval_s = s_interval_ms / 1000.0f;
 
   uart_wait_free(LINE_LENGTH_MAX);
-  printf("\r\n#BEGIN LOG dt=%.3f n=%d div=%d full=%d\r\n", interval_s, count, s_interval_ms, full);
+  printf("\r\n#BEGIN LOG dt=%.3f n=%d div=%d full=%d turn_acc=1\r\n", interval_s, count, s_interval_ms, full);
   uart_wait_free(LINE_LENGTH_MAX);
   printf("t,x,v,v_target,w,w_target,angle,sensor_L,sensor_R,dist_L,dist_R,wall,"
          "wall_err,wall_p,wall_d,wall_out,volt_L,volt_R,batt,phase,acc_y,angle_target,v_L,v_R\r\n");

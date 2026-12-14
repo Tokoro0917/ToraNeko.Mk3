@@ -12,7 +12,7 @@ turn_speed.py
 
 ■ 使い方
   1. 2026-12-14 より後のファームウェアで、モード3 のターン（大回り 180° など）を走らせ、モード7 No.1 でログを出して logs/ に保存する
-     （それより前のログは、wall_p の列が横壁制御の P 項なので使えない）
+     （そのログは #BEGIN LOG の行に turn_acc=1 が付く。付いていない古いログは、wall_p の列が横壁制御の P 項なので計算しない）
   2. ターミナルで
        python tools/turn_speed.py logs/20261215-xxxxxx_log.txt
   3. ターンごとに「床の上の速さ ÷ エンコーダの速さ」が出る。1.00 なら空回りなし。0.87 なら、床の上では 13% 遅い
@@ -42,15 +42,28 @@ LOG_PHASE_TURN = 4   # sys/log.h の LOG_PHASE_TURN（スラロームのター�
 DEG_TO_RAD = math.pi / 180.0
 
 
+NEEDED_COLUMNS = ("t", "v", "w", "wall_p", "phase")
+
+
 def read_log(path):
-    """走行ログのファイルを読み、1 行ずつの値（t, v, w, wall_p, phase）のリストを返す"""
+    """走行ログのファイルを読み、(turn_acc=1 の印があるか, 1 行ずつの値（t, v, w, wall_p, phase）のリスト) を返す"""
     rows = []
     columns = None
+    has_turn_acc = False
     for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("#BEGIN LOG"):
+            # 2026-12-14 より後のファームウェアは、この行に turn_acc=1 を付ける（ターンの行の wall_p が横の加速度という印）
+            if "turn_acc=1" in line.split():
+                has_turn_acc = True
+            continue
         if line.startswith("#"):
             continue
         if line.startswith("t,"):
             columns = line.split(",")
+            for name in NEEDED_COLUMNS:
+                if name not in columns:
+                    print("  列 %s がない（走行ログではないか、古い形のログ）" % name)
+                    return has_turn_acc, []
             continue
         if columns is None or line.strip() == "":
             continue
@@ -58,10 +71,10 @@ def read_log(path):
         if len(values) != len(columns):
             continue
         row = {}
-        for name in ("t", "v", "w", "wall_p", "phase"):
+        for name in NEEDED_COLUMNS:
             row[name] = float(values[columns.index(name)])
         rows.append(row)
-    return rows
+    return has_turn_acc, rows
 
 
 def split_turns(rows):
@@ -127,7 +140,11 @@ def main():
         return
     for path in sys.argv[1:]:
         print(path)
-        turns = split_turns(read_log(path))
+        has_turn_acc, rows = read_log(path)
+        if not has_turn_acc:
+            print("  #BEGIN LOG の行に turn_acc=1 がない（2026-12-14 より前のファームウェアのログ）ので、計算しない")
+            continue
+        turns = split_turns(rows)
         if len(turns) == 0:
             print("  ターン（phase 4）の行がない")
         for turn in turns:

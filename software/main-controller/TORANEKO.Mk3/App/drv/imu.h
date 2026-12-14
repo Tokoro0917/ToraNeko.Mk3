@@ -25,7 +25,8 @@ float imu_get_gyro_offset_dps(void);
 float imu_get_gyro_z_dps(void);
 /* ゼロ点を測り終えてからの角度 [deg]（左回りが +） */
 float imu_get_angle_deg(void);
-/* 加速度 [m/s²]。x・y がどちら向きかは、ステップ7 で使うときに実機で確かめる */
+/* 加速度 [m/s²]。X は横（ゼロ点を引いたもの。2026-12-14 から。左右どちらが + かはターンのログで確かめる）、
+ * Y は前後（読んだ値のまま） */
 float imu_get_accel_x_mps2(void);
 float imu_get_accel_y_mps2(void);
 

@@ -770,7 +770,7 @@ const LOG_GROUPS = [
   { title: "横センサの値(LPFだけ)", unit: "", cols: [["sensor_L", "左"], ["sensor_R", "右"]] },
   { title: "電圧", unit: "V", cols: [["volt_L", "左"], ["volt_R", "右"]] },
   { title: "電池", unit: "V", cols: [["batt", "電池"]] },
-  { title: "ターン中の横の加速度(ターンのあいだだけ。ほかは 0。2026-12-14 より後のファームウェアのログだけ意味がある)", unit: "mm/s²", cols: [["turn_acc_enc", "エンコーダの速さ×角速度"], ["turn_acc_imu", "IMU(位置を直したもの)"]] },
+  { title: "ターン中の横の加速度(ターンのあいだだけ。ほかは 0。#BEGIN LOG に turn_acc=1 があるログだけ)", unit: "mm/s²", cols: [["turn_acc_enc", "エンコーダの速さ×角速度"], ["turn_acc_imu", "IMU(位置を直したもの)"]] },
 ];
 /* ターン中の横の加速度(2026-12-14 から。ターン(phase 4)の行の wall_p の列に、IMU の横の加速度 [m/s²] が入る)。
    計算は tools/turn_speed.py と同じ。機体のまん中が速さ v・角速度 ω で曲がると、横の加速度は v×ω になる。
@@ -792,7 +792,7 @@ function addTurnAccel(A) {
     let j = i;
     while (j < A.n && d.phase[j] === 4) j++;	// i 〜 j-1 行目が 1 つのターン
     if (j - i >= 5) {
-      let sumEnc = 0, sumImu = 0, sumW2 = 0, turnedDeg = 0, sumV = 0;
+      let sumEnc = 0, sumImu = 0, sumW2 = 0, turnedDeg = 0, sumV = d.v[i];
       for (let k = i + 1; k < j; k++) {
         const dt = d.t[k] - d.t[k - 1];
         const w = d.w[k] * toRad;
@@ -807,7 +807,7 @@ function addTurnAccel(A) {
       /* ターン全体で足すと、α×前後のずれ は 前後のずれ×(終わりの ω − 始めの ω) になる */
       const changeW = (d.w[j - 1] - d.w[i]) * toRad;
       const sumCenter = sign * sumImu - IMU_FORWARD_MM * changeW + IMU_LEFT_MM * sumW2;
-      if (sumEnc !== 0) ratios.push({ t: d.t[i], deg: turnedDeg, v: sumV / (j - i - 1), ratio: sumCenter / sumEnc });
+      if (sumEnc !== 0) ratios.push({ t: d.t[i], deg: turnedDeg, v: sumV / (j - i), ratio: sumCenter / sumEnc });
       for (let k = i; k < j; k++) {
         const w = d.w[k] * toRad;
         /* 角加速度 α は、前後 2 行の角速度の差から出す(1 行ずつの差だと、ゆれが大きい) */
@@ -851,8 +851,10 @@ function bandColor(kind) {
 function renderLog(view, b) {
   const A = parseCSV(b);
   const B = compare ? parseCSV(compare) : null;
-  const turnRatios = addTurnAccel(A);
-  if (B) addTurnAccel(B);
+  /* #BEGIN LOG の行に turn_acc=1 があるログ(2026-12-14 より後のファームウェア)だけ、ターン中の横の加速度を計算する */
+  let turnRatios = [];
+  if (b.params.turn_acc === "1") turnRatios = addTurnAccel(A);
+  if (B && compare.params.turn_acc === "1") addTurnAccel(B);
   const colors = [css("--s1"), css("--s2"), css("--s3")];
   const link = new LinkedX();
   const useX = logXMode === "x" && A.data.x;
@@ -875,7 +877,7 @@ function renderLog(view, b) {
     el("div", { class: "note", text: "ドラッグで拡大、ダブルクリックか Esc か「拡大を元に戻す」で元に戻す。グラフを指すと、その時刻の値と動作が出る。左の一覧で別のログに印を付けると破線で重ねる。" }));
   if (turnRatios.length > 0) {
     const parts = turnRatios.map((r) => `t=${fmt(r.t, 3)} s ${fmt(r.deg, 0)}° ${fmt(r.v, 0)} mm/s → ${fmt(r.ratio, 3)}`);
-    card.append(el("div", { class: "note", text: "ターンごとの 床の上の速さ ÷ エンコーダの速さ(IMU の横の加速度から。1.00 なら空回りなし。2026-12-14 より後のファームウェアのログだけ意味がある。tools/turn_speed.py と同じ計算): " + parts.join("、") }));
+    card.append(el("div", { class: "note", text: "ターンごとの 床の上の速さ ÷ エンコーダの速さ(IMU の横の加速度から。1.00 なら空回りなし。tools/turn_speed.py と同じ計算): " + parts.join("、") }));
   }
   view.append(card);
   /* 動作の区間(帯) */
