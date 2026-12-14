@@ -399,17 +399,19 @@ static void test_diag_control(void)
   check(fabsf(big_v - bigger_v) < 0.0001f, "大きなずれでは、上限 DIAG_OMEGA_LIMIT_DEG_S で止まる");
 }
 
-/* 速さ speed_mm_s で縦横に走っていて、ジャイロの角度が angle_deg のときに、向きを戻すために足す角速度 [deg/s]（+ なら左へ）。
- * hold は向きを戻すのを入れるか、walls_used は使える横の壁。制御は 0° で始める */
+/* 速さ speed_mm_s で縦横に走っていて、目標の向きが（迷路の向きの基準から）angle_deg のときに、向きを戻すために足す
+ * 角速度 [deg/s]（+ なら左へ）。hold は向きを戻すのを入れるか、walls_used は使える横の壁。制御は 0° で始める。
+ * 目標の向きは直接は変えられないので、基準の向きを −angle_deg 回して、目標の向き（0°）が基準から angle_deg になるようにする。
+ * 向きを戻すのは、速くし終わってから入れる（速くするあいだに、目標の向きを動かしてしまわないように） */
 static float hold_omega(float speed_mm_s, float angle_deg, bool hold, int walls_used)
 {
   s_fake_angle_deg = 0.0f;
   s_fake_walls_used = walls_used;
   reset();
   control_set_wall_control(true);
-  control_set_heading_hold(hold);
   run_up_to(speed_mm_s, 6000.0f);
-  s_fake_angle_deg = angle_deg;
+  control_set_heading_hold(hold);
+  control_turn_heading_reference(-angle_deg);
   tick(trajectory_get_speed_mm_s());
   control_set_wall_control(false);
   s_fake_angle_deg = 0.0f;
@@ -417,17 +419,18 @@ static float hold_omega(float speed_mm_s, float angle_deg, bool hold, int walls_
   return control_get_heading_hold_omega_deg_s();
 }
 
-/* 速さ speed_mm_s で斜めに走っていて、ジャイロの角度が angle_deg のときに、向きを戻すために足す角速度 [deg/s]（+ なら左へ）。
- * use_correction は斜めの補正を入れるか、diag_error は斜めの補正のずれ（0 でなければ、柱や壁が見えている）。制御は 0° で始める */
+/* 速さ speed_mm_s で斜めに走っていて、目標の向きが angle_deg のときに、向きを戻すために足す角速度 [deg/s]（+ なら左へ）。
+ * use_correction は斜めの補正を入れるか、diag_error は斜めの補正のずれ（0 でなければ、柱や壁が見えている）。
+ * 制御は 0° で始める（目標の向きのずらし方は hold_omega() と同じ） */
 static float diag_hold_omega(float speed_mm_s, float angle_deg, bool use_correction, float diag_error)
 {
   s_fake_angle_deg = 0.0f;
   reset();
-  control_set_heading_hold(true);
   control_set_on_diagonal(true);
   control_set_diag_control(use_correction);
   run_up_to(speed_mm_s, 6000.0f);
-  s_fake_angle_deg = angle_deg;
+  control_set_heading_hold(true);
+  control_turn_heading_reference(-angle_deg);
   s_fake_diag_error = diag_error;
   tick(trajectory_get_speed_mm_s());
   s_fake_diag_error = 0.0f;
@@ -437,19 +440,20 @@ static float diag_hold_omega(float speed_mm_s, float angle_deg, bool use_correct
   return control_get_heading_hold_omega_deg_s();
 }
 
-/* 横の壁の補正も斜めの補正も切って、800mm/s で走っていて、ジャイロの角度が angle_deg のときに、向きを戻すために足す
+/* 横の壁の補正も斜めの補正も切って、800mm/s で走っていて、目標の向きが angle_deg のときに、向きを戻すために足す
  * 角速度 [deg/s]（ターンの調整の直進）。on_diagonal は斜めの直進か、without_walls は壁を見ないで戻すか、
- * reference_turn_deg は始めたあとに基準の向きを回す角度。制御は 0° で始める */
+ * reference_turn_deg は始めたあとに基準の向きを回す角度（斜めに置いたとき）。制御は 0° で始める
+ * （目標の向きのずらし方は hold_omega() と同じ） */
 static float open_hold_omega(float angle_deg, bool on_diagonal, bool without_walls, float reference_turn_deg)
 {
   s_fake_angle_deg = 0.0f;
   reset();
-  control_set_heading_hold(true);
   control_set_heading_hold_without_walls(without_walls);
   control_turn_heading_reference(reference_turn_deg);
   control_set_on_diagonal(on_diagonal);
   run_up_to(800.0f, 6000.0f);
-  s_fake_angle_deg = angle_deg;
+  control_set_heading_hold(true);
+  control_turn_heading_reference(-angle_deg);
   tick(trajectory_get_speed_mm_s());
   s_fake_angle_deg = 0.0f;
   control_set_on_diagonal(false);
@@ -488,6 +492,21 @@ static void test_heading_hold(void)
   check(nearly_equal(slow, -one_deg_omega / 2.0f), "半分の速さなら、曲げる量も半分");
   check(nearly_equal(big, -HEADING_HOLD_LIMIT_DEG_S), "大きなずれでは、上限 HEADING_HOLD_LIMIT_DEG_S で止まる");
 
+  /* ジャイロの角度だけがずれていても（目標の向きは迷路の向き）、向きは戻さない。その差は角度のフィードバック（ANGLE_KI）が直す */
+  s_fake_angle_deg = 0.0f;
+  s_fake_walls_used = 0;
+  reset();
+  control_set_wall_control(true);
+  control_set_heading_hold(true);
+  run_up_to(800.0f, 6000.0f);
+  s_fake_angle_deg = 1.0f;
+  tick(trajectory_get_speed_mm_s());
+  float gyro_only = control_get_heading_hold_omega_deg_s();
+  s_fake_angle_deg = 0.0f;
+  control_set_wall_control(false);
+  printf("  ジャイロだけ 1° ずれている %.2f\n", gyro_only);
+  check(nearly_equal(gyro_only, 0.0f), "ジャイロだけがずれていても（目標の向きは 0°）、向きは戻さない（2 か所で直さない）");
+
   /* 斜めの直進：45° ずらした向きへ戻す */
   float diag_46 = diag_hold_omega(800.0f, 46.0f, true, 0.0f);
   float diag_minus_134 = diag_hold_omega(800.0f, -134.0f, true, 0.0f);
@@ -513,25 +532,26 @@ static void test_heading_hold(void)
   check(nearly_equal(open_diag, -one_deg_omega), "壁を見ないで戻すときは、斜めの補正を切っていても、斜めの向きへ戻す");
   check(nearly_equal(placed_diag, -one_deg_omega), "基準を 45° 回すと、置いた向き（0°）が斜めの向きになる");
 
-  /* 基準の向きのリセット：3° 向いているところでリセットすると、そこが迷路の向きになり、曲げなくなる */
+  /* 基準の向きのリセット：ジャイロが 1° 向いているところでリセットすると、そこ（ジャイロの向き）が迷路の向きになる。
+   * 目標の向きは 0° のままなので、迷路の向きから −1°（右を向いている）として、左へ戻す */
   s_fake_angle_deg = 0.0f;
   s_fake_walls_used = 0;
   reset();
   control_set_wall_control(true);
   control_set_heading_hold(true);
   run_up_to(800.0f, 6000.0f);
-  s_fake_angle_deg = 3.0f;
+  s_fake_angle_deg = 1.0f;
   control_reset_heading_reference();
   tick(trajectory_get_speed_mm_s());
   float after_reset = control_get_heading_hold_omega_deg_s();
-  /* 始め直し（control_restart）では、基準の向きも、向きを戻すかどうかも、そのまま（速くするあいだは 3° のまま） */
+  /* 始め直し（control_restart）では、基準の向きも、向きを戻すかどうかも、そのまま。始め直すと、目標の向きは
+   * そのときのジャイロの角度（2°）になる。基準 1° から +1° なので、右へ戻す */
+  s_fake_angle_deg = 2.0f;
   control_restart();
   run_up_to(800.0f, 6000.0f);
-  s_fake_angle_deg = 4.0f;
-  tick(trajectory_get_speed_mm_s());
   float after_restart = control_get_heading_hold_omega_deg_s();
-  check(nearly_equal(after_reset, 0.0f), "リセットした向き（3°）を、迷路の向きとみなす");
-  check(nearly_equal(after_restart, -one_deg_omega), "始め直しても基準（3°）が残り、4° なら +1° として右へ曲げる");
+  check(nearly_equal(after_reset, one_deg_omega), "リセットしたジャイロの向き（1°）を迷路の向きとみなし、目標の向き（0°）を左へ戻す");
+  check(after_restart < -0.1f, "始め直しても基準（1°）が残り、目標の向き 2° を右へ戻す");
 
   /* 両側の壁が続いたら、基準の向きをリセットする（入れたときだけ） */
   s_fake_angle_deg = 0.0f;
@@ -548,7 +568,8 @@ static void test_heading_hold(void)
   s_fake_walls_used = 0;
   tick(trajectory_get_speed_mm_s());
   float auto_reset = control_get_heading_hold_omega_deg_s();
-  check(nearly_equal(auto_reset, 0.0f), "両側の壁で 90mm より長く走ったら、そのときの向き（2°）を迷路の向きとみなす");
+  /* このテストでは、ジャイロだけ 2° にしてあり、目標の向きは 0° のまま。基準が 2° になったので、目標の向きを左へ 2° 戻す */
+  check(nearly_equal(auto_reset, 2.0f * one_deg_omega), "両側の壁で 90mm より長く走ったら、そのときのジャイロの向き（2°）を迷路の向きとみなす");
   s_fake_angle_deg = 0.0f;
   control_set_wall_control(false);
 }

@@ -40,8 +40,14 @@
  * ■ 向きを戻す（2026-11-04。斜めは 2026-11-23）
  * 横の壁の補正は、横の位置を直すために向きを少し変える。壁がなくなると、変えた向きがそのまま残り、斜めに進んでしまう
  * （柱のテストで、壁のない区間を 2〜4° 向いたまま走り、壁や柱に当たった）。そこで、縦横の直進で、横の壁の補正を入れて
- * いるのに左右とも使える壁がないときは、ジャイロで測った向きを「迷路の向き」（基準の向きから 90° ごと）に戻す：
- *     戻す角速度 ＝ −（向き − いちばん近い迷路の向き）× HEADING_HOLD_GAIN ×（目標の速さ ÷ 1000）（上限 HEADING_HOLD_LIMIT_DEG_S）
+ * いるのに左右とも使える壁がないときは、目標の向きを「迷路の向き」（基準の向きから 90° ごと）に戻す：
+ *     戻す角速度 ＝ −（目標の向き − いちばん近い迷路の向き）× HEADING_HOLD_GAIN ×（目標の速さ ÷ 1000）（上限 HEADING_HOLD_LIMIT_DEG_S）
+ * 戻す角速度は目標の向きに足されるので、目標の向きが迷路の向きへ戻り、機体は角度のフィードバック（ANGLE_KI）でそれについていく。
+ * 2026-12-14 までは、目標の向きではなくジャイロで測った向きを見ていた。そうすると、ジャイロの向きと目標の向きの差
+ * （角度のずれ。これは ANGLE_KI が直す）も一緒に直そうとして、同じずれを 2 か所で直してしまう。
+ * 12-08 のログでは、向きを戻しているあいだの角度のずれが 0.1〜0.5°（多いと 1.4°）あり、戻していたずれ（0.2〜1.5°）と
+ * 同じくらいだった。大回り・斜めのターンの角度合わせ（control_get_heading_error_45_deg()）も目標の向きで見るので、そろえた。
+ * 迷路の向きの基準（下の「基準の向き」）は、今までどおりジャイロの角度で決める（壁に合わせたときに、本当に向いている向きなので）
  * 速さに比例させるのは、向きが戻るまでに進む距離を、速さによらずそろえるため（1000 ÷ HEADING_HOLD_GAIN mm で戻る）。
  * 斜めの直進でも、斜めの補正を入れているのに柱や壁が見えていない（前のセンサがしきい値を超えていない）ときは、
  * 同じように戻す。斜めの迷路の向きは、基準の向きから 45° ずらして 90° ごと（45°・135°・−45°・−135°）。
@@ -132,7 +138,7 @@ static volatile bool s_hold_without_walls = false;     /* 補正を切ってい�
 static volatile bool s_heading_auto_reset = false;     /* 両側の壁が続いたら、基準の向きをリセットするか（探索と最短走行で入れる） */
 static volatile float s_both_walls_mm = 0.0f;          /* 両側の壁で、まっすぐ・まん中を走れている状態が続いた距離 [mm] */
 static volatile bool s_heading_hold_active = false;    /* 今、向きを戻しているか（ログ用） */
-static volatile float s_heading_error_deg = 0.0f;      /* 迷路の向きからのずれ [deg]（+ なら左を向いている。ログ用） */
+static volatile float s_heading_error_deg = 0.0f;      /* 目標の向きの、迷路の向きからのずれ [deg]（+ なら左を向いている。ログ用） */
 static volatile float s_heading_hold_omega_deg_s = 0.0f;  /* 向きを戻すために足した角速度（ログ用） */
 static volatile int s_slow_ticks = 0;               /* 「目標よりずっと遅い」が続いた制御周期の数 */
 static volatile int s_stall_ticks = 0;              /* 「ほとんど進んでいない」が続いた制御周期の数 */
@@ -215,7 +221,8 @@ void control_set_diag_control(bool on)
   s_diag_control = on;
 }
 
-/* ジャイロの角度 angle_deg の、いちばん近い迷路の向き（基準の向きから 90° ごと）からのずれ [deg]（−45〜+45°。+ なら左を向いている） */
+/* 角度 angle_deg（ジャイロの角度か目標の向き。どちらも同じ数え方）の、いちばん近い迷路の向き（基準の向きから 90° ごと）からの
+ * ずれ [deg]（−45〜+45°。+ なら左を向いている） */
 static float heading_error_from_grid_deg(float angle_deg)
 {
   float turned_deg = angle_deg - s_heading_reference_deg;
@@ -223,7 +230,7 @@ static float heading_error_from_grid_deg(float angle_deg)
   return turned_deg - quarter_count * 90.0f;
 }
 
-/* ジャイロの角度 angle_deg の、今走っている向きの迷路の向きからのずれ [deg]（−45〜+45°。+ なら左を向いている）。
+/* 角度 angle_deg の、今走っている向きの迷路の向きからのずれ [deg]（−45〜+45°。+ なら左を向いている）。
  * 斜めの直進のあいだは、基準の向きから 45° ずらした向き（45°・135° …）を迷路の向きとする */
 static float heading_error_now_deg(float angle_deg)
 {
@@ -507,7 +514,8 @@ static bool should_hold_heading(float speed_mm_s)
 static float heading_hold_omega_deg_s(void)
 {
   float speed_mm_s = trajectory_get_speed_mm_s();
-  s_heading_error_deg = heading_error_now_deg(imu_get_angle_deg());
+  /* ジャイロの角度ではなく、目標の向きのずれを見る（先頭のコメントの「向きを戻す」。2026-12-14） */
+  s_heading_error_deg = heading_error_now_deg(s_target_heading_deg);
   s_heading_hold_active = should_hold_heading(speed_mm_s);
   if (!s_heading_hold_active) {
     s_heading_hold_omega_deg_s = 0.0f;
@@ -600,7 +608,7 @@ static void record_log(void)
   values.wall_p = s_wall_error * WALL_KP;
   values.wall_d = s_wall_error_rate * WALL_KD;
   if (s_heading_hold_active) {
-    /* 向きを戻しているあいだは、wall_err の列に迷路の向きからのずれ [deg]、wall_p の列に戻す角速度（+ なら右へ）を入れる
+    /* 向きを戻しているあいだは、wall_err の列に目標の向きの、迷路の向きからのずれ [deg]、wall_p の列に戻す角速度（+ なら右へ）を入れる
      * （logs/README.md。横の壁の補正は入っていないので、その列はあいている）。
      * 横の壁の値を入れたあとで書く（2026-11-23 まで、先に書いていたので、横の壁の値で上書きされて 0 になっていた） */
     values.wall_error = s_heading_error_deg;
