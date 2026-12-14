@@ -7,7 +7,7 @@
  * 壁センサ（drv/wall.c）は、ここで仮に作る（テストが決めた値を答える）。走った距離を 1mm ずつ進めながら
  * wall_ctrl_update_end_check() を呼び、横の壁の補正に使える壁（wall_ctrl_get_side_walls_used()）を調べる。
  *   1. 壁の値が変わらなければ、左右とも使える
- *   2. 壁の終わり（5mm で 60 より大きく下がる）では、下限（左 1000）を切る前でも、左の壁を使わなくなる
+ *   2. 壁の終わり（6mm で 60 より大きく下がる）では、下限（左 1000）を切る前でも、左の壁を使わなくなる
  *   3. 下がり方がゆっくり（横に少しずつ寄るくらい）なら、使い続ける
  *   4. 壁の終わりとみなしてから 15mm 進んで、値が下がっていなければ、また使う
  *   5. 止まっているあいだは、値が変わっても見分けない（距離あたりで見るので）
@@ -350,7 +350,7 @@ int main(int argc, char *argv[])
   check(1460 - 16 * stopped_after_mm > 1000, "値が下限 1000 を切るより前に、使わなくなる");
   check(wall_ctrl_get_side_walls_used() == 2, "右の壁は使い続ける");
 
-  printf("[3] ゆっくり下がる（1mm で 5 ずつ。5mm で 25）なら、使い続ける\n");
+  printf("[3] ゆっくり下がる（1mm で 5 ずつ。6mm で 30）なら、使い続ける\n");
   reset();
   left = 1460;
   bool always_used = true;
@@ -386,6 +386,33 @@ int main(int argc, char *argv[])
     wall_ctrl_update_end_check(s_distance_mm);
   }
   check(left_used(), "距離が進んでいないので、壁の終わりとみなさない（値は下限 1000 より上）");
+
+  /* 1 周期に 0.4mm 進む（800mm/s）とき。前は 1.2mm ごとに覚えていたので、6 個前が 7.2mm 前になり、
+   * 1mm で 9 ずつ（6mm で 54。60 より小さい）の下がり方でも 7.2mm で 65 になって、壁の終わりとみなしていた */
+  printf("[5b] 1 周期に 0.4mm 進むときも、比べるのは 6mm 前の値（1mm で 9 ずつ下がっても、使い続ける）\n");
+  reset();
+  bool used_at_0_4 = true;
+  for (int i = 0; i < 100; i++) {
+    s_distance_mm = s_distance_mm + 0.4f;
+    s_fake_left = 1460 - 36 * (i + 1) / 10;  /* 0.4mm で 3.6 下がる（1mm で 9） */
+    wall_ctrl_update_end_check(s_distance_mm);
+    if (!left_used()) {
+      used_at_0_4 = false;
+    }
+  }
+  check(used_at_0_4, "0.4mm ずつでも、6mm で 54 の下がり方では、壁の終わりとみなさない");
+  printf("[5c] 1 周期に 0.4mm 進むときも、1mm で 16 ずつ下がれば、使わなくなる\n");
+  reset();
+  bool stopped_at_0_4 = false;
+  for (int i = 0; i < 25; i++) {
+    s_distance_mm = s_distance_mm + 0.4f;
+    s_fake_left = 1460 - 64 * (i + 1) / 10;  /* 0.4mm で 6.4 下がる（1mm で 16） */
+    wall_ctrl_update_end_check(s_distance_mm);
+    if (!left_used()) {
+      stopped_at_0_4 = true;
+    }
+  }
+  check(stopped_at_0_4, "10mm 進むまでに、使わなくなる");
 
   test_side_edge();
 

@@ -382,6 +382,19 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
       continue;
     }
 
+    /* 横の壁が近すぎたら、先に止まって横壁合わせをする（ほかの区間と同じく、既知区間加速より前に見る。
+     * 前は既知区間加速のあとに見ていたので、近すぎるまま速く走り出すことがあった。2026-12-14）。
+     * 止まったので、ついでに見に行く壁を計算し直す（ダイクストラは止まっているときだけ計算する） */
+    if (align_if_too_close()) {
+      if (failsafe_is_stopped()) {
+        return EXPLORE_RESULT_FAILSAFE;
+      }
+      if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
+        return EXPLORE_RESULT_FAILSAFE;
+      }
+      continue;
+    }
+
     /* UNKNOWN_WALL_FOUND：見ていない壁の手前の区画 (cell_x, cell_y) へ向かう。
      * その区画に入れば、センサでその壁を見られる */
     search_set_target(cell_x, cell_y, 1, 1);
@@ -413,9 +426,6 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
       continue;
     }
 
-    if (align_if_too_close() && failsafe_is_stopped()) {
-      return EXPLORE_RESULT_FAILSAFE;
-    }
     move(action);
     if (failsafe_is_stopped()) {
       return EXPLORE_RESULT_FAILSAFE;
