@@ -252,9 +252,18 @@ static void check_slow_turn(const turn_shape_t *turn, float omega_deg_s, float r
   printf("  %-16s 速さ %.1f 倍：左 %6.2f → %6.2f、前 %6.2f → %6.2f mm\n", turn->name, ratio,
          normal.left_mm, slow.left_mm, normal.forward_mm, slow.forward_mm);
   /* 0.5ms ごとに足していくので、速いほど 1 回で進む量が大きく、少しずれる（800mm/s では 1 回 0.4mm）。
-   * 2026-11-03 にターンごとの速さ（最高 800mm/s）にしたので、±0.3mm から ±0.5mm にした */
-  check(fabsf(normal.left_mm - slow.left_mm) < 0.5f && fabsf(normal.forward_mm - slow.forward_mm) < 0.5f,
-        "遅く曲がっても、スラロームで進む位置が同じ（±0.5mm）");
+   * 2026-11-03 にターンごとの速さ（最高 800mm/s）にしたので、±0.3mm から ±0.5mm にした。
+   * 2026-12-14 に組 2・3（最高 1300mm/s。1 回 0.65mm）を足した。角速度を上げる・保つ・下げるの 3 つの区切りが、
+   * それぞれ 0.5ms の刻みの分だけずれるので、ずれてよい量を「0.5mm」と「1 回で進む量の 1.5 倍」の大きいほうにした
+   * （実機の制御も 0.5ms ごとなので、同じずれは実機でも起きる。1mm くらいなら走りに困らない） */
+  float step_mm = turn->speed_mm_s * 0.0005f;
+  float tolerance_mm = 0.5f;
+  if (step_mm * 1.5f > tolerance_mm) {
+    tolerance_mm = step_mm * 1.5f;
+  }
+  printf("    （ずれてよい量 ±%.2fmm）\n", tolerance_mm);
+  check(fabsf(normal.left_mm - slow.left_mm) < tolerance_mm && fabsf(normal.forward_mm - slow.forward_mm) < tolerance_mm,
+        "遅く曲がっても、スラロームで進む位置が同じ");
 }
 
 /* ---------------------------------------------------------------------------
@@ -425,9 +434,11 @@ int main(int argc, char *argv[])
   check_slow_turn(&TURNS[0], BIG90_OMEGA_DEG_S, 0.5f);
   check_slow_turn(&TURNS[2], IN45_OMEGA_DEG_S, 0.4f);
   check_slow_turn(&TURNS[3], IN135_OMEGA_DEG_S, 0.6f);
-  /* 組 2・3 は 0.5 倍だと、0.5ms の刻みのずれが 0.5mm を少し超える（1150・1275mm/s は 1 回 0.58・0.64mm 進む）ので 0.7 倍で調べる */
-  check_slow_turn(&TURNS_SET2[0], SET2_BIG90_OMEGA_DEG_S, 0.7f);
-  check_slow_turn(&TURNS_SET3[0], SET3_BIG90_OMEGA_DEG_S, 0.7f);
+  /* 組 2・3 は、ゴールで止まるとき（693mm/s まで）やスタートの直後に、0.5 倍くらいまで遅く曲がる */
+  check_slow_turn(&TURNS_SET2[0], SET2_BIG90_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET2[3], SET2_IN135_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET3[0], SET3_BIG90_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET3[4], SET3_OUT45_OMEGA_DEG_S, 0.5f);
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");
