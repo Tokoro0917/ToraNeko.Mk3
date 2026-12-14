@@ -268,13 +268,26 @@ class Parser {
     this.buf = parts.pop();
     for (const line of parts) this.line(line);
   }
-  flush() { if (this.buf) { this.line(this.buf); this.buf = ""; } }
+  flush() {
+    if (this.buf) { this.line(this.buf); this.buf = ""; }
+    this.closeCut();	//ファイルの最後まで #END がなかったデータも、捨てずに一覧に出す
+  }
+  /* #END が来ないうちに次の #BEGIN が来た(送る途中で切れた)データを、途中までで一覧に出す(2026-12-14。前は黙って捨てていた) */
+  closeCut() {
+    if (!this.cur) return;
+    const b = this.cur;
+    this.cur = null;
+    b.cut = true;
+    b.raw = [b.head, ...b.lines].join("\n") + "\n";
+    this.onBlock(b);
+  }
   line(line) {
     this.onLine(line);
     const t = line.trim();
     if (t.startsWith("# memo:")) {
       this.memo = t.slice(7).trim();	//保存したファイルの先頭のメモ。次のデータに付ける
     } else if (t.startsWith("#BEGIN ")) {
+      this.closeCut();
       const parts = t.slice(7).trim().split(/\s+/);
       const params = {};
       for (const p of parts.slice(1)) { const k = p.indexOf("="); if (k > 0) params[p.slice(0, k)] = p.slice(k + 1); }
@@ -338,16 +351,17 @@ function addBlock(b, source) {
   b.id = blocks.length + 1;
   b.source = source;
   if (b.memo == null) b.memo = "";
-  /* センサ値の記録は、モード7 No.1(ログ出力)のときにも、最後に測ったものをもう一度出す。メモを書きかえたあとに
-   * No.1 をすると、前に測った記録が新しいメモ(違う距離)で保存され、wall_table.py がその距離の値にまぜてしまうので、
-   * 前に届いたものと同じ記録には、メモを付けず、自動で保存もしない(2026-12-14) */
+  /* センサ値の記録・走行ログ・調整の結果は、モード7 No.1(ログ出力)のたびに、RAM に残っているものをもう一度出す。
+   * メモを書きかえたあとに No.1 をすると、前の記録が新しいメモ(違う距離・違う止まった位置)で保存され、
+   * wall_table.py や turn_fit.py がまぜてしまうので、前に届いたものと同じものには、メモを付けず、自動で保存もしない
+   * (2026-12-14。はじめはセンサ値の記録だけだった。迷路と壁制御の目標は、同じでも困らないので、今までどおり保存する) */
   let resent = false;
-  if (source === "serial" && b.type === "SENSOR") {
-    if (b.raw === lastSensorRaw) {
+  if (source === "serial" && RESENT_CHECK_TYPES.has(b.type)) {
+    if (b.raw === lastRawByType[b.type]) {
       resent = true;
       b.resent = true;
     }
-    lastSensorRaw = b.raw;
+    lastRawByType[b.type] = b.raw;
   }
   if (source === "serial" && !resent) {
     const memo = $("memo").value.trim();
@@ -362,13 +376,18 @@ function addBlock(b, source) {
   renderList();
 }
 let selectTimer = 0;
-let lastSensorRaw = "";	//最後に届いたセンサ値の記録(メモを付ける前)。同じものがもう一度届いたかを見る
+const RESENT_CHECK_TYPES = new Set(["SENSOR", "LOG", "RESULT"]);	//同じものがもう一度届いたら保存しない種類
+const lastRawByType = {};	//種類ごとに、最後に届いたもの(メモを付ける前)。同じものがもう一度届いたかを見る
 /* もう一度届いた同じセンサ値の記録なら、一覧に出す断り書き。そうでなければ空 */
 function resentNote(block) {
+  let note = "";
   if (block.resent) {
-    return " ・前と同じ記録(保存しない)";
+    note = note + " ・前と同じ(保存しない)";
   }
-  return "";
+  if (block.cut) {
+    note = note + " ・途中で切れている(#END がない)";
+  }
+  return note;
 }
 function renderList() {
   $("count").textContent = blocks.length;
@@ -514,10 +533,15 @@ async function writeFile(name, text) {
   await w.write(text);
   await w.close();
 }
-async function autoSave(b) {
+/* 保存は 1 つずつ順に行う(2026-12-14)。続けて 2 つ届くと、同じ名前があるかを両方が先に調べて、両方とも
+ * 「ない」と思って同じ名前に書き、前のものが消えていたため。saveQueue に、前の保存が終わってから次を始めるようにつなぐ */
+let saveQueue = Promise.resolve();
+function autoSave(b) {
   if (!dirHandle) return;
-  try { await writeFile(fileName(b), b.raw); b.saved = true; renderList(); }
-  catch (e) { addLine("[保存できませんでした: " + e.message + "]"); }
+  saveQueue = saveQueue.then(async () => {
+    try { await writeFile(fileName(b), b.raw); b.saved = true; renderList(); }
+    catch (e) { addLine("[保存できませんでした: " + e.message + "]"); }
+  });
 }
 function download(name, text) {
   const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
@@ -533,12 +557,19 @@ async function saveSession() {
 }
 
 /* ================= ファイルを開く ================= */
+/* 開いたファイルの時刻。名前が「20261208-210446_…」なら、その時刻(保存したとき)にする。そうでなければ、ファイルを変えた時刻。
+ * (2026-12-14。前はいつもファイルを変えた時刻だったので、git で取ってきたファイルは、どれも取ってきた時刻になっていた) */
+function timeOfFile(f) {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(f.name);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  return new Date(f.lastModified);
+}
 async function openFiles(files) {
   bulk = true;
   try {
     for (const f of files) {
       const text = await f.text();
-      const p = new Parser(() => {}, (b) => { b.time = new Date(f.lastModified); addBlock(b, f.name); });
+      const p = new Parser(() => {}, (b) => { b.time = timeOfFile(f); addBlock(b, f.name); });
       p.feed(text); p.flush();
       /* 古い形(#BEGIN がない)の迷路・ログも読む */
       if (!/#BEGIN /.test(text)) legacy(text, f);
@@ -551,7 +582,7 @@ async function openFiles(files) {
 }
 function legacy(text, f) {
   const lines = text.split(/\r\n|\n|\r/).map((l) => l.trim());
-  const time = new Date(f.lastModified);
+  const time = timeOfFile(f);
   const mi = lines.findIndex((l) => l.startsWith("MAZE_DUMP_BEGIN"));
   if (mi >= 0) {
     const size = +lines[mi].split(/\s+/)[1] || 16;
@@ -916,7 +947,10 @@ function renderLog(view, b) {
   const link = new LinkedX();
   const useX = logXMode === "x" && A.data.x;
   const xa = useX ? A.data.x : A.data.t;
-  const xb = B ? (useX && B.data.x ? B.data.x : B.data.t) : null;
+  /* 重ねるログに x の列がない(古い形)ときは、横軸が距離だと重ねられないので、重ねない(A の距離の軸に秒を描いていた。2026-12-14) */
+  let xb = null;
+  if (B && useX && B.data.x) xb = B.data.x;
+  if (B && !useX) xb = B.data.t;
   const card = el("div", { class: "card" });
   card.append(el("h2", { text: `走行ログ ${timeStr(b.time)}(${A.n} 行、${b.params.div || 1} msおき)` + (B ? ` と ${timeStr(compare.time)}(破線)` : "") }));
   /* 横軸の切り替え */
@@ -925,7 +959,7 @@ function renderLog(view, b) {
   sel.value = useX ? "x" : "t";
   if (!A.data.x) sel.disabled = true;
   sel.addEventListener("change", () => { logXMode = sel.value; renderView(); });
-  /* 電圧から加速度を見積もるときの摩擦の分(吸引しているかで変わる。ログには吸引の電圧が入っていないので選ぶ) */
+  /* 電圧から加速度を見積もるときの摩擦の分(吸引しているかで変わる。「自動」は #BEGIN LOG の suction= で選ぶ) */
   const fsel = el("select");
   fsel.append(el("option", { value: "auto", text: "電圧の見積もり: 自動(ログの suction= で、摩擦 " + logFrictionV(b) + "V)" }),
     el("option", { value: "0.45", text: "電圧の見積もり: 吸引あり(摩擦 0.45V)" }), el("option", { value: "0.15", text: "電圧の見積もり: 吸引なし(摩擦 0.15V)" }));
@@ -938,6 +972,9 @@ function renderLog(view, b) {
   }
   card.append(el("div", { class: "row" }, sel, fsel, A.data.phase ? legend : null, link.resetButton()),
     el("div", { class: "note", text: "ドラッグで拡大、ダブルクリックか Esc か「拡大を元に戻す」で元に戻す。グラフを指すと、その時刻の値と動作が出る。左の一覧で別のログに印を付けると破線で重ねる。" }));
+  if (b.params.full === "1") card.append(el("div", { class: "warn", text: "ログがいっぱいで、途中までしか残っていません(full=1。走りはそのあとも続いた)。" }));
+  if (b.cut) card.append(el("div", { class: "warn", text: "送る途中で切れたログです(#END がない)。最後のほうがありません。" }));
+  if (!b.cut && b.params.n !== undefined && +b.params.n !== A.n) card.append(el("div", { class: "warn", text: `行の数が合いません(#BEGIN LOG では ${b.params.n} 行、読めたのは ${A.n} 行)。送る途中で文字が欠けた行があります。` }));
   if (turnRatios.length > 0) {
     const parts = turnRatios.map((r) => `t=${fmt(r.t, 3)} s ${fmt(r.deg, 0)}° ${fmt(r.v, 0)} mm/s → ${fmt(r.ratio, 3)}`);
     card.append(el("div", { class: "note", text: "ターンごとの 床の上の速さ ÷ エンコーダの速さ(IMU の横の加速度から。1.00 なら空回りなし。tools/turn_speed.py と同じ計算): " + parts.join("、") }));
@@ -970,7 +1007,7 @@ function renderLog(view, b) {
     gp.cols.forEach(([c, name], j) => {
       if (!A.data[c]) return;
       series.push({ name, color: colors[j % 3], x: xa, y: A.data[c] });
-      if (B && B.data[c]) series.push({ name: name + "(比較)", color: colors[j % 3], x: xb, y: B.data[c], dashed: true });
+      if (B && xb && B.data[c]) series.push({ name: name + "(比較)", color: colors[j % 3], x: xb, y: B.data[c], dashed: true });
     });
     new LineChart(card, gp.title, gp.unit, series, link, 150, { xName, xDigits: useX ? 1 : 3, bands, extra });
   }
