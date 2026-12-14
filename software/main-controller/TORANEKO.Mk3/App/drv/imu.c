@@ -21,6 +21,9 @@
  * ■ ゼロ点
  * 止まっていても、角速度は少しずれた値（ゼロ点）を出す。起動してから最初の 0.5 秒（制御周期 1000 回）の
  * 平均をゼロ点とし、そのあとは読んだ値からゼロ点を引く。0.5 秒のあいだは機体を動かさない。
+ * 横の加速度 X も、同じ 0.5 秒の平均をゼロ点にして引く（2026-12-14 から。部品のずれと、床の傾きで重力が少し入る分。
+ * ターン中の走行ログに残して、床の上の本当の速さを求めるのに使う。ctrl/control.c の record_log()）。
+ * 前後の加速度 Y は、今までどおり読んだ値のまま。
  *
  * ■ 割り込み
  * imu_update() は制御周期の割り込み（sys/scheduler.c）から呼ぶ。読んだ値は volatile の変数に入れる。
@@ -64,6 +67,8 @@ static volatile float s_accel_x_mps2 = 0.0f;
 static volatile float s_accel_y_mps2 = 0.0f;
 static volatile float s_gyro_offset_dps = 0.0f;
 static volatile float s_offset_sum_dps = 0.0f;  /* ゼロ点を測っているあいだの合計 */
+static volatile float s_accel_x_offset_mps2 = 0.0f;     /* 横の加速度 X のゼロ点 */
+static volatile float s_offset_sum_accel_x_mps2 = 0.0f; /* 横の加速度 X のゼロ点を測っているあいだの合計 */
 static volatile int s_offset_count = 0;         /* ゼロ点を測った回数 */
 static volatile bool s_offset_ready = false;
 static uint8_t s_who_am_i = 0;                   /* 起動時に読んだ WHO_AM_I の値（動作確認用） */
@@ -132,13 +137,15 @@ bool imu_init(void)
   return true;
 }
 
-/* ゼロ点を測っているあいだに呼ぶ。読んだ角速度を足していき、決めた回数になったら平均をゼロ点にする */
-static void measure_offset(float raw_dps)
+/* ゼロ点を測っているあいだに呼ぶ。読んだ角速度と横の加速度を足していき、決めた回数になったら平均をゼロ点にする */
+static void measure_offset(float raw_dps, float raw_accel_x_mps2)
 {
   s_offset_sum_dps = s_offset_sum_dps + raw_dps;
+  s_offset_sum_accel_x_mps2 = s_offset_sum_accel_x_mps2 + raw_accel_x_mps2;
   s_offset_count = s_offset_count + 1;
   if (s_offset_count >= OFFSET_SAMPLE_COUNT) {
     s_gyro_offset_dps = s_offset_sum_dps / OFFSET_SAMPLE_COUNT;
+    s_accel_x_offset_mps2 = s_offset_sum_accel_x_mps2 / OFFSET_SAMPLE_COUNT;
     s_angle_deg = 0.0f;
     s_offset_ready = true;
   }
@@ -152,8 +159,10 @@ static void measure_offset(float raw_dps)
 void imu_start_offset_measure(void)
 {
   s_offset_sum_dps = 0.0f;
+  s_offset_sum_accel_x_mps2 = 0.0f;
   s_offset_count = 0;
   s_gyro_z_dps = 0.0f;
+  s_accel_x_mps2 = 0.0f;
   s_offset_ready = false;
 }
 
@@ -184,13 +193,15 @@ void imu_update(void)
 
   /* receive[0] は番号を送っているあいだのもの。[1][2] 角速度 Z、[3][4] 加速度 X、[5][6] 加速度 Y */
   float raw_dps = GYRO_Z_SIGN * to_signed(receive[1], receive[2]) * GYRO_DPS_PER_LSB;
-  s_accel_x_mps2 = to_signed(receive[3], receive[4]) * ACCEL_MPS2_PER_LSB;
+  float raw_accel_x_mps2 = to_signed(receive[3], receive[4]) * ACCEL_MPS2_PER_LSB;
   s_accel_y_mps2 = to_signed(receive[5], receive[6]) * ACCEL_MPS2_PER_LSB;
 
   if (!s_offset_ready) {
-    measure_offset(raw_dps);
+    measure_offset(raw_dps, raw_accel_x_mps2);
     return;
   }
+
+  s_accel_x_mps2 = raw_accel_x_mps2 - s_accel_x_offset_mps2;
 
   /* ゼロ点を引いてから、倍率のずれを直す（config/robot_params.h の GYRO_SCALE。モード6 No.7 で測る） */
   s_gyro_z_dps = (raw_dps - s_gyro_offset_dps) * GYRO_SCALE;
@@ -228,7 +239,7 @@ float imu_get_angle_deg(void)
   return s_angle_deg;
 }
 
-/* 加速度 X [m/s²] */
+/* 横の加速度 X [m/s²]（ゼロ点を引いたもの。どちら向きが + かは、ターンのログで確かめる） */
 float imu_get_accel_x_mps2(void)
 {
   return s_accel_x_mps2;

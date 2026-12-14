@@ -658,6 +658,12 @@ static void record_log(void)
     values.phase = LOG_PHASE_PIVOT;
   } else if (trajectory_get_kind() == TRAJECTORY_SLALOM) {
     values.phase = LOG_PHASE_TURN;
+    /* スラロームのあいだは、横壁制御の P 項・D 項の列（ターン中は補正に使っていない）に、IMU の横の加速度 X [m/s²] を入れる
+     * （wall_p と wall_out の列。wall_d は 0。logs/README.md）。2026-12-14 から。
+     * 横の加速度 ÷ 角速度 [rad/s] が、床の上の本当の速さになる。エンコーダの速さとくらべて、大回り 180° が内側を回るのは
+     * タイヤが空回りしているからかを確かめる（config/turn_params.h のコメント。計算は tools/turn_speed.py） */
+    values.wall_p = imu_get_accel_x_mps2();
+    values.wall_d = 0.0f;
   } else {
     values.phase = LOG_PHASE_STRAIGHT;
   }

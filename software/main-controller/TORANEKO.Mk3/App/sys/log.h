@@ -48,7 +48,7 @@ typedef struct {
   float wall_dist_right_mm;  /* 右の壁までの距離 [mm]（前壁合わせのあいだは右前から求めた前の壁までの距離） */
   int wall_used;             /* 横壁制御に使った壁（1 左、2 右、3 両方、0 なし） */
   float wall_error;          /* 横壁制御の誤差 */
-  float wall_p;              /* 横壁制御の P 項 */
+  float wall_p;              /* 横壁制御の P 項（スラロームのあいだは IMU の横の加速度 [m/s²]。ctrl/control.c の record_log()） */
   float wall_d;              /* 横壁制御の D 項 */
   float voltage_left_v;      /* 左のモーターにかけた電圧 [V] */
   float voltage_right_v;     /* 右のモーターにかけた電圧 [V] */

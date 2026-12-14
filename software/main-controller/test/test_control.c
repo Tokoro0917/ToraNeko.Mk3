@@ -106,6 +106,12 @@ float imu_get_accel_y_mps2(void)
   return 0.0f;
 }
 
+/* 横の加速度（ターン中の走行ログに残すだけなので、テストでは 0） */
+float imu_get_accel_x_mps2(void)
+{
+  return 0.0f;
+}
+
 static float s_last_left_v = 0.0f;   /* 最後にモーターにかけた電圧（左） */
 static float s_last_right_v = 0.0f;  /* 最後にモーターにかけた電圧（右） */
 void motor_set_voltage(float left_v, float right_v)
