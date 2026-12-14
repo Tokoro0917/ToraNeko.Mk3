@@ -482,6 +482,11 @@ void adjust_print_last_result(void)
   s_result_print_output_count = s_output_count;
 }
 
+/* 調整の動きの結果を消す：このテストでは何もしない */
+void adjust_forget_last_result(void)
+{
+}
+
 /* U ターン：走らずに、呼ばれたことを覚える */
 void adjust_uturn(void)
 {

@@ -218,6 +218,8 @@ static void select_mode(void)
  * 既知区間加速なしの未知壁探索（EXPLORE_UNKNOWN_WALLS）と全面探索（EXPLORE_FULL）は、2026-12-14 にモードから外した */
 static void run_explore(int number)
 {
+  adjust_forget_last_result();  /* 前に走らせた調整の動きの結果が、探索のログといっしょに出ないように消す */
+
   explore_type_t type = EXPLORE_ROUND_TRIP;
   if (number == 2) {
     type = EXPLORE_ONE_WAY;
@@ -247,6 +249,8 @@ static void run_explore(int number)
 /* 最短走行をする（No. で直進の速さを選ぶ） */
 static void run_shortest(int number)
 {
+  adjust_forget_last_result();  /* 探索と同じ */
+
   shortest_result_t result = shortest_run(number, goal_get_x(), goal_get_y());
 
   if (result == SHORTEST_RESULT_DONE) {
