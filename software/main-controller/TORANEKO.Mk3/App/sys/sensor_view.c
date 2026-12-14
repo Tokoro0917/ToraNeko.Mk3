@@ -63,7 +63,7 @@ void sensor_view_run(void)
     show_walls();
     if (timebase_get_ms() >= next_print_ms) {
       print_sensors();
-      next_print_ms = next_print_ms + PRINT_INTERVAL_MS;
+      next_print_ms = timebase_get_ms() + PRINT_INTERVAL_MS;  /* 出すのが遅れても、まとめて何行も出さないように、今から数える */
     }
     ui_wait_ms(UI_POLL_MS);
   }
@@ -79,7 +79,7 @@ void sensor_view_distance_run(void)
     show_walls();
     if (timebase_get_ms() >= next_print_ms) {
       print_distances();
-      next_print_ms = next_print_ms + PRINT_INTERVAL_MS;
+      next_print_ms = timebase_get_ms() + PRINT_INTERVAL_MS;  /* 出すのが遅れても、まとめて何行も出さないように、今から数える */
     }
     ui_wait_ms(UI_POLL_MS);
   }

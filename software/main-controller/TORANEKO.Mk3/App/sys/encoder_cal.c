@@ -253,12 +253,17 @@ void encoder_cal_run(void)
   printf("Encoder calibration: %.2f V\r\n", CAL_VOLTAGE_V);
   motor_set_voltage(-CAL_VOLTAGE_V, CAL_VOLTAGE_V);  /* 左右とも、読んだ角度が増える向き */
   ui_wait_ms(SPIN_UP_MS);
+  /* エラーの数は電源を入れてからの合計なので、測る前の数を覚えておき、測ったあいだに増えた分だけを出す */
+  uint32_t left_errors_before = encoder_get_left_error_count();
+  uint32_t right_errors_before = encoder_get_right_error_count();
   record_samples();
   motor_stop();
 
   bool left_ok = make_table(s_left_samples, true, "L", "ENCODER_LEFT_CORRECTION");
   bool right_ok = make_table(s_right_samples, false, "R", "ENCODER_RIGHT_CORRECTION");
-  printf("Errors: L=%lu R=%lu\r\n", encoder_get_left_error_count(), encoder_get_right_error_count());
+  uint32_t left_errors = encoder_get_left_error_count() - left_errors_before;
+  uint32_t right_errors = encoder_get_right_error_count() - right_errors_before;
+  printf("Errors while measuring: L=%lu R=%lu\r\n", left_errors, right_errors);
 
   if (left_ok && right_ok) {
     ui_signal_ok();

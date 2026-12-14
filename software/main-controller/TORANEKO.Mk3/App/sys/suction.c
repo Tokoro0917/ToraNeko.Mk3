@@ -11,6 +11,7 @@
 
 #include "config/run_params.h"
 #include "drv/fan.h"
+#include "sys/failsafe.h"
 #include "sys/ui.h"
 
 #define SUCTION_RAMP_STEPS 10  /* 吸引を上げるときの段の数 */
@@ -19,6 +20,11 @@
 void suction_ramp_up_to(float voltage_v)
 {
   for (int i = 1; i <= SUCTION_RAMP_STEPS; i++) {
+    /* 上げている途中でフェイルセーフで止まったら（ファンも止められている）、もう上げない（2026-12-14） */
+    if (failsafe_is_stopped()) {
+      fan_stop();
+      return;
+    }
     fan_set_voltage(voltage_v * i / SUCTION_RAMP_STEPS);
     ui_wait_ms(SUCTION_RAMP_MS / SUCTION_RAMP_STEPS);
   }

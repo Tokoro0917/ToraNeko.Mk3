@@ -37,7 +37,7 @@
  */
 #include "ctrl/wall_dist.h"
 
-/* ---- 左前（FL）の表（2026-11-03 に測った。52mm まで左右の壁なし、58mm から左右の壁あり） ---- */
+/* ---- 左前（FL）の表（2026-11-03 に測った。52mm まで左右の壁なし、67mm から左右の壁あり〈測ったときは 58mm。上の +9mm 直したもの〉） ---- */
 #define FRONT_LEFT_POINT_COUNT 12
 static const float FRONT_LEFT_MM[FRONT_LEFT_POINT_COUNT] = {34, 40, 46, 52, 67, 73, 79, 85, 91, 97, 103, 109};
 static const int32_t FRONT_LEFT_VALUE[FRONT_LEFT_POINT_COUNT] = {3460, 3367, 3240, 2941, 1845, 1417, 1084, 954, 807, 755, 660, 576};
@@ -52,7 +52,7 @@ static const int32_t LEFT_VALUE[LEFT_POINT_COUNT] = {2560, 2020, 1600, 1270, 107
 static const float RIGHT_MM[RIGHT_POINT_COUNT] = {28, 34, 40, 46, 52, 58, 64};
 static const int32_t RIGHT_VALUE[RIGHT_POINT_COUNT] = {1775, 1255, 975, 905, 645, 530, 362};
 
-/* ---- 右前（FR）の表（2026-11-03 に測った。52mm まで左右の壁なし、58mm から左右の壁あり） ---- */
+/* ---- 右前（FR）の表（2026-11-03 に測った。52mm まで左右の壁なし、67mm から左右の壁あり〈測ったときは 58mm。上の +9mm 直したもの〉） ---- */
 #define FRONT_RIGHT_POINT_COUNT 12
 static const float FRONT_RIGHT_MM[FRONT_RIGHT_POINT_COUNT] = {34, 40, 46, 52, 67, 73, 79, 85, 91, 97, 103, 109};
 static const int32_t FRONT_RIGHT_VALUE[FRONT_RIGHT_POINT_COUNT] = {3490, 3398, 3287, 3138, 2106, 1782, 1533, 1303, 1159, 1130, 1012, 920};
