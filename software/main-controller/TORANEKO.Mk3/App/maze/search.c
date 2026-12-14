@@ -97,6 +97,9 @@ static bool has_unknown_wall(int x, int y)
 /* (x, y) が目的地か（長方形の範囲の中か。全面探索なら、まだ見ていない壁があって、塞いでいない区画か） */
 bool search_is_in_target(int x, int y)
 {
+  if (!maze_is_inside(x, y)) {
+    return false;  /* 迷路の外（s_dead_end の外を読まないように。2026-12-14 のレビューで足した） */
+  }
   if (s_target_unknown_cells) {
     if (s_dead_end[x][y]) {
       return false;  /* 行き止まりとして塞いだ区画は、見に行かない */

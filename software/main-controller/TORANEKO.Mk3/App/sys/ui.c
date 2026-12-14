@@ -207,7 +207,7 @@ void ui_forget_tire_rotation(void)
 }
 
 /* 回転量 rest [カウント] が何段ぶんか。前に回したら正、後ろに回したら負。
- * 1 段に足りない分は数えない（C の割り算は、0 の方へ切り捨てる。例：-350 / 300 = -1） */
+ * 1 段に足りない分は数えない（C の割り算は、0 の方へ切り捨てる。例：1 段 8192 カウントなら -9000 / 8192 = -1） */
 static int steps_in(int32_t rest)
 {
   return rest / UI_TIRE_COUNT_PER_STEP;
