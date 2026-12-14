@@ -56,7 +56,9 @@
 #define ERROR_FLAG     0x4000         /* 受け取った 16 ビットの、エラーの印のビット */
 #define ANGLE_MASK     0x3FFF         /* 受け取った 16 ビットの、角度の部分（下の 14 ビット） */
 #define HALF_REV_COUNT 8192           /* 半回転のカウント数 */
-#define SPI_TIMEOUT_MS 1              /* SPI のやり取りを待つ上限 [ms] */
+/* SPI のやり取りを待つ上限 [ms]。HAL は「HAL_GetTick() − 始めた時刻 >= 上限」で調べるので、1 にすると、やり取りの途中で
+ * 1ms の区切り（SysTick）をまたいだだけで失敗になる（起動時など、割り込みの外から呼んだとき。2026-12-13 の見直しで 1 → 2） */
+#define SPI_TIMEOUT_MS 2
 
 typedef enum {
   ENCODER_LEFT = 0,

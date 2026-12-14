@@ -76,8 +76,23 @@ static bool is_fixed_wall(int x, int y, direction_t dir)
   return false;
 }
 
+/* (x, y) の dir 側の壁が、規則で必ず開いている壁か（スタート区画の北。スタートの向きは北で、北は必ず開いている）。
+ * 帰りに (0,1) で前や横の壁を 1 回読み間違えて「あり」にすると、スタートへ戻る道がなくなり、探索も最短走行も
+ * できなくなるので、外周と同じように守る（2026-12-13 の見直し） */
+static bool is_fixed_open_wall(int x, int y, direction_t dir)
+{
+  if (x == 0 && y == 0 && dir == DIR_NORTH) {
+    return true;  /* スタート区画の北 */
+  }
+  if (x == 0 && y == 1 && dir == DIR_SOUTH) {
+    return true;  /* 同じ壁を (0,1) から見たもの */
+  }
+  return false;
+}
+
 /* 壁の状態を書き込む。隣の区画から見た同じ壁も一緒に書き込む。
- * 規則で必ずある壁（外周、スタート区画の東）は、何を書き込もうとしても「あり」のまま */
+ * 規則で必ずある壁（外周、スタート区画の東）は、何を書き込もうとしても「あり」のまま。
+ * 規則で必ず開いている壁（スタート区画の北）は、何を書き込もうとしても「なし」のまま */
 void maze_map_set_wall(int x, int y, direction_t dir, wall_state_t state)
 {
   if (!maze_is_inside(x, y)) {
@@ -86,6 +101,9 @@ void maze_map_set_wall(int x, int y, direction_t dir, wall_state_t state)
 
   if (is_fixed_wall(x, y, dir)) {
     state = WALL_EXIST;
+  }
+  if (is_fixed_open_wall(x, y, dir)) {
+    state = WALL_NONE;
   }
 
   int next_x = maze_next_x(x, dir);

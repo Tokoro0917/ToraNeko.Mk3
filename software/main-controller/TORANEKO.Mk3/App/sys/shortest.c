@@ -3,7 +3,7 @@
  * 最短走行（モード1。MODES.md）
  *
  * RAM の迷路で、スタートからゴールまでの最短経路を作り、その経路のとおりに走って、ゴールの区画で止まる。
- * まだ見ていない壁は「ある」とみなす。No. で走り方と速さを選ぶ（config/run_params.h の SHORTEST1〜5）。
+ * まだ見ていない壁は「ある」とみなす。No. で走り方と速さを選ぶ（config/run_params.h の SHORTEST1〜12）。
  *
  * ■ No.1〜3：曲がるところは、探索と同じ小回りだけ
  *   1. 経路を作る（maze/path.c の path_make_shortest_small_turn()）
@@ -62,7 +62,7 @@
  * 直進・斜めの直進の加速度は、No. ごとに決めた値（config/run_params.h の SHORTEST*_ACCEL_MM_S2）と、
  * その No. の吸引の電圧から出した「タイヤが滑らない加速度」（グリップの上限。grip_accel_limit_mm_s2()）の小さいほうにする。
  * 吸引を強くすると上限が上がり、弱くすると下がる（式と値は config/run_params.h の「グリップの上限」）。
- * 今の値では、No.3（3000mm/s²、吸引なし）だけが上限の約 2880mm/s² で抑えられ、No.4〜12（5.0V で上限 約 17300mm/s²）は決めた値のまま。
+ * 今の値では、No.3（3000mm/s²、吸引なし）だけが上限の約 2880mm/s² で抑えられ、No.4〜12（No.4〜8 は 5.0V で上限 約 17300、No.9〜12 は 7.0V で上限 約 21700mm/s²）は決めた値のまま。
  * 速くするときは、さらにモーターが出せる加速度でも抑えられる（ctrl/trajectory.c）
  *
  * ■ スタートの位置
@@ -675,7 +675,7 @@ static void turn_back_at_goal(void)
   }
 
   /* 1. 止まった区画の壁を見る（まだ、入ってきた向きを向いている） */
-  bool wall_front = wall_ctrl_has_wall_front();
+  bool wall_front = wall_ctrl_has_wall_front_at_center();
   bool wall_left = wall_ctrl_has_wall_left();
   bool wall_right = wall_ctrl_has_wall_right();
 

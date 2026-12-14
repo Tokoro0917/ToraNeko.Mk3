@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 bool wall_ctrl_has_wall_front(void);
+bool wall_ctrl_has_wall_front_at_center(void);  /* 区画のまん中で止まっているとき用 */
 bool wall_ctrl_has_wall_left(void);
 bool wall_ctrl_has_wall_right(void);
 bool wall_ctrl_is_hand_front(void);

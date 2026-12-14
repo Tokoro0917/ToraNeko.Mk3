@@ -18,6 +18,9 @@
 #ifndef SYS_EXPLORE_H
 #define SYS_EXPLORE_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
 /* 探索の走り方 */
 typedef enum {
   EXPLORE_ROUND_TRIP,     /* 往復 */
@@ -38,5 +41,7 @@ typedef enum {
 } explore_result_t;
 
 explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int goal_width, int goal_height);
+bool explore_was_time_up(void);
+uint32_t explore_time_limit_ms(void);
 
 #endif /* SYS_EXPLORE_H */

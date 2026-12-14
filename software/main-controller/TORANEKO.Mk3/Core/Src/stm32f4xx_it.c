@@ -22,6 +22,9 @@
 #include "stm32f4xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "drv/fan.h"
+#include "drv/motor.h"
+#include "tim.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -52,6 +55,22 @@
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+/* 故障（HardFault など）で止まるときに、モーターと吸引ファンを止める。
+ * 故障の割り込みは、このあと while (1) でずっと止まったままになる。何もしないと、PWM（タイマー）はその瞬間の出力のまま
+ * 動き続けるので、走っている途中なら、モーターとファンが回ったままになる（2026-12-13 の見直し）。
+ * motor_stop()・fan_stop() は、タイマーの比較の値を書きかえるだけなので、故障のあとでも呼べる。
+ * ただし、タイマーの初期化（MX_TIM4_Init()・MX_TIM2_Init()）の前は、htim4・htim2 の中身（Instance）が空なので呼ばない
+ * （そのときは、まだ出力も出ていない） */
+static void stop_outputs_on_fault(void)
+{
+  if (htim4.Instance != NULL) {
+    motor_stop();
+  }
+  if (htim2.Instance != NULL) {
+    fan_stop();
+  }
+}
+
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
@@ -72,7 +91,7 @@ extern UART_HandleTypeDef huart1;
 void NMI_Handler(void)
 {
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
-
+  stop_outputs_on_fault();
   /* USER CODE END NonMaskableInt_IRQn 0 */
   /* USER CODE BEGIN NonMaskableInt_IRQn 1 */
    while (1)
@@ -87,7 +106,7 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-
+  stop_outputs_on_fault();
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {
@@ -102,7 +121,7 @@ void HardFault_Handler(void)
 void MemManage_Handler(void)
 {
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
-
+  stop_outputs_on_fault();
   /* USER CODE END MemoryManagement_IRQn 0 */
   while (1)
   {
@@ -117,7 +136,7 @@ void MemManage_Handler(void)
 void BusFault_Handler(void)
 {
   /* USER CODE BEGIN BusFault_IRQn 0 */
-
+  stop_outputs_on_fault();
   /* USER CODE END BusFault_IRQn 0 */
   while (1)
   {
@@ -132,7 +151,7 @@ void BusFault_Handler(void)
 void UsageFault_Handler(void)
 {
   /* USER CODE BEGIN UsageFault_IRQn 0 */
-
+  stop_outputs_on_fault();
   /* USER CODE END UsageFault_IRQn 0 */
   while (1)
   {

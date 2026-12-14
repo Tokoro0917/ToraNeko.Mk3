@@ -1,6 +1,6 @@
 /*
  * goal.c
- * ゴールの位置（MODES.md のモード7 No.14）。Flash に保存し、電源を入れたときに読む
+ * ゴールの位置（MODES.md のモード7 No.14）と、大会の迷路の大きさ（No.13）。Flash に保存し、電源を入れたときに読む
  */
 #include "sys/goal.h"
 
@@ -9,6 +9,9 @@
 /* 今のゴールの左下の区画 */
 static int s_goal_x = GOAL_DEFAULT_X;
 static int s_goal_y = GOAL_DEFAULT_Y;
+
+/* 今の大会の迷路の大きさ（CONTEST_SIZE_16 か CONTEST_SIZE_32） */
+static int s_contest_size = CONTEST_SIZE_DEFAULT;
 
 /* 電源を入れたときに呼ぶ。Flash に保存したゴールを読む。
  * 保存したことがない、または値がおかしいときは、基準のゴール（goal.h の GOAL_DEFAULT_X・Y）にする */
@@ -25,6 +28,9 @@ void goal_init(void)
     s_goal_x = GOAL_DEFAULT_X;
     s_goal_y = GOAL_DEFAULT_Y;
   }
+
+  /* 大会の迷路の大きさ（保存したことがなければ、flash_load_contest_size() が 16 を返す） */
+  s_contest_size = flash_load_contest_size();
 }
 
 /* 今のゴールの左下の区画の x */
@@ -66,4 +72,22 @@ bool goal_set(int goal_x, int goal_y)
   s_goal_y = goal_y;
   flash_save_goal(goal_x, goal_y);
   return true;
+}
+
+/* 今の大会の迷路の大きさ（CONTEST_SIZE_16 か CONTEST_SIZE_32） */
+int goal_get_contest_size(void)
+{
+  return s_contest_size;
+}
+
+/* 大会の迷路の大きさを contest_size にして、Flash に保存する。CONTEST_SIZE_32 でなければ CONTEST_SIZE_16 にする。
+ * Flash に書いているあいだは CPU が止まるので、モーターを止めているときに呼ぶ */
+void goal_set_contest_size(int contest_size)
+{
+  if (contest_size == CONTEST_SIZE_32) {
+    s_contest_size = CONTEST_SIZE_32;
+  } else {
+    s_contest_size = CONTEST_SIZE_16;
+  }
+  flash_save_contest_size(s_contest_size);
 }

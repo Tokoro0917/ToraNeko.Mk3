@@ -61,7 +61,8 @@
  *      タイヤを机にこすりつけたりしない）
  *
  * ■ モード6 No.2 壁に沿って直進（adjust_straight_along_wall）
- * 区画のまん中から 4 区画（360mm）を、探索の速さ（300mm/s）で、横の壁に沿って走る補正を入れて走って止まる。
+ * No.1 と同じく、スタート区画にお尻を後ろの壁に付けて置き、4 区画目のまん中まで（280mm）を、探索の速さ（300mm/s）で、
+ * 横の壁に沿って走る補正を入れて走って止まる（作者の通路は 4 区画なので、360mm だと前の壁に当たる）。
  *   - 左右に壁がある通路で、少し左か右に寄せて（または少し斜めに）置いて走らせ、まん中に戻るかを見る
  *   - 走行ログの wall_err（ずれ）、wall_p・wall_d（P・D の分）、w_target（補正を足した目標の角速度）で、
  *     config/ctrl_gains.h の WALL_KP・WALL_KD を合わせる
@@ -507,7 +508,7 @@ void adjust_slalom_90(void)
   signal_end();
 }
 
-/* モード6 No.2 壁に沿って直進：区画のまん中から 4 区画を、横の壁に沿って走る補正を入れて、探索の速さで走って止まる */
+/* モード6 No.2 壁に沿って直進：スタート区画から 4 区画目のまん中まで（280mm）を、横の壁に沿って走る補正を入れて、探索の速さで走って止まる */
 void adjust_straight_along_wall(void)
 {
   imu_remeasure_offset();  /* ジャイロのゼロ点を測り直す（約 0.5 秒） */
@@ -531,6 +532,7 @@ void adjust_straight_along_wall(void)
  * その場で 180° 回って、元の区画のまん中まで戻って止まる（探索の U ターンと同じ動き。ctrl/run.c を使う） */
 void adjust_uturn(void)
 {
+  s_result.kind = RESULT_NONE;  /* RESULT は出さない動き。前に走らせた動きの結果が、この動きの結果のように出ないように消す */
   imu_remeasure_offset();  /* ジャイロのゼロ点を測り直す（約 0.5 秒） */
   log_start(UTURN_LOG_INTERVAL_MS);
   /* 今の向きを迷路の向きの基準にして、制御を始める（run_search_go_from_center() は control_restart() で、基準を
@@ -552,6 +554,7 @@ void adjust_uturn(void)
 /* モード2 No.4 壁合わせだけ：区画のまん中で、前の壁で位置と向きを直して止まる */
 void adjust_front_align(void)
 {
+  s_result.kind = RESULT_NONE;  /* RESULT は出さない動き（adjust_uturn() と同じ） */
   imu_remeasure_offset();
   log_start(ALIGN_LOG_INTERVAL_MS);
   control_set_wall_control(false);

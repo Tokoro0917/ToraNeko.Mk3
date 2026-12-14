@@ -26,8 +26,11 @@
  * ■ 全面探索（No.5・6。2026-11-21。作者の依頼）
  * ゴールに着いたら、まだ見ていない壁がある区画を全部目的地にして（search_set_target_unknown_cells()）、足立法で
  * いちばん近いところへ進むのを繰り返す（run_full_search()）。行けるところがなくなったら、止まらずにスタートへ戻る。
+ * 3 方向が壁の区画（行き止まり）は塞いで見に行かない。塞ぐと、となりも行き止まりになることがあり、連鎖する
+ * （2026-12-14。作者の依頼。maze/search.c の先頭のコメントの「行き止まりを塞ぐ」）。ゴールとスタートは塞がない。
  * 未知壁探索と違ってダイクストラを使わないので、止まって計算することはない（止まるのは U ターンと横壁合わせのときだけ）。
- * 時間を使いすぎないように、動く回数が FULL_SEARCH_MAX_MOVES（config/run_params.h）になったら、そこでやめてスタートへ戻る。
+ * 時間を使いすぎないように、探索の時間の上限（下の「時間で帰る」）をこえたら、そこでやめてスタートへ戻る
+ * （動く回数の上限 FULL_SEARCH_MAX_MOVES は、2026-12-14 に作者の依頼でなくした）。
  *
  * ■ 既知区間加速（No.4・6。2026-10-27 に追加）
  * 走っているとき（行き・未知壁を見に行くあいだ・帰り）、今いる区画から先に「見たことのある区画をまっすぐ進む」が 2 区画以上続くなら、
@@ -41,6 +44,17 @@
  * 動く前に、その区画のまん中で止まり、近すぎた側の壁で位置と向きを直す（run_search_align_to_side()）。
  * 直したあとは止まっているので、次の動きは、まん中からの発進になる（行き先の決め方は変わらない）。
  *
+ * ■ 時間で帰る（2026-12-14。作者の依頼）
+ * 探索を始めて（explore_run() を呼んで）から時間の上限（config/run_params.h。ふつうの大会〈16×16〉は EXPLORE_TIME_LIMIT_16_MS の 3 分、
+ * 全日本〈32×32〉は EXPLORE_TIME_LIMIT_32_MS の 6 分。どちらかはモード7 No.13 で選ぶ。sys/goal.c）たったら、ほかの目的地をやめて、
+ * スタートだけを目的地にして帰ってくる（大会の持ち時間を使いきらないため）。時間を見るのは、次の 3 か所の、1 区画ごと
+ * （区画の入口の辺に着いたとき）：
+ *   - 行き（ゴールへ向かっているあいだ）：ゴールに着いていなくても帰る（片道〈No.2〉も、ゴールで止まらずにスタートへ帰る）
+ *   - 未知壁探索のあいだ
+ *   - 全面探索のあいだ
+ * 帰り道（スタートへ向かっているあいだ）は時間を見ない（必ずスタートまで戻って、迷路を保存する）。
+ * 時間で帰ったときも、結果は「うまくいった」（EXPLORE_RESULT_DONE）にする。スタートに戻ったときの止まり方・保存も同じ。
+ *
  * ■ Flash への保存（MODES.md の 5）
  *   - スタートに戻ったとき、片道でゴールに止まったとき
  *   - フェイルセーフで止まったとき（最後に壁を記録した 5 区画ぶんを、記録する前の状態に戻してから）
@@ -51,10 +65,12 @@
 
 #include "config/run_params.h"
 #include "ctrl/run.h"
+#include "drv/timebase.h"
 #include "ctrl/wall_ctrl.h"
 #include "maze/maze_map.h"
 #include "maze/search.h"
 #include "sys/failsafe.h"
+#include "sys/goal.h"
 #include "sys/flash.h"
 
 /* 1 つの区間（行き、未知壁探索、帰り）で、これだけ動いても終わらなければ、おかしいとみなしてやめる。
@@ -68,7 +84,41 @@ static int s_y = 0;
 static direction_t s_dir = DIR_NORTH;
 static bool s_stopped = true;
 
-static bool s_use_known = false;  /* 既知区間加速をするか（No.4 のときだけ true） */
+static bool s_use_known = false;  /* 既知区間加速をするか（No.4・6 のときだけ true） */
+
+/* 時間で帰る（先頭のコメントの「時間で帰る」） */
+static uint32_t s_start_ms = 0;      /* 探索を始めた時刻 [ms] */
+static uint32_t s_limit_ms = 0;      /* この探索の時間の上限 [ms]（0 なら時間では帰らない） */
+static bool s_watch_time = false;    /* 今、時間を見ているか（行き・未知壁探索・全面探索のあいだ true、帰り道は false） */
+static bool s_time_up = false;       /* 時間の上限をこえて、帰ることにしたか */
+
+/* 選んである大会の迷路の大きさ（モード7 No.13）での、探索の時間の上限 [ms]（config/run_params.h） */
+uint32_t explore_time_limit_ms(void)
+{
+  if (goal_get_contest_size() == CONTEST_SIZE_32) {
+    return EXPLORE_TIME_LIMIT_32_MS;
+  }
+  return EXPLORE_TIME_LIMIT_16_MS;
+}
+
+/* 時間の上限をこえたか。こえていたら、帰ることにする（s_time_up を true にする）。
+ * 時間を見ていないとき（帰り道）と、上限が 0 のときは、いつも false */
+static bool time_is_up(void)
+{
+  if (!s_watch_time) {
+    return false;
+  }
+  if (s_limit_ms == 0) {
+    return false;
+  }
+  /* uint32_t の引き算なので、時刻の数が一周して 0 に戻っても（約 49 日）、たった時間は正しく出る */
+  uint32_t elapsed_ms = timebase_get_ms() - s_start_ms;
+  if (elapsed_ms >= s_limit_ms) {
+    s_time_up = true;
+    return true;
+  }
+  return false;
+}
 
 /* ---------------------------------------------------------------------------
  * 1 区画ぶんの動き
@@ -236,12 +286,16 @@ static bool align_if_too_close(void)
 
 /* 目的地（search_set_target() で決めた範囲）に着くまで、足立法で 1 区画ずつ走る。
  * 今いる区画の壁は、記録してあること。止まっているところから始めてもよい。
- * 着いたら EXPLORE_RESULT_DONE（その区画の入口の辺にいて、止まらない） */
+ * 着いたら EXPLORE_RESULT_DONE（その区画の入口の辺にいて、止まらない）。
+ * 時間を見ているとき（行き）は、時間の上限をこえたら、着いていなくても EXPLORE_RESULT_DONE を返す（s_time_up が true） */
 static explore_result_t run_to_target(void)
 {
   for (int move_count = 0; move_count < MOVE_LIMIT; move_count++) {
     if (search_is_in_target(s_x, s_y)) {
       return EXPLORE_RESULT_DONE;
+    }
+    if (time_is_up()) {
+      return EXPLORE_RESULT_DONE;  /* 時間で帰る（先頭のコメント）。止まらずに、このあとスタートへ向かう */
     }
 
     if (align_if_too_close() && failsafe_is_stopped()) {
@@ -297,6 +351,9 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
   }
 
   for (int move_count = 0; move_count < MOVE_LIMIT; move_count++) {
+    if (time_is_up()) {
+      return EXPLORE_RESULT_DONE;  /* 時間で帰る（先頭のコメント）。止まらずに（止まっていればそのまま）、このあとスタートへ向かう */
+    }
     int cell_x;
     int cell_y;
     direction_t wall_dir;
@@ -366,11 +423,16 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
 
 /* 全面探索（先頭のコメント）。ゴールの区画の入口の辺に着いたところから呼ぶ。
  * まだ見ていない壁がある区画のうち、いちばん近いところへ進むのを繰り返す。行けるところがなくなったか、
- * FULL_SEARCH_MAX_MOVES 回動いたら、EXPLORE_RESULT_DONE を返す（止まらない。このあと、そのままスタートへ戻る） */
-static explore_result_t run_full_search(void)
+ * 時間の上限をこえたら、EXPLORE_RESULT_DONE を返す（止まらない。このあと、そのままスタートへ戻る）。
+ * 動く回数は、ほかの区間と同じく MOVE_LIMIT までにしておく（壁の読み間違いで回り続けないための、念のための上限）。
+ * goal_x・goal_y・goal_width・goal_height はゴールの範囲（行き止まりでも塞がない） */
+static explore_result_t run_full_search(int goal_x, int goal_y, int goal_width, int goal_height)
 {
-  search_set_target_unknown_cells();
-  for (int move_count = 0; move_count < FULL_SEARCH_MAX_MOVES; move_count++) {
+  search_set_target_unknown_cells(goal_x, goal_y, goal_width, goal_height);  /* ゴールの区画は、行き止まりでも塞がない */
+  for (int move_count = 0; move_count < MOVE_LIMIT; move_count++) {
+    if (time_is_up()) {
+      return EXPLORE_RESULT_DONE;  /* 時間で帰る（先頭のコメント）。止まらずに、このあとスタートへ向かう */
+    }
     if (align_if_too_close() && failsafe_is_stopped()) {
       return EXPLORE_RESULT_FAILSAFE;
     }
@@ -396,12 +458,18 @@ static explore_result_t run_full_search(void)
 
 /* 途中で終わったときの後始末をして、result をそのまま返す。
  * フェイルセーフで止まったときは、最後に壁を記録した 5 区画ぶんを戻してから、迷路を Flash に保存する
- * （ぶつかる直前に読み間違えたかもしれない壁を残さないため。モーターは止まっている） */
+ * （ぶつかる直前に読み間違えたかもしれない壁を残さないため。モーターは止まっている）。
+ * 道がなくなって止まったときも、最後の 5 区画ぶんを戻す（2026-12-14。道がなくなったのは、壁を読み間違えて
+ * 「ある」としたからかもしれない。戻さないと、続けて最短走行や探索をしたときに、その壁を信じてしまう）。
+ * こちらは保存しない（Flash に残っているのは、前に保存した迷路のまま） */
 static explore_result_t finish_early(explore_result_t result)
 {
   if (result == EXPLORE_RESULT_FAILSAFE) {
     maze_map_undo_recent_cells();
     flash_save_maze();
+  }
+  if (result == EXPLORE_RESULT_NO_ROUTE) {
+    maze_map_undo_recent_cells();
   }
   return result;
 }
@@ -447,6 +515,12 @@ static explore_result_t finish_at_start(void)
  * 探索走行
  * ------------------------------------------------------------------------- */
 
+/* 最後の探索で、時間の上限をこえて帰ってきたか（先頭のコメントの「時間で帰る」。PC のテストで使う） */
+bool explore_was_time_up(void)
+{
+  return s_time_up;
+}
+
 /* 探索走行をする。機体をスタート区画に北向きに置いてから呼ぶ。走り終わるまで戻ってこない。
  * type で走り方を選ぶ（explore.h）。ゴールは、左下の区画 (goal_x, goal_y) と幅・高さ [区画] */
 explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int goal_width, int goal_height)
@@ -467,6 +541,12 @@ explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int go
   /* この走行で記録した壁だけを、フェイルセーフのときに戻すようにする */
   maze_map_clear_recent_cells();
 
+  /* ここから時間を数える（先頭のコメントの「時間で帰る」） */
+  s_start_ms = timebase_get_ms();
+  s_limit_ms = explore_time_limit_ms();  /* 大会の迷路の大きさ（モード7 No.13）で決まる */
+  s_watch_time = true;
+  s_time_up = false;
+
   /* 1. スタート区画から走り出し、北隣の区画 (0, 1) の入口の辺まで進む */
   run_search_start();
   s_x = 0;
@@ -485,13 +565,15 @@ explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int go
     return finish_early(result);
   }
 
+  /* 時間で帰ることにしたとき（行きで、ゴールに着く前に時間をこえた）は、3〜4b をとばして、5 の帰りへ進む */
+
   /* 3. 片道：ゴールの区画の真ん中で止まって終わり */
-  if (type == EXPLORE_ONE_WAY) {
+  if (type == EXPLORE_ONE_WAY && !s_time_up) {
     return finish_done();
   }
 
   /* 4. 未知壁探索 */
-  if (type == EXPLORE_UNKNOWN_WALLS) {
+  if (type == EXPLORE_UNKNOWN_WALLS && !s_time_up) {
     result = scan_unknown_walls(goal_x, goal_y, goal_width, goal_height);
     if (result != EXPLORE_RESULT_DONE) {
       return finish_early(result);
@@ -499,14 +581,16 @@ explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int go
   }
 
   /* 4b. 全面探索 */
-  if (type == EXPLORE_FULL) {
-    result = run_full_search();
+  if (type == EXPLORE_FULL && !s_time_up) {
+    result = run_full_search(goal_x, goal_y, goal_width, goal_height);
     if (result != EXPLORE_RESULT_DONE) {
       return finish_early(result);
     }
   }
 
-  /* 5. 帰り：スタートまで戻って止まり、迷路を保存してから、次にすぐスタートできるように北を向く */
+  /* 5. 帰り：スタートまで戻って止まり、迷路を保存してから、次にすぐスタートできるように北を向く。
+   * 帰り道では時間を見ない（必ずスタートまで戻る） */
+  s_watch_time = false;
   search_set_target(0, 0, 1, 1);
   result = run_to_target();
   if (result != EXPLORE_RESULT_DONE) {

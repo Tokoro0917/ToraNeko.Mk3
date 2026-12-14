@@ -40,8 +40,14 @@
  * ■ 向きを戻す（2026-11-04。斜めは 2026-11-23）
  * 横の壁の補正は、横の位置を直すために向きを少し変える。壁がなくなると、変えた向きがそのまま残り、斜めに進んでしまう
  * （柱のテストで、壁のない区間を 2〜4° 向いたまま走り、壁や柱に当たった）。そこで、縦横の直進で、横の壁の補正を入れて
- * いるのに左右とも使える壁がないときは、ジャイロで測った向きを「迷路の向き」（基準の向きから 90° ごと）に戻す：
- *     戻す角速度 ＝ −（向き − いちばん近い迷路の向き）× HEADING_HOLD_GAIN ×（目標の速さ ÷ 1000）（上限 HEADING_HOLD_LIMIT_DEG_S）
+ * いるのに左右とも使える壁がないときは、目標の向きを「迷路の向き」（基準の向きから 90° ごと）に戻す：
+ *     戻す角速度 ＝ −（目標の向き − いちばん近い迷路の向き）× HEADING_HOLD_GAIN ×（目標の速さ ÷ 1000）（上限 HEADING_HOLD_LIMIT_DEG_S）
+ * 戻す角速度は目標の向きに足されるので、目標の向きが迷路の向きへ戻り、機体は角度のフィードバック（ANGLE_KI）でそれについていく。
+ * 2026-12-14 までは、目標の向きではなくジャイロで測った向きを見ていた。そうすると、ジャイロの向きと目標の向きの差
+ * （角度のずれ。これは ANGLE_KI が直す）も一緒に直そうとして、同じずれを 2 か所で直してしまう。
+ * 12-08 のログでは、向きを戻しているあいだの角度のずれが 0.1〜0.5°（多いと 1.4°）あり、戻していたずれ（0.2〜1.5°）と
+ * 同じくらいだった。大回り・斜めのターンの角度合わせ（control_get_heading_error_45_deg()）も目標の向きで見るので、そろえた。
+ * 迷路の向きの基準（下の「基準の向き」）は、今までどおりジャイロの角度で決める（壁に合わせたときに、本当に向いている向きなので）
  * 速さに比例させるのは、向きが戻るまでに進む距離を、速さによらずそろえるため（1000 ÷ HEADING_HOLD_GAIN mm で戻る）。
  * 斜めの直進でも、斜めの補正を入れているのに柱や壁が見えていない（前のセンサがしきい値を超えていない）ときは、
  * 同じように戻す。斜めの迷路の向きは、基準の向きから 45° ずらして 90° ごと（45°・135°・−45°・−135°）。
@@ -120,6 +126,7 @@ static volatile float s_wall_error = 0.0f;          /* 横の壁からのずれ�
 static volatile float s_wall_error_rate = 0.0f;     /* ずれの変わる速さ [1/s] */
 static volatile float s_wall_omega_deg_s = 0.0f;    /* 補正で曲げた角速度（ログ用） */
 static volatile int s_wall_used = 0;                /* 使った壁（ログ用） */
+static volatile bool s_wall_error_restart = true;   /* 次の周期で、横の壁からのずれを測り直すか（ターンのあと・走り出し。update_wall_error） */
 static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログに前のセンサの値を残す） */
 static volatile bool s_diag_control = false;        /* 斜めの補正を入れるか */
 static volatile float s_diag_error = 0.0f;          /* 斜めの補正のずれ（+ なら左の柱・壁に近い。ログ用） */
@@ -131,7 +138,7 @@ static volatile bool s_hold_without_walls = false;     /* 補正を切ってい�
 static volatile bool s_heading_auto_reset = false;     /* 両側の壁が続いたら、基準の向きをリセットするか（探索と最短走行で入れる） */
 static volatile float s_both_walls_mm = 0.0f;          /* 両側の壁で、まっすぐ・まん中を走れている状態が続いた距離 [mm] */
 static volatile bool s_heading_hold_active = false;    /* 今、向きを戻しているか（ログ用） */
-static volatile float s_heading_error_deg = 0.0f;      /* 迷路の向きからのずれ [deg]（+ なら左を向いている。ログ用） */
+static volatile float s_heading_error_deg = 0.0f;      /* 目標の向きの、迷路の向きからのずれ [deg]（+ なら左を向いている。ログ用） */
 static volatile float s_heading_hold_omega_deg_s = 0.0f;  /* 向きを戻すために足した角速度（ログ用） */
 static volatile int s_slow_ticks = 0;               /* 「目標よりずっと遅い」が続いた制御周期の数 */
 static volatile int s_stall_ticks = 0;              /* 「ほとんど進んでいない」が続いた制御周期の数 */
@@ -139,6 +146,8 @@ static volatile control_failsafe_reason_t s_failsafe_reason = CONTROL_FAILSAFE_N
 
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
+
+#define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.3mm ぶん。forward_friction_ff_v） */
 
 #define WALL_FILTER_RATIO 0.05f  /* ずれのゆれを減らす割合（1 周期で新しい値に 5% 近づける。約 10ms で落ち着く） */
 
@@ -151,6 +160,7 @@ static void start_common(void)
   s_start_angle_deg = imu_get_angle_deg();
   s_target_heading_deg = s_start_angle_deg;  /* 今の向きを、目標の向きにする（最短走行なら、スタートの向き = 0°） */
   s_both_walls_mm = 0.0f;
+  s_wall_error_restart = true;  /* 走り出しは、横の壁からのずれを測り直す（前の走りの値を使わない） */
   wall_ctrl_reset_end_check(odometry_get_distance_mm());
   side_edge_reset();
   s_slow_ticks = 0;
@@ -211,7 +221,8 @@ void control_set_diag_control(bool on)
   s_diag_control = on;
 }
 
-/* ジャイロの角度 angle_deg の、いちばん近い迷路の向き（基準の向きから 90° ごと）からのずれ [deg]（−45〜+45°。+ なら左を向いている） */
+/* 角度 angle_deg（ジャイロの角度か目標の向き。どちらも同じ数え方）の、いちばん近い迷路の向き（基準の向きから 90° ごと）からの
+ * ずれ [deg]（−45〜+45°。+ なら左を向いている） */
 static float heading_error_from_grid_deg(float angle_deg)
 {
   float turned_deg = angle_deg - s_heading_reference_deg;
@@ -219,7 +230,7 @@ static float heading_error_from_grid_deg(float angle_deg)
   return turned_deg - quarter_count * 90.0f;
 }
 
-/* ジャイロの角度 angle_deg の、今走っている向きの迷路の向きからのずれ [deg]（−45〜+45°。+ なら左を向いている）。
+/* 角度 angle_deg の、今走っている向きの迷路の向きからのずれ [deg]（−45〜+45°。+ なら左を向いている）。
  * 斜めの直進のあいだは、基準の向きから 45° ずらした向き（45°・135° …）を迷路の向きとする */
 static float heading_error_now_deg(float angle_deg)
 {
@@ -379,6 +390,18 @@ static float forward_friction_v(void)
   return friction_v;
 }
 
+/* 前に進む分の、摩擦の分の電圧 [V]。前壁合わせのあいだは、目標の速さが ALIGN_FRICTION_MIN_SPEED_MM_S より小さいときは足さない。
+ * 合わせ終わりのあたりでは、目標の速さが 0 のまわりで + と − を行き来するので、摩擦の分も ±0.15V（吸引中は ±0.45V）で
+ * 入れ替わり、機体がガタついていた。ただし、全部やめると、1mm くらいのずれを直す力が静止摩擦に負けて残るので、
+ * 動かしたいときは足す（2026-12-13 の見直し） */
+static float forward_friction_ff_v(float target_speed_mm_s)
+{
+  if (s_front_align && fabsf(target_speed_mm_s) < ALIGN_FRICTION_MIN_SPEED_MM_S) {
+    return 0.0f;
+  }
+  return friction_voltage(target_speed_mm_s, forward_friction_v());
+}
+
 /* 前に進む分の電圧 [V] を決める */
 static float forward_voltage(void)
 {
@@ -388,22 +411,29 @@ static float forward_voltage(void)
 
   float feedforward_v = target_speed * FF_SPEED_V_PER_MM_S
                       + target_accel_mm_s2() * FF_ACCEL_V_PER_MM_S2
-                      + friction_voltage(target_speed, forward_friction_v());
+                      + forward_friction_ff_v(target_speed);
 
   float feedback_v = speed_error_mm_s * SPEED_KP + s_position_error_mm * SPEED_KI;
   return feedforward_v + feedback_v;
 }
 
 /* 横の壁からのずれを読み、ゆれを減らして、変わる速さも求める。使う壁が変わったときは、そこから測り直す
- * （壁が急に見えたり見えなくなったりしたときに、変わる速さが大きく出ないように） */
+ * （壁が急に見えたり見えなくなったりしたときに、変わる速さが大きく出ないように）。
+ * 直進でないとき（ターン・その場旋回）も測り直す。曲がっているあいだは、横のセンサが壁をなめて、ずれが大きく動くので、
+ * それを直進に持ち込むと、ターンを抜けた最初の周期に D の分が上限（45deg/s）まで振り切れていたため
+ * （2026-12-13 の見直し。logs/20261104-214500_log.txt の t=7.672 で wall_d 91.9・w_target −45） */
 static void update_wall_error(void)
 {
   float raw_error = wall_ctrl_get_side_error();
   int used = wall_ctrl_get_side_walls_used();
-  if (used != s_wall_used) {
+  if (trajectory_get_kind() != TRAJECTORY_STRAIGHT) {
+    s_wall_error_restart = true;
+  }
+  if (used != s_wall_used || s_wall_error_restart) {
     s_wall_used = used;
     s_wall_error = raw_error;
     s_wall_error_rate = 0.0f;
+    s_wall_error_restart = false;
     return;
   }
   float last_error = s_wall_error;
@@ -484,7 +514,8 @@ static bool should_hold_heading(float speed_mm_s)
 static float heading_hold_omega_deg_s(void)
 {
   float speed_mm_s = trajectory_get_speed_mm_s();
-  s_heading_error_deg = heading_error_now_deg(imu_get_angle_deg());
+  /* ジャイロの角度ではなく、目標の向きのずれを見る（先頭のコメントの「向きを戻す」。2026-12-14） */
+  s_heading_error_deg = heading_error_now_deg(s_target_heading_deg);
   s_heading_hold_active = should_hold_heading(speed_mm_s);
   if (!s_heading_hold_active) {
     s_heading_hold_omega_deg_s = 0.0f;
@@ -549,7 +580,9 @@ static float turn_voltage(void)
                       + wheel_accel_mm_s2 * FF_ACCEL_V_PER_MM_S2;
   /* 摩擦の分は、その場旋回のときだけ足す（左右のタイヤが逆に回り、床をこするので摩擦が大きい）。
    * スラロームでは左右とも前に回っていて、摩擦の分は前に進む分（forward_voltage）に入っている */
-  if (trajectory_get_kind() == TRAJECTORY_PIVOT) {
+  /* 前壁合わせのあいだは足さない（目標の動きは止まっていて、trajectory_get_kind() は前の動き〈その場旋回など〉のまま残っているため。
+   * 2026-12-13 の見直し。logs/20261110-203956_log.txt の t=3.58〜4.06 秒で、volt_L と volt_R が逆向きに ±0.2〜0.4V 行き来していた） */
+  if (trajectory_get_kind() == TRAJECTORY_PIVOT && !s_front_align) {
     feedforward_v = feedforward_v + friction_voltage(wheel_speed_mm_s, FF_TURN_FRICTION_V);
   }
   /* 吸引しながらスラロームで曲がるときは、タイヤが横にこすれる分を足す（config/ctrl_gains.h の FF_SUCTION_SLALOM_V_PER_DEG_S） */
@@ -575,7 +608,7 @@ static void record_log(void)
   values.wall_p = s_wall_error * WALL_KP;
   values.wall_d = s_wall_error_rate * WALL_KD;
   if (s_heading_hold_active) {
-    /* 向きを戻しているあいだは、wall_err の列に迷路の向きからのずれ [deg]、wall_p の列に戻す角速度（+ なら右へ）を入れる
+    /* 向きを戻しているあいだは、wall_err の列に目標の向きの、迷路の向きからのずれ [deg]、wall_p の列に戻す角速度（+ なら右へ）を入れる
      * （logs/README.md。横の壁の補正は入っていないので、その列はあいている）。
      * 横の壁の値を入れたあとで書く（2026-11-23 まで、先に書いていたので、横の壁の値で上書きされて 0 になっていた） */
     values.wall_error = s_heading_error_deg;

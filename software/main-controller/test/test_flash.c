@@ -19,6 +19,8 @@
  *   5. ゴールを保存して読み込む。壊れたもの・迷路の外の値は読まない
  *   6. 迷路とゴールは別の場所：片方を保存しても、もう片方は消えない
  *   7. 保存しているあいだは、外側の 4 個の LED（LED1・2・6・7）が点いていて、終わったら消える
+ *   8・9. 会場ごとの感度の倍率と、壁制御の目標（ゴールと同じ場所）
+ *   10. 大会の迷路の大きさ（ゴールと同じ場所。2026-12-14）
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -49,7 +51,7 @@ bool wall_is_measuring(void)
 /* 迷路を保存したときに書く語の数（目印、大きさ、区画ごとに 5 語、確かめの数） */
 #define MAZE_WORD_COUNT (2 + MAZE_SIZE * MAZE_SIZE * 5 + 1)
 /* ゴールを保存したときに書く語の数（目印、x、y、確かめの数） */
-#define GOAL_WORD_COUNT 10  /* 目印、x、y、感度の倍率 4 つ、壁制御の目標 2 つ、確かめの数（2026-11-10 から） */
+#define GOAL_WORD_COUNT 11  /* 目印、x、y、感度の倍率 4 つ、壁制御の目標 2 つ、大会の迷路の大きさ、確かめの数（2026-12-14 から） */
 
 /* ---------------------------------------------------------------------------
  * テスト結果の数え方
@@ -473,9 +475,9 @@ static void test_goal(void)
   flash_save_goal(20, 3);
   check(flash_load_goal(&goal_x, &goal_y), "保存したゴールを読める");
   check(goal_x == 20 && goal_y == 3, "読んだゴールは (20, 3)");
-  /* 書くのは 10 語。壁制御の目標を測っていないときの 2 語は、消したままと同じ 0xFFFFFFFF を書くので、数えると 8 */
+  /* 書くのは 11 語。壁制御の目標を測っていないときの 2 語は、消したままと同じ 0xFFFFFFFF を書くので、数えると 9 */
   check(count_written_words(FLASH_AREA_GOAL, FLASH_AREA_WORD_COUNT) == GOAL_WORD_COUNT - 2,
-        "書く語の数は 10（目印、x、y、感度の倍率 4 つ、壁制御の目標 2 つ、確かめの数）");
+        "書く語の数は 11（目印、x、y、感度の倍率 4 つ、壁制御の目標 2 つ、大会の迷路の大きさ、確かめの数）");
 
   flash_save_goal(5, 30);
   check(flash_load_goal(&goal_x, &goal_y) && goal_x == 5 && goal_y == 30, "保存し直すと、新しいゴール (5, 30) を読める");
@@ -654,6 +656,67 @@ static void test_wall_reference(void)
 }
 
 /* ---------------------------------------------------------------------------
+ * 10. 大会の迷路の大きさ（ゴール・倍率・目標と同じ場所。2026-12-14）
+ * ------------------------------------------------------------------------- */
+
+static void test_contest_size(void)
+{
+  printf("[10] 大会の迷路の大きさ\n");
+  int goal_x = 0;
+  int goal_y = 0;
+
+  reset_flash();
+  check(flash_load_contest_size() == 16, "保存したことがなければ、16×16");
+
+  flash_save_contest_size(32);
+  check(flash_load_contest_size() == 32, "保存した 32×32 を読める");
+  check(!flash_load_goal(&goal_x, &goal_y), "大きさだけを保存したときは、ゴールは読めない");
+
+  flash_save_goal(4, 5);
+  flash_save_sensor_scale(make_scale(1.1f, 0.9f, 0.95f, 1.0f));
+  wall_reference_t reference;
+  reference.is_set = true;
+  reference.left = 1000.0f;
+  reference.right = 900.0f;
+  flash_save_wall_reference(reference);
+  check(flash_load_contest_size() == 32, "ゴール・倍率・目標を保存しても、大きさは消えない");
+
+  flash_save_contest_size(16);
+  check(flash_load_contest_size() == 16, "保存し直した 16×16 を読める");
+  check(flash_load_goal(&goal_x, &goal_y) && goal_x == 4 && goal_y == 5, "大きさを保存しても、ゴールは消えない");
+  check(scale_matches(flash_load_sensor_scale(), 1.1f, 0.9f, 0.95f, 1.0f), "大きさを保存しても、倍率は消えない");
+  check(flash_load_wall_reference().is_set && fabsf(flash_load_wall_reference().left - 1000.0f) < 0.06f,
+        "大きさを保存しても、目標は消えない");
+
+  /* 16・32 でない数が入っていたら（確かめの数は合わせておく）、16×16 として読む */
+  flash_save_contest_size(32);
+  s_goal_words[9] = 20;
+  fix_check_number(FLASH_AREA_GOAL, GOAL_WORD_COUNT);
+  check(flash_load_contest_size() == 16, "16・32 でない数は、16×16 として読む");
+
+  /* 2026-12-14 より前の形（目印 "GOA3"、x、y、倍率 4 つ、目標 2 つ、確かめの数） */
+  reset_flash();
+  s_goal_words[0] = 0x474F4133;
+  s_goal_words[1] = 6;
+  s_goal_words[2] = 7;
+  s_goal_words[3] = 12000;
+  s_goal_words[4] = 10000;
+  s_goal_words[5] = 10000;
+  s_goal_words[6] = 10000;
+  s_goal_words[7] = 13524;
+  s_goal_words[8] = 8016;
+  fix_check_number(FLASH_AREA_GOAL, 10);
+  check(flash_load_goal(&goal_x, &goal_y) && goal_x == 6 && goal_y == 7, "前の形で保存したゴールも読める");
+  check(scale_matches(flash_load_sensor_scale(), 1.2f, 1.0f, 1.0f, 1.0f), "前の形で保存した倍率も読める");
+  check(flash_load_wall_reference().is_set && fabsf(flash_load_wall_reference().left - 1352.4f) < 0.06f,
+        "前の形で保存した目標も読める");
+  check(flash_load_contest_size() == 16, "前の形には大きさがないので、16×16");
+  flash_save_contest_size(32);
+  check(flash_load_contest_size() == 32 && flash_load_goal(&goal_x, &goal_y) && goal_x == 6 && goal_y == 7,
+        "前の形のあとに大きさを保存すると、ゴールは消えずに今の形で書き直す");
+}
+
+/* ---------------------------------------------------------------------------
  * 7. 保存しているあいだの表示
  * ------------------------------------------------------------------------- */
 
@@ -698,6 +761,7 @@ int main(void)
   test_saving_leds();
   test_sensor_scale();
   test_wall_reference();
+  test_contest_size();
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

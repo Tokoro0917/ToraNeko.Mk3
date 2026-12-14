@@ -2,7 +2,7 @@ name: firmware-build
 
 # メイン基板のファームウェア（CubeMX が生成した CMake プロジェクト）が ARM 向けにビルドできることと、
 # App/ の PC 上のテスト（test/ の make：test_mode・test_output・test_flash・test_maze・test_trajectory・test_wall_dist・test_turn・test_control・test_wall_ctrl）が通ることを確認する。
-# ジョブの名前 maze-test は、PR のチェックの名前として使われているので変えない（中身は 8 つのテスト全部）。
+# ジョブの名前 maze-test は、PR のチェックの名前として使われているので変えない（中身は 9 つのテスト全部）。
 on:
   push:
     branches: [main]
@@ -13,6 +13,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30  # 止まらなくなったときに、6 時間待たずに止める（2026-12-13）
     defaults:
       run:
         working-directory: software/main-controller/TORANEKO.Mk3
@@ -48,6 +49,7 @@ jobs:
 
   maze-test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30  # 止まらなくなったときに、6 時間待たずに止める（2026-12-13）
     defaults:
       run:
         working-directory: software/main-controller/test
