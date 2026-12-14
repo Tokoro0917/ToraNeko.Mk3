@@ -272,11 +272,13 @@ class Parser {
     if (this.buf) { this.line(this.buf); this.buf = ""; }
     this.closeCut();	//ファイルの最後まで #END がなかったデータも、捨てずに一覧に出す
   }
-  /* #END が来ないうちに次の #BEGIN が来た(送る途中で切れた)データを、途中までで一覧に出す(2026-12-14。前は黙って捨てていた) */
+  /* #END が来ないうちに次の #BEGIN か #DONE が来た(送る途中で切れた)データを、途中までで一覧に出す(2026-12-14。前は黙って捨てていた)。
+     切れたデータは、メモを付けず、自動で保存もしない(addBlock。次の走りのメモで保存されないように)。行が 1 つもなければ出さない */
   closeCut() {
     if (!this.cur) return;
     const b = this.cur;
     this.cur = null;
+    if (b.lines.length === 0) return;
     b.cut = true;
     b.raw = [b.head, ...b.lines].join("\n") + "\n";
     this.onBlock(b);
@@ -293,6 +295,8 @@ class Parser {
       for (const p of parts.slice(1)) { const k = p.indexOf("="); if (k > 0) params[p.slice(0, k)] = p.slice(k + 1); }
       this.cur = { type: parts[0], params, head: t, lines: [], time: new Date(), memo: this.memo || "" };
       this.memo = "";
+    } else if (t.startsWith("#DONE")) {
+      this.closeCut();	//ログ出力(モード7 No.1)の終わり。まだ閉じていないデータは切れている
     } else if (t.startsWith("#END")) {
       if (this.cur) { const b = this.cur; this.cur = null; b.raw = [b.head, ...b.lines, t].join("\n") + "\n"; this.onBlock(b); }
     } else if (this.cur) {
@@ -319,7 +323,7 @@ setInterval(() => {
 
 function summary(b) {
   const p = b.params;
-  if (b.type === "LOG") return `${Math.max(0, b.lines.length - 1)} 行(${fmt((b.lines.length - 1) * (+p.dt || 0.001), 2)} 秒)`;
+  if (b.type === "LOG") return `${Math.max(0, b.lines.length - 1)} 行(${fmt(Math.max(0, b.lines.length - 1) * (+p.dt || 0.001), 2)} 秒)`;
   if (b.type === "EDGE") {
     const nf = b.lines.filter((l) => l.startsWith("fall,")).length;
     return (+p.border >= 0 ? `テスト ${p.v} mm/s` : "最短走行") + ` 柱の端 ${nf}`;
@@ -363,12 +367,12 @@ function addBlock(b, source) {
     }
     lastRawByType[b.type] = b.raw;
   }
-  if (source === "serial" && !resent) {
+  if (source === "serial" && !resent && !b.cut) {
     const memo = $("memo").value.trim();
     if (memo) { b.memo = memo; b.raw = `# memo: ${memo}\n` + b.raw; }	//メモはファイルの先頭の行に入れる(開いたときに読める)
   }
   blocks.push(b);
-  if (source === "serial" && !STREAM_TYPES.has(b.type) && !resent) autoSave(b);
+  if (source === "serial" && !STREAM_TYPES.has(b.type) && !resent && !b.cut) autoSave(b);
   if (bulk) return;
   /* 出力(迷路 → 壁切れ → 走行ログ)は続けて届くので、少し待って最後のものだけ描く */
   clearTimeout(selectTimer);
@@ -385,7 +389,7 @@ function resentNote(block) {
     note = note + " ・前と同じ(保存しない)";
   }
   if (block.cut) {
-    note = note + " ・途中で切れている(#END がない)";
+    note = note + " ・途中で切れている(#END がない。自動では保存しない)";
   }
   return note;
 }
@@ -877,6 +881,10 @@ let logFrictionChoice = "auto";	//電圧から加速度を見積もるときの�
    suction= がない古いログは、吸引ありとみなす */
 function logFrictionV(b) {
   if (logFrictionChoice !== "auto") return +logFrictionChoice;
+  return autoFrictionV(b);
+}
+/* 「自動」のときの摩擦の分 [V](#BEGIN LOG の suction= で選ぶ) */
+function autoFrictionV(b) {
   if (b.params.suction === undefined) return 0.45;
   if (+b.params.suction > 0) return 0.45;
   return 0.15;
@@ -952,7 +960,7 @@ function renderLog(view, b) {
   if (B && useX && B.data.x) xb = B.data.x;
   if (B && !useX) xb = B.data.t;
   const card = el("div", { class: "card" });
-  card.append(el("h2", { text: `走行ログ ${timeStr(b.time)}(${A.n} 行、${b.params.div || 1} msおき)` + (B ? ` と ${timeStr(compare.time)}(破線)` : "") }));
+  card.append(el("h2", { text: `走行ログ ${timeStr(b.time)}(${A.n} 行、${b.params.div || 1} msおき)` + (B && xb ? ` と ${timeStr(compare.time)}(破線)` : "") }));
   /* 横軸の切り替え */
   const sel = el("select");
   sel.append(el("option", { value: "t", text: "横軸: 時間[s]" }), el("option", { value: "x", text: "横軸: 走った距離[mm]" }));
@@ -961,7 +969,7 @@ function renderLog(view, b) {
   sel.addEventListener("change", () => { logXMode = sel.value; renderView(); });
   /* 電圧から加速度を見積もるときの摩擦の分(吸引しているかで変わる。「自動」は #BEGIN LOG の suction= で選ぶ) */
   const fsel = el("select");
-  fsel.append(el("option", { value: "auto", text: "電圧の見積もり: 自動(ログの suction= で、摩擦 " + logFrictionV(b) + "V)" }),
+  fsel.append(el("option", { value: "auto", text: "電圧の見積もり: 自動(ログの suction= で、摩擦 " + autoFrictionV(b) + "V)" }),
     el("option", { value: "0.45", text: "電圧の見積もり: 吸引あり(摩擦 0.45V)" }), el("option", { value: "0.15", text: "電圧の見積もり: 吸引なし(摩擦 0.15V)" }));
   fsel.value = logFrictionChoice;
   fsel.addEventListener("change", () => { logFrictionChoice = fsel.value; renderView(); });
