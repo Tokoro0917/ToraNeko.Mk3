@@ -97,6 +97,18 @@ void ui_show_value(int value)
   show_digit(7, rest, 1);
 }
 
+/* 大会の迷路の大きさを出す（モード7 No.13）。32×32 なら LED2 だけ、16×16 なら LED3 だけを点ける。
+ * ui_show_value() と同じく、LED2 を 32、LED3 を 16 と読めるようにした */
+void ui_show_contest_size(int contest_size)
+{
+  led_all_off();
+  if (contest_size == 32) {
+    led_set(2, true);
+  } else {
+    led_set(3, true);
+  }
+}
+
 /* 7 個全部を点ける */
 void ui_all_on(void)
 {

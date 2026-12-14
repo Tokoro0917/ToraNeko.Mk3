@@ -217,6 +217,8 @@ static int s_flash_goal_y = 0;
 static int s_flash_goal_save_count = 0;
 static bool s_flash_has_maze = false;    /* Flash に迷路が保存されているか */
 static int s_flash_maze_load_count = 0;
+static int s_flash_contest_size = 16;    /* Flash に保存されている大会の迷路の大きさ（保存していなければ 16） */
+static int s_flash_contest_save_count = 0;
 
 static int s_failsafe_clear_count = 0;
 
@@ -269,6 +271,8 @@ static void reset_world(void)
   s_flash_goal_save_count = 0;
   s_flash_has_maze = false;
   s_flash_maze_load_count = 0;
+  s_flash_contest_size = 16;
+  s_flash_contest_save_count = 0;
   s_failsafe_clear_count = 0;
   s_sensor_view_count = 0;
   s_sensor_view_time_ms = 0;
@@ -386,6 +390,19 @@ void flash_save_goal(int goal_x, int goal_y)
   s_flash_goal_x = goal_x;
   s_flash_goal_y = goal_y;
   s_flash_goal_save_count = s_flash_goal_save_count + 1;
+}
+
+/* 大会の迷路の大きさの保存：仮の Flash に覚えて、回数を数える */
+void flash_save_contest_size(int contest_size)
+{
+  s_flash_contest_size = contest_size;
+  s_flash_contest_save_count = s_flash_contest_save_count + 1;
+}
+
+/* 大会の迷路の大きさの読み込み：仮の Flash に覚えた大きさを返す */
+int flash_load_contest_size(void)
+{
+  return s_flash_contest_size;
 }
 
 /* ゴールの読み込み：仮の Flash に覚えたゴールを返す */
@@ -706,6 +723,17 @@ static void test_goal(void)
   check(goal_is_valid(0, 1), "(0, 1) はスタートの区画を含まない");
   check(!goal_set(0, 0), "使えない位置は設定できない");
   check(s_flash_goal_save_count == 0, "使えない位置は Flash に保存しない");
+
+  /* 大会の迷路の大きさ（モード7 No.13） */
+  reset_world();
+  goal_init();
+  check(goal_get_contest_size() == 16, "Flash に大会の大きさがなければ、16×16");
+  s_flash_contest_size = 32;
+  goal_init();
+  check(goal_get_contest_size() == 32, "Flash の大会の大きさ（32×32）を読む");
+  goal_set_contest_size(7);
+  check(goal_get_contest_size() == 16 && s_flash_contest_size == 16 && s_flash_contest_save_count == 1,
+        "32 でない大きさを入れると、16×16 にして保存する");
 }
 
 /* ---------------------------------------------------------------------------
@@ -1050,9 +1078,9 @@ static void test_turn_test(void)
   mode_run_once();
   check(s_venue_reset_count == 1 && s_scale_measure_count == 1 && s_reference_measure_count == 1,
         "モード7 No.4 で、元に戻すが 1 回呼ばれる（測るほうは呼ばれない）");
-  check(mode_has_action(7, 1) && mode_has_action(7, 4) && !mode_has_action(7, 5) && !mode_has_action(7, 13)
-        && mode_has_action(7, 14) && mode_has_action(7, 15),
-        "モード7 は No.1〜4 と No.14・15 だけ決定できる（ゴールと迷路呼び出しは 2026-11-11 に No.14・15 へ移した）");
+  check(mode_has_action(7, 1) && mode_has_action(7, 4) && !mode_has_action(7, 5) && !mode_has_action(7, 12)
+        && mode_has_action(7, 13) && mode_has_action(7, 14) && mode_has_action(7, 15),
+        "モード7 は No.1〜4 と No.13〜15 だけ決定できる（No.13 の大会の大きさは 2026-12-14 に足した）");
 
   /* 吸引 ON（モード6 No.3）も、スタート待ちのあとに始まる */
   reset_world();
@@ -1287,6 +1315,32 @@ static void test_goal_input(void)
   check(s_flash_goal_save_count == 1 && s_flash_goal_x == 20 && s_flash_goal_y == 3, "Flash に (20, 3) を 1 回保存する");
 }
 
+/* モード7 No.13 を選んで、大会の迷路の大きさを 16×16 → 32×32 → 16×16 → 32×32 と変えて、32×32 で決める */
+static void test_contest_size_input(void)
+{
+  printf("[6] 大会の迷路の大きさを選ぶ\n");
+  reset_world();
+  mode_init();   /* Flash に大きさがないので、最初は 16×16 */
+
+  rotate_left_at(100, -1);    /* モード7 */
+  rotate_right_at(100, -3);   /* No.13 */
+  press_switch_at(1000);      /* 決定 */
+  hand_at(2000, 500);         /* スタート：3530 ms ごろから大きさの入力 */
+  rotate_right_at(5000, 1);   /* 32×32 */
+  rotate_right_at(7000, -3);  /* 何段回しても、1 回入れかわるだけ：16×16 */
+  rotate_right_at(9000, 1);   /* 32×32 */
+  press_switch_at(11000);     /* 決める：保存 */
+  mode_run_once();
+
+  check_leds_at(4500, "0010000", "最初は今の大きさ（16×16）を LED3 で出す");
+  check_leds_at(6000, "0100000", "32×32 は LED2 で出す");
+  check_leds_at(8000, "0010000", "逆に 3 段回すと 16×16 に戻る");
+  check_leds_at(11500, "1111111", "保存できたら、全部を 1 秒点ける");
+  check(goal_get_contest_size() == 32, "大会の大きさが 32×32 になる");
+  check(s_flash_contest_save_count == 1 && s_flash_contest_size == 32, "Flash に 32×32 を 1 回保存する");
+  check(s_flash_goal_save_count == 0, "ゴールの位置は保存しない");
+}
+
 /* (0, 0) を入れると、保存せずに x の入力に戻る。入れ直すと保存する */
 static void test_goal_input_invalid(void)
 {
@@ -1381,6 +1435,7 @@ int main(void)
   test_no_route();
   test_output();
   test_goal_input();
+  test_contest_size_input();
   test_goal_input_invalid();
   test_load_maze();
   test_sensor_view();

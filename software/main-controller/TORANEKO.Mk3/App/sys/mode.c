@@ -16,7 +16,8 @@
  * ■ 今あるモード（ほかのモードは、中身を作ったときにここに足す。2026-11-10 に、番号の穴をなくし、
  *   似たものを同じモードに集めるように並べ直した。作者が決めた）
  *   モード0 No.1〜4  探索（往復・片道・未知壁探索・未知壁探索＋既知区間加速）
- *                    （モード0 はどの No. も、始めて EXPLORE_TIME_LIMIT_MS〈仮に 180 秒〉たったら、スタートだけを目的地にして帰る。
+ *                    （モード0 はどの No. も、始めて時間の上限〈ふつうの大会 16×16 は 3 分、全日本 32×32 は 6 分。
+ *                    どちらかはモード7 No.13 で選ぶ〉たったら、スタートだけを目的地にして帰る。
  *                    片道も、時間で帰ったときはスタートに帰る。2026-12-14）
  *   モード0 No.5・6  全面探索（ゴールのあと、まだ見ていない壁がある区画を全部見に行ってからスタートへ戻る。
  *                    No.6 は既知区間加速あり。2026-11-21。3 方向が壁の区画〈行き止まり〉は塞いで見に行かず、
@@ -61,6 +62,7 @@
  *                    スタート待ちをせず、決定してから 2 秒後に測る）
  *   モード7 No.3     壁制御の目標（区画の中心で測って、横の壁に沿う補正の目標を Flash に保存する。No.2 と同じく 2 秒後に測る）
  *   モード7 No.4     倍率と壁制御の目標を元に戻す（倍率 1、目標は家の値にして保存する。決定するとすぐ）
+ *   モード7 No.13    大会の迷路の大きさ（16×16 か 32×32）を選ぶ（探索の時間の上限が変わる。Flash に保存する。2026-12-14）
  *   モード7 No.14    ゴールの位置を入れる
  *   モード7 No.15    迷路呼び出し（Flash に保存した迷路を RAM に戻す）
  *   （ゴールの位置と迷路呼び出しは、2026-11-11 に作者の案で No.14・15 へ移し、あいたところを詰めた）
@@ -161,8 +163,8 @@ bool mode_has_action(int mode, int number)
     if (number >= 1 && number <= 4) {
       return true;  /* ログ出力、倍率合わせ、壁制御の目標、元に戻す */
     }
-    if (number == 14 || number == 15) {
-      return true;  /* ゴールの位置、迷路呼び出し */
+    if (number >= 13 && number <= 15) {
+      return true;  /* 大会の迷路の大きさ、ゴールの位置、迷路呼び出し */
     }
     return false;
   }
@@ -298,6 +300,34 @@ static void input_goal(void)
   }
 }
 
+/* 大会の迷路の大きさ（16×16 か 32×32）を選んで、Flash に保存する（MODES.md のモード7 No.13）。
+ * 右タイヤを 1 段回すたびに 16 と 32 が入れかわる。32 なら LED2、16 なら LED3 が点く。スイッチで決める */
+static void input_contest_size(void)
+{
+  ui_blink_all(1);
+  int contest_size = goal_get_contest_size();
+  ui_forget_tire_rotation();
+  while (true) {
+    int steps = ui_read_right_steps();
+    if (steps != 0) {
+      /* 2 つしかないので、どちらに何段回しても入れかえる */
+      if (contest_size == CONTEST_SIZE_32) {
+        contest_size = CONTEST_SIZE_16;
+      } else {
+        contest_size = CONTEST_SIZE_32;
+      }
+    }
+    ui_show_contest_size(contest_size);
+
+    if (ui_switch_pushed()) {
+      goal_set_contest_size(contest_size);
+      ui_signal_ok();
+      return;
+    }
+    ui_wait_ms(UI_POLL_MS);
+  }
+}
+
 /* Flash に保存した迷路を RAM に戻す（MODES.md のモード7 No.15 迷路呼び出し） */
 static void load_maze(void)
 {
@@ -308,7 +338,7 @@ static void load_maze(void)
   }
 }
 
-/* 出力と設定（No.1 ログ出力、No.14 ゴールの位置、No.15 迷路呼び出し。No.2〜4 はスタート待ちをしないので mode_run_once() で呼ぶ） */
+/* 出力と設定（No.1 ログ出力、No.13 大会の迷路の大きさ、No.14 ゴールの位置、No.15 迷路呼び出し。No.2〜4 はスタート待ちをしないので mode_run_once() で呼ぶ） */
 static void run_setting(int number)
 {
   if (number == 1) {
@@ -317,6 +347,8 @@ static void run_setting(int number)
     venue_print();               /* 今の会場ごとの感度の倍率と、壁制御の目標（モード7 No.2・3） */
     output_all(goal_get_x(), goal_get_y());
     ui_signal_ok();  /* 出し終わった */
+  } else if (number == 13) {
+    input_contest_size();
   } else if (number == 14) {
     input_goal();
   } else if (number == 15) {

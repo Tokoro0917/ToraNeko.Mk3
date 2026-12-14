@@ -25,6 +25,7 @@ void ui_init(void);
 /* LED の表示 */
 void ui_show_mode_number(int mode, int number);
 void ui_show_value(int value);
+void ui_show_contest_size(int contest_size);
 void ui_all_on(void);
 void ui_all_off(void);
 

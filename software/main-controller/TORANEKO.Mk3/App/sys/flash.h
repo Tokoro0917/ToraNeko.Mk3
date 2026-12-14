@@ -11,8 +11,10 @@
  *   flash_save_wall_reference()  壁制御の目標（区画の中心で測った左右の値）を保存する（モード7 No.3。sys/venue.c）
  *   flash_load_wall_reference()  保存した壁制御の目標。保存したことがない・壊れているときは is_set が false
  *   flash_save_sensor_scale_and_reference()  倍率と目標を一度に保存する（モード7 No.4 で元に戻すとき）
+ *   flash_save_contest_size()  大会の迷路の大きさ（16 か 32）を保存する（モード7 No.13。sys/goal.c）
+ *   flash_load_contest_size()  保存した大会の迷路の大きさ。保存したことがない・壊れているときは 16
  * 迷路とゴールは別の場所に保存するので、片方を保存しても、もう片方は消えない。
- * ゴールと感度の倍率・壁制御の目標は同じ場所に保存するが、どれかを保存するときに、ほかを読んで一緒に書き直すので、消えない。
+ * ゴールと感度の倍率・壁制御の目標・大会の迷路の大きさは同じ場所に保存するが、どれかを保存するときに、ほかを読んで一緒に書き直すので、消えない。
  *
  * PC のテスト：flash.c そのものは test_flash.c で調べる（Flash は仮の配列）。
  * 探索（test_maze.c の「仮の機体」）とモード選択（test_mode.c）のテストでは、この関数を仮のものに置き換えている。
@@ -37,5 +39,7 @@ sensor_scale_t flash_load_sensor_scale(void);
 void flash_save_wall_reference(wall_reference_t reference);
 wall_reference_t flash_load_wall_reference(void);
 void flash_save_sensor_scale_and_reference(sensor_scale_t scale, wall_reference_t reference);
+void flash_save_contest_size(int contest_size);
+int flash_load_contest_size(void);
 
 #endif /* SYS_FLASH_H */

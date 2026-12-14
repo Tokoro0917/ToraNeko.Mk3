@@ -45,7 +45,8 @@
  * 直したあとは止まっているので、次の動きは、まん中からの発進になる（行き先の決め方は変わらない）。
  *
  * ■ 時間で帰る（2026-12-14。作者の依頼）
- * 探索を始めて（explore_run() を呼んで）から EXPLORE_TIME_LIMIT_MS（config/run_params.h）たったら、ほかの目的地をやめて、
+ * 探索を始めて（explore_run() を呼んで）から時間の上限（config/run_params.h。ふつうの大会〈16×16〉は EXPLORE_TIME_LIMIT_16_MS の 3 分、
+ * 全日本〈32×32〉は EXPLORE_TIME_LIMIT_32_MS の 6 分。どちらかはモード7 No.13 で選ぶ。sys/goal.c）たったら、ほかの目的地をやめて、
  * スタートだけを目的地にして帰ってくる（大会の持ち時間を使いきらないため）。時間を見るのは、次の 3 か所の、1 区画ごと
  * （区画の入口の辺に着いたとき）：
  *   - 行き（ゴールへ向かっているあいだ）：ゴールに着いていなくても帰る（片道〈No.2〉も、ゴールで止まらずにスタートへ帰る）
@@ -69,6 +70,7 @@
 #include "maze/maze_map.h"
 #include "maze/search.h"
 #include "sys/failsafe.h"
+#include "sys/goal.h"
 #include "sys/flash.h"
 
 /* 1 つの区間（行き、未知壁探索、帰り）で、これだけ動いても終わらなければ、おかしいとみなしてやめる。
@@ -86,8 +88,18 @@ static bool s_use_known = false;  /* 既知区間加速をするか（No.4・6 �
 
 /* 時間で帰る（先頭のコメントの「時間で帰る」） */
 static uint32_t s_start_ms = 0;      /* 探索を始めた時刻 [ms] */
+static uint32_t s_limit_ms = 0;      /* この探索の時間の上限 [ms]（0 なら時間では帰らない） */
 static bool s_watch_time = false;    /* 今、時間を見ているか（行き・未知壁探索・全面探索のあいだ true、帰り道は false） */
 static bool s_time_up = false;       /* 時間の上限をこえて、帰ることにしたか */
+
+/* 選んである大会の迷路の大きさ（モード7 No.13）での、探索の時間の上限 [ms]（config/run_params.h） */
+uint32_t explore_time_limit_ms(void)
+{
+  if (goal_get_contest_size() == CONTEST_SIZE_32) {
+    return EXPLORE_TIME_LIMIT_32_MS;
+  }
+  return EXPLORE_TIME_LIMIT_16_MS;
+}
 
 /* 時間の上限をこえたか。こえていたら、帰ることにする（s_time_up を true にする）。
  * 時間を見ていないとき（帰り道）と、上限が 0 のときは、いつも false */
@@ -96,12 +108,12 @@ static bool time_is_up(void)
   if (!s_watch_time) {
     return false;
   }
-  if (EXPLORE_TIME_LIMIT_MS == 0) {
+  if (s_limit_ms == 0) {
     return false;
   }
   /* uint32_t の引き算なので、時刻の数が一周して 0 に戻っても（約 49 日）、たった時間は正しく出る */
   uint32_t elapsed_ms = timebase_get_ms() - s_start_ms;
-  if (elapsed_ms >= EXPLORE_TIME_LIMIT_MS) {
+  if (elapsed_ms >= s_limit_ms) {
     s_time_up = true;
     return true;
   }
@@ -531,6 +543,7 @@ explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int go
 
   /* ここから時間を数える（先頭のコメントの「時間で帰る」） */
   s_start_ms = timebase_get_ms();
+  s_limit_ms = explore_time_limit_ms();  /* 大会の迷路の大きさ（モード7 No.13）で決まる */
   s_watch_time = true;
   s_time_up = false;
 

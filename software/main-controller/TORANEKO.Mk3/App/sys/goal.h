@@ -5,6 +5,11 @@
  * ゴールは「左下の区画 (x, y)」と大きさ（幅・高さ）で表す。
  *   - 大きさは 2×2 で決まり（下の GOAL_WIDTH、GOAL_HEIGHT）。違う大きさの大会では、ここを書き換えて書き込み直す
  *   - 位置は機体で入れて Flash に保存し、電源を入れたときに読む。一度も入れていなければ迷路の中央の 2×2
+ *
+ * 大会の迷路の大きさ（モード7 No.13。2026-12-14。作者の依頼）も、ここで持つ。
+ *   - ふつうの大会は 16×16、全日本だけ 32×32。探索の時間の上限を、これで切り替える（sys/explore.c の「時間で帰る」）
+ *   - 機体で選んで Flash に保存し、電源を入れたときに読む。一度も選んでいなければ 16×16
+ *   - 迷路の地図（maze/maze_map.h の MAZE_SIZE）は、どちらでも 32×32 のまま（16×16 の大会でも、そのまま使える。MODES.md のモード0）
  */
 #ifndef SYS_GOAL_H
 #define SYS_GOAL_H
@@ -26,10 +31,17 @@
 #define GOAL_DEFAULT_X 7
 #define GOAL_DEFAULT_Y 7
 
+/* 大会の迷路の大きさ [区画]（縦横どちらも）。この 2 つのどちらか */
+#define CONTEST_SIZE_16 16  /* ふつうの大会 */
+#define CONTEST_SIZE_32 32  /* 全日本 */
+#define CONTEST_SIZE_DEFAULT CONTEST_SIZE_16  /* 一度も選んでいないとき */
+
 void goal_init(void);
 int goal_get_x(void);
 int goal_get_y(void);
 bool goal_is_valid(int goal_x, int goal_y);
 bool goal_set(int goal_x, int goal_y);
+int goal_get_contest_size(void);
+void goal_set_contest_size(int contest_size);
 
 #endif /* SYS_GOAL_H */

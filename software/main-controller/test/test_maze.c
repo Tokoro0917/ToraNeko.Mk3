@@ -1896,6 +1896,14 @@ static void sim_place_at_start(int failsafe_at)
   copy_map(&s_sim_at_place);
 }
 
+/* 仮の大会の迷路の大きさ（sys/goal.c の代わり。sys/explore.c の「時間で帰る」が、時間の上限を選ぶのに読む） */
+static int s_sim_contest_size = CONTEST_SIZE_16;
+
+int goal_get_contest_size(void)
+{
+  return s_sim_contest_size;
+}
+
 /* 仮の時計（sys/explore.c の「時間で帰る」が読む） */
 uint32_t timebase_get_ms(void)
 {
@@ -2588,7 +2596,7 @@ static bool explore_with_clock(explore_type_t type, uint32_t ms_per_motion)
  * スタートだけを目的地にして帰ってくる */
 static void test_explore_time_limit(const char *file_path)
 {
-  printf("[9] 探索走行：時間の上限 %d 秒をこえたら、スタートへ帰る: %s\n", EXPLORE_TIME_LIMIT_MS / 1000, file_path);
+  printf("[9] 探索走行：時間の上限（16×16 の大会）%d 秒をこえたら、スタートへ帰る: %s\n", EXPLORE_TIME_LIMIT_16_MS / 1000, file_path);
   if (!load_maze_file(file_path)) {
     check(false, "迷路ファイルが読めない");
     return;
@@ -2613,7 +2621,7 @@ static void test_explore_time_limit(const char *file_path)
     int limit_motions[3] = {20, 100, 250};
     int timed_motions[3] = {0, 0, 0};
     for (int k = 0; k < 3; k++) {
-      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_MS / limit_motions[k] + 1;
+      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_16_MS / limit_motions[k] + 1;
       if (!explore_with_clock(types[i], ms_per_motion)) {
         ok = false;
       }
@@ -2632,6 +2640,23 @@ static void test_explore_time_limit(const char *file_path)
   check(untimed_not_time_up, "時計が進まなければ、時間では帰らない");
   check(early_all_time_up, "上限が 20 回目の動きのあたりで来れば、どの走り方も時間で帰る（ゴールに着く前でも）");
   check(fewer_motions, "時間で帰ったときは、時間なしより動く回数が少ない");
+
+  /* 32×32 の大会（モード7 No.13）を選んであれば、長いほうの上限を使う。
+   * 16×16 の上限が 20 回目の動きのあたりで来る時計の速さで、32×32 では 40 回目のあたりで来る */
+  check(explore_time_limit_ms() == EXPLORE_TIME_LIMIT_16_MS, "16×16 の大会では、16×16 の時間の上限を使う");
+  uint32_t ms_per_motion_20 = EXPLORE_TIME_LIMIT_16_MS / 20 + 1;
+  bool ok_16 = explore_with_clock(EXPLORE_ROUND_TRIP, ms_per_motion_20);
+  bool time_up_16 = explore_was_time_up();
+  int motions_16 = s_sim_motion_count;
+  s_sim_contest_size = CONTEST_SIZE_32;
+  check(explore_time_limit_ms() == EXPLORE_TIME_LIMIT_32_MS, "32×32 の大会では、32×32 の時間の上限を使う");
+  bool ok_32 = explore_with_clock(EXPLORE_ROUND_TRIP, ms_per_motion_20);
+  bool time_up_32 = explore_was_time_up();
+  int motions_32 = s_sim_motion_count;
+  s_sim_contest_size = CONTEST_SIZE_16;
+  printf("  往復：同じ時計の速さで、16×16 の大会なら %d 回、32×32 の大会なら %d 回動いて帰った\n", motions_16, motions_32);
+  check(ok_16 && ok_32 && time_up_16 && time_up_32, "どちらの大会でも、時間で帰ってスタートに戻る");
+  check(motions_32 > motions_16, "32×32 の大会のほうが、帰るまでが長い（上限が長い）");
 }
 
 /* センサが読み間違えて、ゴールへの道がなくなったとき */
