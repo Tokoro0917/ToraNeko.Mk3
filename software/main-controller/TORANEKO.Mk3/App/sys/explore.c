@@ -23,7 +23,7 @@
  *     最後に、まっすぐ後ろへゆっくり下がって、お尻を後ろの壁に押し当てる（run_search_back_to_wall()。作者の案）。
  *     これで、走り出す前の置き方（お尻を後ろの壁に付ける）と同じになり、そのまま次のスタートができる
  *
- * ■ 全面探索（No.5・6。2026-11-21。作者の依頼）
+ * ■ 全面探索（No.4。2026-11-21。作者の依頼）
  * ゴールに着いたら、まだ見ていない壁がある区画を全部目的地にして（search_set_target_unknown_cells()）、足立法で
  * いちばん近いところへ進むのを繰り返す（run_full_search()）。行けるところがなくなったら、止まらずにスタートへ戻る。
  * 3 方向が壁の区画（行き止まり）は塞いで見に行かない。塞ぐと、となりも行き止まりになることがあり、連鎖する
@@ -32,7 +32,7 @@
  * 時間を使いすぎないように、探索の時間の上限（下の「時間で帰る」）をこえたら、そこでやめてスタートへ戻る
  * （動く回数の上限 FULL_SEARCH_MAX_MOVES は、2026-12-14 に作者の依頼でなくした）。
  *
- * ■ 既知区間加速（No.4・6。2026-10-27 に追加）
+ * ■ 既知区間加速（No.3・4。2026-10-27 に追加。2026-12-14 から、モード0 の未知壁探索・全面探索はどちらもこれを使う）
  * 走っているとき（行き・未知壁を見に行くあいだ・帰り）、今いる区画から先に「見たことのある区画をまっすぐ進む」が 2 区画以上続くなら、
  * 1 区画ずつではなく、まとめて速く走る（run_search_known_straight()。速さは config/run_params.h の KNOWN_*）。
  * 見たことのある区画では、壁がもうわかっているので、1 区画ずつ止まらずに考えても同じ道になる（maze/path.c の
@@ -84,7 +84,7 @@ static int s_y = 0;
 static direction_t s_dir = DIR_NORTH;
 static bool s_stopped = true;
 
-static bool s_use_known = false;  /* 既知区間加速をするか（No.4・6 のときだけ true） */
+static bool s_use_known = false;  /* 既知区間加速をするか（EXPLORE_UNKNOWN_WALLS_KNOWN・EXPLORE_FULL_KNOWN のときだけ true） */
 
 /* 時間で帰る（先頭のコメントの「時間で帰る」） */
 static uint32_t s_start_ms = 0;      /* 探索を始めた時刻 [ms] */
@@ -527,7 +527,8 @@ explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int go
 {
   explore_result_t result;
 
-  /* 既知区間加速は No.4・6 だけ。No.4 は未知壁探索（No.3）と、No.6 は全面探索（No.5）と、ほかは同じ */
+  /* 既知区間加速は EXPLORE_UNKNOWN_WALLS_KNOWN（No.3）と EXPLORE_FULL_KNOWN（No.4）だけ。
+   * それぞれ、未知壁探索（EXPLORE_UNKNOWN_WALLS）・全面探索（EXPLORE_FULL）と、ほかは同じ */
   s_use_known = false;
   if (type == EXPLORE_UNKNOWN_WALLS_KNOWN) {
     s_use_known = true;

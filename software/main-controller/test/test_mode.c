@@ -786,20 +786,29 @@ static void test_select_and_start(void)
   check(s_explore_count == 2 && s_explore_type == EXPLORE_ROUND_TRIP, "2 回目も往復で走る");
 }
 
-/* モード0 No.4 は、未知壁探索＋既知区間加速で走る */
+/* モード0 No.3 は未知壁探索＋既知区間加速、No.4 は全面探索＋既知区間加速で走る（2026-12-14 に、加速なしの 2 つを外して詰めた） */
 static void test_explore_known(void)
 {
-  printf("[5] モード0 No.4 は未知壁探索＋既知区間加速\n");
+  printf("[5] モード0 No.3 は未知壁探索＋既知区間加速、No.4 は全面探索＋既知区間加速\n");
   reset_world();
   mode_init();
 
+  rotate_right_at(100, 3);   /* No.3 */
+  press_switch_at(500);
+  hand_at(1500, 500);
+  mode_run_once();
+  check(s_explore_count == 1 && s_explore_type == EXPLORE_UNKNOWN_WALLS_KNOWN, "No.3 は未知壁探索＋既知区間加速");
+
+  reset_world();
+  mode_init();
   rotate_right_at(100, 4);   /* No.4 */
   press_switch_at(500);
   hand_at(1500, 500);
   mode_run_once();
+  check(s_explore_count == 1 && s_explore_type == EXPLORE_FULL_KNOWN, "No.4 は全面探索＋既知区間加速");
 
-  check(s_explore_count == 1 && s_explore_type == EXPLORE_UNKNOWN_WALLS_KNOWN, "No.4 は未知壁探索＋既知区間加速");
-  check(mode_has_action(0, 5) && mode_has_action(0, 6) && !mode_has_action(0, 7), "モード0 は No.1〜6（No.5・6 は全面探索。2026-11-21）を決定できる");
+  check(mode_has_action(0, 1) && mode_has_action(0, 4) && !mode_has_action(0, 5) && !mode_has_action(0, 6),
+        "モード0 は No.1〜4 だけ決定できる（2026-12-14 に、加速なしの未知壁探索と全面探索を外した）");
   check(mode_has_action(1, 4) && mode_has_action(1, 12) && !mode_has_action(1, 13), "モード1 は No.1〜12 を決定できる");
 }
 
@@ -820,7 +829,7 @@ static void test_long_press_start(void)
   check_leds_at(2700, "1111111", "押し続けて 1 秒たったら、離すまで全部点ける");
 }
 
-/* No.0 では決定しない。そのあと No.3 にすると、未知壁探索で走る */
+/* No.0 では決定しない。そのあと No.3 にすると、未知壁探索＋既知区間加速で走る */
 static void test_number_zero(void)
 {
   printf("[5] No.0 ではスイッチを押しても決定しない\n");
@@ -833,7 +842,7 @@ static void test_number_zero(void)
   hand_at(2500, 500);
   mode_run_once();
 
-  check(s_explore_count == 1 && s_explore_type == EXPLORE_UNKNOWN_WALLS, "No.3 は未知壁探索");
+  check(s_explore_count == 1 && s_explore_type == EXPLORE_UNKNOWN_WALLS_KNOWN, "No.3 は未知壁探索＋既知区間加速");
   check(s_explore_time_ms > 3000, "No.0 で押したときは始まらない");
   check_leds_at(300, "0000000", "No.0 で押しても、点滅しない（選んでいるまま）");
 }
