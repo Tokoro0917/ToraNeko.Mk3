@@ -29,7 +29,8 @@
  * 3 方向が壁の区画（行き止まり）は塞いで見に行かない。塞ぐと、となりも行き止まりになることがあり、連鎖する
  * （2026-12-14。作者の依頼。maze/search.c の先頭のコメントの「行き止まりを塞ぐ」）。ゴールとスタートは塞がない。
  * 未知壁探索と違ってダイクストラを使わないので、止まって計算することはない（止まるのは U ターンと横壁合わせのときだけ）。
- * 時間を使いすぎないように、動く回数が FULL_SEARCH_MAX_MOVES（config/run_params.h）になったら、そこでやめてスタートへ戻る。
+ * 時間を使いすぎないように、探索の時間の上限（下の「時間で帰る」）をこえたら、そこでやめてスタートへ戻る
+ * （動く回数の上限 FULL_SEARCH_MAX_MOVES は、2026-12-14 に作者の依頼でなくした）。
  *
  * ■ 既知区間加速（No.4・6。2026-10-27 に追加）
  * 走っているとき（行き・未知壁を見に行くあいだ・帰り）、今いる区画から先に「見たことのある区画をまっすぐ進む」が 2 区画以上続くなら、
@@ -410,12 +411,13 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
 
 /* 全面探索（先頭のコメント）。ゴールの区画の入口の辺に着いたところから呼ぶ。
  * まだ見ていない壁がある区画のうち、いちばん近いところへ進むのを繰り返す。行けるところがなくなったか、
- * FULL_SEARCH_MAX_MOVES 回動いたら、EXPLORE_RESULT_DONE を返す（止まらない。このあと、そのままスタートへ戻る）。
+ * 時間の上限をこえたら、EXPLORE_RESULT_DONE を返す（止まらない。このあと、そのままスタートへ戻る）。
+ * 動く回数は、ほかの区間と同じく MOVE_LIMIT までにしておく（壁の読み間違いで回り続けないための、念のための上限）。
  * goal_x・goal_y・goal_width・goal_height はゴールの範囲（行き止まりでも塞がない） */
 static explore_result_t run_full_search(int goal_x, int goal_y, int goal_width, int goal_height)
 {
   search_set_target_unknown_cells(goal_x, goal_y, goal_width, goal_height);  /* ゴールの区画は、行き止まりでも塞がない */
-  for (int move_count = 0; move_count < FULL_SEARCH_MAX_MOVES; move_count++) {
+  for (int move_count = 0; move_count < MOVE_LIMIT; move_count++) {
     if (time_is_up()) {
       return EXPLORE_RESULT_DONE;  /* 時間で帰る（先頭のコメント）。止まらずに、このあとスタートへ向かう */
     }

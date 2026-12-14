@@ -2393,12 +2393,12 @@ static bool explore_and_check(explore_type_t type, bool verbose)
   if (is_unknown_walls_type(type) && cost != best_cost) {
     ok = false;
   }
-  /* 全面探索：行ける区画は、行き止まりとして塞いだ区画のほかは全部見て（見に行く回数の上限 FULL_SEARCH_MAX_MOVES より前に
-   * 終わったとき）、最短経路も同じ。塞いだ区画は、最後の壁で数え直してから数える */
+  /* 全面探索：行ける区画は、行き止まりとして塞いだ区画のほかは全部見て（時間で帰ったときのほか）、最短経路も同じ。
+   * 塞いだ区画は、最後の壁で数え直してから数える */
   if (is_full_type(type)) {
     search_update_dead_ends();
   }
-  if (is_full_type(type) && s_sim_motion_count < FULL_SEARCH_MAX_MOVES) {
+  if (is_full_type(type) && !explore_was_time_up()) {
     if (count_reachable_unknown_cells(true) != 0 || cost != best_cost) {
       ok = false;
     }
