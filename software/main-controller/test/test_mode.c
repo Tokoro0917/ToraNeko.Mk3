@@ -749,6 +749,31 @@ static void test_goal(void)
   goal_set_contest_size(7);
   check(goal_get_contest_size() == 16 && s_flash_contest_size == 16 && s_flash_contest_save_count == 1,
         "32 でない大きさを入れると、16×16 にして保存する");
+  check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 0,
+        "ゴール (7, 7) は 16×16 に入るので、ゴールは変えない");
+
+  /* 32×32 のゴール (15, 15) のまま 16×16 にすると、ゴールを (7, 7) に戻して保存する（2026-12-14） */
+  reset_world();
+  s_flash_contest_size = 32;
+  s_flash_has_goal = true;
+  s_flash_goal_x = 15;
+  s_flash_goal_y = 15;
+  goal_init();
+  check(goal_get_x() == 15 && goal_get_y() == 15, "32×32 なら、ゴール (15, 15) を読む");
+  check(goal_set_contest_size(16), "16×16 にできた（保存できた）");
+  check(goal_get_x() == 7 && goal_get_y() == 7, "はみ出すゴール (15, 15) は (7, 7) に戻る");
+  check(s_flash_goal_save_count == 1 && s_flash_goal_x == 7 && s_flash_goal_y == 7, "戻したゴールを Flash に保存する");
+  goal_set_contest_size(32);
+  check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 1, "32×32 に戻しても、ゴールは (7, 7) のまま");
+
+  /* Flash で 16×16 なのに、ゴールが (15, 15)（はみ出す）なら、読んだときに (7, 7) にする（Flash には書かない） */
+  reset_world();
+  s_flash_has_goal = true;
+  s_flash_goal_x = 15;
+  s_flash_goal_y = 15;
+  goal_init();
+  check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 0,
+        "16×16 ではみ出すゴールは、電源を入れたときに (7, 7) にする");
 }
 
 /* ---------------------------------------------------------------------------
@@ -1370,7 +1395,7 @@ static void test_contest_size_input(void)
 }
 
 /* 16×16 の大会では、ゴールは 0〜14 まで。0 から 1 段戻すと 14 になる（30 にはならない）。
- * 32×32 のときに入れた大きいゴール (20, 3) は、いちばん大きい値 14 から始まる */
+ * 32×32 のときに入れた大きいゴール (20, 3) は、電源を入れたときに (7, 7) に戻る（2026-12-14。sys/goal.c の goal_init()） */
 static void test_goal_input_16(void)
 {
   printf("[6] 16×16 の大会では、ゴールは 0〜14\n");
@@ -1384,16 +1409,16 @@ static void test_goal_input_16(void)
   rotate_right_at(100, -2);    /* No.14 */
   press_switch_at(1000);
   hand_at(2000, 500);          /* 3530 ms ごろから x の入力 */
-  rotate_right_at(5000, -14);  /* x = 14 - 14 = 0 */
+  rotate_right_at(5000, -7);   /* x = 7 - 7 = 0 */
   rotate_right_at(6000, -1);   /* 0 から 1 段戻す：14 */
   press_switch_at(7000);       /* x を決める */
-  press_switch_at(9000);       /* y = 3 のまま */
+  press_switch_at(9000);       /* y = 7 のまま */
   mode_run_once();
 
-  check_leds_at(4500, "0001110", "x は、今のゴール 20 ではなく、いちばん大きい 14 から始まる（LED4 + LED5 + LED6）");
-  check_leds_at(5500, "0000000", "14 段戻すと 0");
+  check_leds_at(4500, "0000111", "x は、はみ出すゴール 20 ではなく、戻した 7 から始まる（LED5 + LED6 + LED7）");
+  check_leds_at(5500, "0000000", "7 段戻すと 0");
   check_leds_at(6500, "0001110", "0 から 1 段戻すと 14（30 にならない）");
-  check(goal_get_x() == 14 && goal_get_y() == 3, "ゴールが (14, 3) になる");
+  check(goal_get_x() == 14 && goal_get_y() == 7, "ゴールが (14, 7) になる");
 }
 
 /* Flash に保存できなかったときは、「できなかった」を出す（ゴールの位置・大会の大きさ） */
