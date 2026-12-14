@@ -47,6 +47,10 @@ CELL_MM = 90.0
 END_BIG90 = (-2 * CELL_MM, 2 * CELL_MM)    # (-2, 2) のまん中
 END_BIG180 = (-1 * CELL_MM, 0.0)           # (-1, 0) のまん中
 
+# 大回り 90°（No.1・10・11）で走る距離は約 336mm（12-08 のログ）。V90°（No.7）は約 238mm で、同じく 90° 曲がって止まるので、
+# 距離でも見分ける（前距離・後距離に足す分を ±20mm 変えても、大回り 90° はこれより長い）
+BIG90_MIN_DISTANCE_MM = 290.0
+
 MIN_SPEED_FOR_SLIP_MM_S = 50.0   # これより遅いときは、この速さとして β を計算する（止まる直前に 0 で割らないため）
 
 TURN_PARAMS_PATH = Path(__file__).resolve().parent.parent / "TORANEKO.Mk3" / "App" / "config" / "turn_params.h"
@@ -109,8 +113,11 @@ def read_log(path):
 
 def read_measured_offset(memo):
     """メモの `x=-3 y=5` から、止まった位置のずれ [mm] を読む。なければ None"""
-    match_x = re.search(r"x\s*=\s*([+-]?\d+(?:\.\d+)?)", memo)
-    match_y = re.search(r"y\s*=\s*([+-]?\d+(?:\.\d+)?)", memo)
+    # 日本語入力で打ちやすい「−」「－」も、マイナスとして読む（2026-12-14 のレビューで足した）
+    memo = memo.replace("−", "-").replace("－", "-")
+    # 「max=」「dx=」などの中の x= は読まない（前が英字でない x= だけ）
+    match_x = re.search(r"(?<![A-Za-z])x\s*=\s*([+-]?\d+(?:\.\d+)?)", memo)
+    match_y = re.search(r"(?<![A-Za-z])y\s*=\s*([+-]?\d+(?:\.\d+)?)", memo)
     if match_x is None or match_y is None:
         return None
     return float(match_x.group(1)), float(match_y.group(1))
@@ -270,7 +277,8 @@ def read_turn_params():
     """config/turn_params.h の #define NAME 値 を読んで、名前 → 数の表を返す"""
     params = {}
     text = TURN_PARAMS_PATH.read_text(encoding="utf-8")
-    for match in re.finditer(r"^#define\s+(\w+)\s+([+-]?\d+(?:\.\d+)?)f?", text, re.MULTILINE):
+    # 数のあとは、f か、空白・コメント・行の終わりだけ（1.0e4f や (1.8f + 0.5f) のような書き方を、まちがって読まないように）
+    for match in re.finditer(r"^#define\s+(\w+)\s+([+-]?\d+(?:\.\d+)?)f?[ \t]*(?:/\*.*)?$", text, re.MULTILINE):
         params[match.group(1)] = float(match.group(2))
     return params
 
@@ -369,6 +377,10 @@ def load_runs(paths):
             print(f"  {path}: 止まるまで残っていないので使わない")
             continue
         end_angle = rows[-1]["angle"]
+        if abs(end_angle - 90.0) < 20.0 and rows[-1]["x"] < BIG90_MIN_DISTANCE_MM:
+            # V90°（モード3 No.7）も 90° 曲がって止まるが、斜めから始まるので走る距離が短い（約 238mm）
+            print(f"  {path}: 90° 曲がったが、走った距離が {rows[-1]['x']:.0f}mm で短い（V90° など）ので使わない")
+            continue
         if abs(end_angle - 90.0) < 20.0:
             kind = "大回り 90°"
             target = END_BIG90
@@ -430,6 +442,7 @@ def main():
 
     print()
     print("■ 組 1 の前距離・後距離に足す分（config/turn_params.h の *_PRE_ADJUST_MM・*_POST_ADJUST_MM）")
+    print("  （組 1 の速さと値で計算する。モード3 を TURN_TEST_TURN_SET 2・3 で走らせたログでは、組 2・3 の値にはならない）")
     params = read_turn_params()
     print("  ターン          決めた速さ   前距離に足す分  後距離に足す分   （600mm/s で曲がるとき）   今の値")
     for name, angle_deg in TURNS:

@@ -9,6 +9,8 @@ ToraNeko のハーフの迷路と、ToraNeko で測った値に作り直した�
     python3 tools/turn_shape.py                 今の組 1〜3 を調べ、ターンごとのいちばん速い速さを出す
     python3 tools/turn_shape.py --use 0.6       滑り始めの 6 割まで(滑りを気にしない目安)で調べる
     python3 tools/turn_shape.py --ff-accel 0.000096   FF_ACCEL_V_PER_MM_S2 を測り直した値にして調べる
+    python3 tools/turn_shape.py --tread 36       トレッド幅を 36mm にして調べる(配置図のホイールの位置からは約 35.9mm。
+                                                  robot_params.h の TREAD_MM のコメント。外側の電圧が約 15% 上がる)
     python3 tools/turn_shape.py --alpha-scale 2  角加速度を今の決まりの 2 倍にした形で調べる(曲がり始めが短くなり、
                                                 最高角速度と横の加速度が下がる。そのぶん曲がり始めの電圧が増える)
 
@@ -196,7 +198,10 @@ def check(turn, speed_mm_s, suction_v, use, ff_accel, alpha_scale):
     if lateral > slip * use:
         result = '× 滑る'
     if voltage > ACCEL_LIMIT_VOLTAGE_V:
-        result = '× 電圧'
+        if result == 'OK':
+            result = '× 電圧'
+        else:
+            result = '× 滑る・電圧'
     return dict(alpha=alpha, omega=omega, pre=pre, post=post, lateral=lateral,
                 slip_percent=lateral / slip * 100, voltage=voltage, current=current, result=result)
 
@@ -231,11 +236,13 @@ if __name__ == '__main__':
     parser.add_argument('--use', type=float, default=0.8, help='滑り始める加速度のうち、使ってよい割合(0.8 = 上限の目安、0.6 = 気にしない目安)')
     parser.add_argument('--alpha-scale', type=float, default=1.0, help='角加速度を、今の決まりの何倍にするか')
     parser.add_argument('--ff-accel', type=float, default=FF_ACCEL_V_PER_MM_S2, help='FF_ACCEL_V_PER_MM_S2 [V/(mm/s²)]')
+    parser.add_argument('--tread', type=float, default=TREAD_MM, help='トレッド幅 [mm](外側のタイヤの速さ・加速度に使う)')
     args = parser.parse_args()
+    TREAD_MM = args.tread  # outer_motor() が使う値を、--tread で置きかえる(ここはファイルの一番外なので、そのまま置きかわる)
 
     print(f'使ってよい横の加速度: 滑り始めの {args.use * 100:.0f}%(吸引 5V で {slip_accel(5.0) * args.use:.0f}、'
           f'7V で {slip_accel(7.0) * args.use:.0f} mm/s²)。外側の電圧は {ACCEL_LIMIT_VOLTAGE_V}V まで。'
-          f'FF_ACCEL_V_PER_MM_S2 = {args.ff_accel}、角加速度は今の決まりの {args.alpha_scale} 倍')
+          f'FF_ACCEL_V_PER_MM_S2 = {args.ff_accel}、角加速度は今の決まりの {args.alpha_scale} 倍、トレッド幅 {TREAD_MM}mm')
 
     for set_name, speeds, suction_v in SETS:
         print()
