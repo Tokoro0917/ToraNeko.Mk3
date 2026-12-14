@@ -31,15 +31,17 @@
  * 11-04 のあとで向きの制御を変えた（11-23 の「目標の向き」、12-07 のターンの角度合わせ）ので、11-04 に合わせた分が
  * 今の制御に合わなくなったと考えた（12-08 に最短走行 No.4 が、4 つ目のターンのあとで左の柱に 2 回とも同じ場所で当たった）。
  *
- * ■ ターンの組（2026-11-10。組 3 は 2026-11-11）
- * ターンの値は 6 組ある。どの組で曲がるかは、ctrl/run.c の run_fast_set_turn_set() で選ぶ。
- *   - 組 1（下の BIG90_… などの名前）：ゆるいターン 800mm/s、きついターン 600mm/s。最短走行 No.4・5 が使う
- *   - 組 2（T1000_BIG90_… などの名前。T1000 は「1000mm/s のターン」）：7 つとも 1000mm/s。最短走行 No.6 が使う
- *   - 組 3（T1200_BIG90_… などの名前）：ゆるいターン（大回り 90°・斜め入り 45°・斜め出 45°）1200mm/s、
- *     きついターン（大回り 180°・斜め入り 135°・斜め出 135°・V90°）は組 2 と同じ 1000mm/s。最短走行 No.7・No.8 が使う
- *   - 組 4（2026-11-21 の大会で足した。値は持たない）：ゆるいターンは組 2 の 1000mm/s、きついターンは組 1 の 600mm/s（今は使う No. がない）
- *   - 組 5（T1300_…。2026-11-21 の大会で足した）：ゆるいターン 1300mm/s、きついターン 1100mm/s。最短走行 No.9・No.10 が使う（吸引 7V）
- *   - 組 6（T1400_…。2026-11-21 の大会で足した）：ゆるいターン 1400mm/s、きついターン 1200mm/s。最短走行 No.11・No.12 が使う（吸引 7V）
+ * ■ ターンの組（2026-12-14 に作り直した。作者が決めた）
+ * ターンの値は 3 組ある。どの組で曲がるかは、ctrl/run.c の run_fast_set_turn_set() で選ぶ。
+ *   - 組 1（下の BIG90_… などの名前）：ゆるいターン 800mm/s、きついターン 600mm/s（吸引 5V）。最短走行 No.4・5 が使う
+ *   - 組 2（SET2_BIG90_… などの名前）：吸引 5V で、ターンごとに滑り始めの 8 割まで。最短走行 No.6・7 が使う
+ *     （大回り 90°・斜め入り 45°・斜め出 45° は 1150mm/s、大回り 180° は 900mm/s、斜め入り 135°・斜め出 135°・V90° は 850mm/s）
+ *   - 組 3（SET3_BIG90_… などの名前）：吸引 7V で、ターンごとに滑り始めの 8 割まで。最短走行 No.8〜10 が使う
+ *     （大回り 90° は 1275mm/s、斜め入り 45°・斜め出 45° は 1300mm/s、大回り 180° は 1000mm/s、斜め入り 135°・斜め出 135°・V90° は 950mm/s）
+ * 組 2・3 の速さは、tools/turn_shape.py で出した「曲がれるいちばん速い速さ」（README の「ターンの形と、曲がれるいちばん速い速さ」）。
+ * 組 1 は、横向きの加速度が滑り始めの約 4 割で余裕があり、実機で合わせてあるので、そのまま残した。
+ * それまでの組 2〜6（2026-11-10〜21 に足した。7 つとも 1000mm/s、1200・1000、1000・600、1300・1100、1400・1200mm/s）は、
+ * きついターンが滑り始めの 9〜12 割で滑るので、2026-12-14 にやめた（大会で、きついターン 1000mm/s の大回り 180° が外へ約 14mm ふくらんだ）。
  * モード3（ターンの調整）がどの組を走らせるかは、TURN_TEST_TURN_SET で選ぶ（下）。
  */
 #ifndef CONFIG_TURN_PARAMS_H
@@ -165,284 +167,159 @@
 #define V90_POST_MM 3.2f
 
 /* ===========================================================================
- * 組 2：7 つとも 1000mm/s のターン（2026-11-10。作者が「全部 1m/s のターン」を作りたいので足した）
- * 角加速度は、組 1 と同じく 10000 ×（速さ ÷ 500）² = 40000deg/s²。500mm/s のときと同じ形になるので、
- * 前距離・後距離の計算の値は組 1 とほぼ同じになり（0.5ms ごとに計算するので 0.1〜0.4mm 違う）、最高角速度が速さに比例して大きくなる。
- * 横向きの加速度（速さ × 角速度）は速さの 2 乗で増える。組 1 より、ゆるいターンは 1.56 倍（約 12800mm/s²）、
- * きついターンは 2.78 倍（約 20700〜23000mm/s²）になる（下の --calc の行）。2026-11-10 に作者が測った吸引の力
- * （5.0V で 130g）なら、滑り始める加速度は約 21600mm/s² の見込み（MODES.md のモード6 No.4）なので、
- * きついターン（大回り 180°・斜め入り 135°・斜め出 135°・V90）は滑るかもしれない。モード3 で 1 つずつ確かめる。
- * 滑るターンは、そのターンの *_SPEED_MM_S だけを下げて、角加速度を 10000 ×（速さ ÷ 500）² にし、--calc をやり直す
+ * 組 2：吸引 5V で、滑り始めの 8 割まで（2026-12-14。作者が決めた。最短走行 No.6・7 が使う）
+ * ターンごとに、tools/turn_shape.py で出した「曲がれるいちばん速い速さ」（吸引 5V、滑り始めの 8 割まで）にした。
+ * 大回り 90°・斜め入り 45°・斜め出 45° は 1150mm/s、大回り 180° は 900mm/s、斜め入り 135°・斜め出 135°・V90° は 850mm/s。
+ * 滑り始める加速度は、吸引 5V で約 21600mm/s² の見込み（README の「機体の速さと電流の見込み」）。横向きの加速度は約 16500〜17100mm/s²
  * =========================================================================== */
 
-/* ターンごとの速さ [mm/s] と角加速度 [deg/s²] */
-#define T1000_BIG90_SPEED_MM_S    1000.0f
-#define T1000_BIG90_ALPHA_DEG_S2  40000.0f
-#define T1000_BIG180_SPEED_MM_S   1000.0f
-#define T1000_BIG180_ALPHA_DEG_S2 40000.0f
-#define T1000_IN45_SPEED_MM_S     1000.0f
-#define T1000_IN45_ALPHA_DEG_S2   40000.0f
-#define T1000_IN135_SPEED_MM_S    1000.0f
-#define T1000_IN135_ALPHA_DEG_S2  40000.0f
-#define T1000_OUT45_SPEED_MM_S    1000.0f
-#define T1000_OUT45_ALPHA_DEG_S2  40000.0f
-#define T1000_OUT135_SPEED_MM_S   1000.0f
-#define T1000_OUT135_ALPHA_DEG_S2 40000.0f
-#define T1000_V90_SPEED_MM_S      1000.0f
-#define T1000_V90_ALPHA_DEG_S2    40000.0f
+/* ターンごとの速さ [mm/s] と角加速度 [deg/s²]（角加速度は 10000 ×（速さ ÷ 500）²。組 1 と同じ決まり） */
+#define SET2_BIG90_SPEED_MM_S   1150.0f
+#define SET2_BIG90_ALPHA_DEG_S2   52900.0f
+#define SET2_BIG180_SPEED_MM_S  900.0f
+#define SET2_BIG180_ALPHA_DEG_S2  32400.0f
+#define SET2_IN45_SPEED_MM_S    1150.0f
+#define SET2_IN45_ALPHA_DEG_S2    52900.0f
+#define SET2_IN135_SPEED_MM_S   850.0f
+#define SET2_IN135_ALPHA_DEG_S2   28900.0f
+#define SET2_OUT45_SPEED_MM_S   1150.0f
+#define SET2_OUT45_ALPHA_DEG_S2   52900.0f
+#define SET2_OUT135_SPEED_MM_S  850.0f
+#define SET2_OUT135_ALPHA_DEG_S2  28900.0f
+#define SET2_V90_SPEED_MM_S     850.0f
+#define SET2_V90_ALPHA_DEG_S2     28900.0f
 
-/* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 で合わせた値と同じにしてある
- * （1000mm/s では横向きの加速度が大きく、空回りが増えるが、吸引も 55g から 130g に強くなって空回りしにくくなったので、
- * どちらに動くかわからないため）。モード3（TURN_TEST_TURN_SET を 2 にする）で走らせて合わせる */
-#define T1000_BIG90_PRE_ADJUST_MM   BIG90_PRE_ADJUST_MM
-#define T1000_BIG90_POST_ADJUST_MM  BIG90_POST_ADJUST_MM
-#define T1000_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
-#define T1000_BIG180_POST_ADJUST_MM BIG180_POST_ADJUST_MM
-#define T1000_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 の BIG180_WIDTH_ADJUST_MM と同じ使い方） */
-#define T1000_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
-#define T1000_IN45_PRE_ADJUST_MM    IN45_PRE_ADJUST_MM
-#define T1000_IN45_POST_ADJUST_MM   IN45_POST_ADJUST_MM
-#define T1000_IN135_PRE_ADJUST_MM   IN135_PRE_ADJUST_MM
-#define T1000_IN135_POST_ADJUST_MM  IN135_POST_ADJUST_MM
-#define T1000_OUT45_PRE_ADJUST_MM   OUT45_PRE_ADJUST_MM
-#define T1000_OUT45_POST_ADJUST_MM  OUT45_POST_ADJUST_MM
-#define T1000_OUT135_PRE_ADJUST_MM  OUT135_PRE_ADJUST_MM
-#define T1000_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
-#define T1000_V90_PRE_ADJUST_MM     V90_PRE_ADJUST_MM
-#define T1000_V90_POST_ADJUST_MM    V90_POST_ADJUST_MM
+/* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 の値と同じにしてある。
+ * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる */
+#define SET2_BIG90_PRE_ADJUST_MM  BIG90_PRE_ADJUST_MM
+#define SET2_BIG90_POST_ADJUST_MM BIG90_POST_ADJUST_MM
+#define SET2_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
+#define SET2_BIG180_POST_ADJUST_MM BIG180_POST_ADJUST_MM
+#define SET2_IN45_PRE_ADJUST_MM  IN45_PRE_ADJUST_MM
+#define SET2_IN45_POST_ADJUST_MM IN45_POST_ADJUST_MM
+#define SET2_IN135_PRE_ADJUST_MM  IN135_PRE_ADJUST_MM
+#define SET2_IN135_POST_ADJUST_MM IN135_POST_ADJUST_MM
+#define SET2_OUT45_PRE_ADJUST_MM  OUT45_PRE_ADJUST_MM
+#define SET2_OUT45_POST_ADJUST_MM OUT45_POST_ADJUST_MM
+#define SET2_OUT135_PRE_ADJUST_MM  OUT135_PRE_ADJUST_MM
+#define SET2_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
+#define SET2_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
+#define SET2_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
+#define SET2_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 と同じ） */
+#define SET2_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
-/* 最高角速度・前距離・後距離（test_turn --calc の出力の、組 2 の行） */
-/* 前距離・後距離の短いほう 3.0mm で計算（test/test_turn.c --calc）。大回り 180° は幅 98mm（90 + T1000_BIG180_WIDTH_ADJUST_MM） */
-/* 大回り 90°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 12791mm/s²） */
-#define T1000_BIG90_OMEGA_DEG_S 732.9f
-#define T1000_BIG90_PRE_MM 3.0f
-#define T1000_BIG90_POST_MM 3.1f
+/* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */
+/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
+/* 大回り 90°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16898mm/s²） */
+#define SET2_BIG90_OMEGA_DEG_S 841.9f
+#define SET2_BIG90_PRE_MM 3.0f
+#define SET2_BIG90_POST_MM 3.4f
+/* 大回り 180°（900mm/s、角加速度 32400deg/s²。横向きの加速度はいちばん大きいとき 16784mm/s²） */
+#define SET2_BIG180_OMEGA_DEG_S 1068.5f
+#define SET2_BIG180_PRE_MM 3.0f
+#define SET2_BIG180_POST_MM 3.0f
+/* 斜め入り 45°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16236mm/s²） */
+#define SET2_IN45_OMEGA_DEG_S 808.9f
+#define SET2_IN45_PRE_MM 3.0f
+#define SET2_IN45_POST_MM 22.1f
+/* 斜め入り 135°（850mm/s、角加速度 28900deg/s²。横向きの加速度はいちばん大きいとき 16345mm/s²） */
+#define SET2_IN135_OMEGA_DEG_S 1101.8f
+#define SET2_IN135_PRE_MM 10.3f
+#define SET2_IN135_POST_MM 3.1f
+/* 斜め出 45°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16235mm/s²） */
+#define SET2_OUT45_OMEGA_DEG_S 808.8f
+#define SET2_OUT45_PRE_MM 21.6f
+#define SET2_OUT45_POST_MM 3.5f
+/* 斜め出 135°（850mm/s、角加速度 28900deg/s²。横向きの加速度はいちばん大きいとき 16436mm/s²） */
+#define SET2_OUT135_OMEGA_DEG_S 1107.9f
+#define SET2_OUT135_PRE_MM 3.0f
+#define SET2_OUT135_POST_MM 10.9f
+/* V90°（850mm/s、角加速度 28900deg/s²。横向きの加速度はいちばん大きいとき 16485mm/s²） */
+#define SET2_V90_OMEGA_DEG_S 1111.2f
+#define SET2_V90_PRE_MM 3.0f
+#define SET2_V90_POST_MM 3.3f
+
+/* 最短走行 No.6・7 の経路を選ぶとき（maze/dijkstra.c の走る時間の見積もり）に、どのターンも曲がるとする速さ [mm/s]。
+ * 組 1 の FAST_TURN_SPEED_MM_S と同じ使い方。この組のいちばん遅いターンの速さにする */
+#define SET2_PATH_TURN_SPEED_MM_S 850.0f
+
+/* ===========================================================================
+ * 組 3：吸引 7V で、滑り始めの 8 割まで（2026-12-14。作者が決めた。最短走行 No.8〜10 が使う）
+ * ターンごとに、tools/turn_shape.py で出した「曲がれるいちばん速い速さ」（吸引 7V、滑り始めの 8 割まで）にした。
+ * 大回り 90° は 1275mm/s、斜め入り 45°・斜め出 45° は 1300mm/s、大回り 180° は 1000mm/s、斜め入り 135°・斜め出 135°・V90° は 950mm/s。
+ * 滑り始める加速度は、吸引 7V で約 27100mm/s² の見込み。横向きの加速度は約 20600〜21300mm/s²。
+ * 7V はファンのモーターの定格（3.7V）の 2 倍近いので、続けて何回も走らせない
+ * =========================================================================== */
+
+/* ターンごとの速さ [mm/s] と角加速度 [deg/s²]（角加速度は 10000 ×（速さ ÷ 500）²。組 1 と同じ決まり） */
+#define SET3_BIG90_SPEED_MM_S   1275.0f
+#define SET3_BIG90_ALPHA_DEG_S2   65025.0f
+#define SET3_BIG180_SPEED_MM_S  1000.0f
+#define SET3_BIG180_ALPHA_DEG_S2  40000.0f
+#define SET3_IN45_SPEED_MM_S    1300.0f
+#define SET3_IN45_ALPHA_DEG_S2    67600.0f
+#define SET3_IN135_SPEED_MM_S   950.0f
+#define SET3_IN135_ALPHA_DEG_S2   36100.0f
+#define SET3_OUT45_SPEED_MM_S   1300.0f
+#define SET3_OUT45_ALPHA_DEG_S2   67600.0f
+#define SET3_OUT135_SPEED_MM_S  950.0f
+#define SET3_OUT135_ALPHA_DEG_S2  36100.0f
+#define SET3_V90_SPEED_MM_S     950.0f
+#define SET3_V90_ALPHA_DEG_S2     36100.0f
+
+/* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 の値と同じにしてある。
+ * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる */
+#define SET3_BIG90_PRE_ADJUST_MM  BIG90_PRE_ADJUST_MM
+#define SET3_BIG90_POST_ADJUST_MM BIG90_POST_ADJUST_MM
+#define SET3_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
+#define SET3_BIG180_POST_ADJUST_MM BIG180_POST_ADJUST_MM
+#define SET3_IN45_PRE_ADJUST_MM  IN45_PRE_ADJUST_MM
+#define SET3_IN45_POST_ADJUST_MM IN45_POST_ADJUST_MM
+#define SET3_IN135_PRE_ADJUST_MM  IN135_PRE_ADJUST_MM
+#define SET3_IN135_POST_ADJUST_MM IN135_POST_ADJUST_MM
+#define SET3_OUT45_PRE_ADJUST_MM  OUT45_PRE_ADJUST_MM
+#define SET3_OUT45_POST_ADJUST_MM OUT45_POST_ADJUST_MM
+#define SET3_OUT135_PRE_ADJUST_MM  OUT135_PRE_ADJUST_MM
+#define SET3_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
+#define SET3_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
+#define SET3_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
+#define SET3_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 と同じ） */
+#define SET3_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
+
+/* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */
+/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
+/* 大回り 90°（1275mm/s、角加速度 65025deg/s²。横向きの加速度はいちばん大きいとき 20752mm/s²） */
+#define SET3_BIG90_OMEGA_DEG_S 932.5f
+#define SET3_BIG90_PRE_MM 3.0f
+#define SET3_BIG90_POST_MM 3.4f
 /* 大回り 180°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 20721mm/s²） */
-#define T1000_BIG180_OMEGA_DEG_S 1187.2f
-#define T1000_BIG180_PRE_MM 3.0f
-#define T1000_BIG180_POST_MM 3.0f
-/* 斜め入り 45°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 12315mm/s²） */
-#define T1000_IN45_OMEGA_DEG_S 705.6f
-#define T1000_IN45_PRE_MM 3.0f
-#define T1000_IN45_POST_MM 22.0f
-/* 斜め入り 135°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 22604mm/s²） */
-#define T1000_IN135_OMEGA_DEG_S 1295.1f
-#define T1000_IN135_PRE_MM 10.3f
-#define T1000_IN135_POST_MM 3.1f
-/* 斜め出 45°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 12303mm/s²） */
-#define T1000_OUT45_OMEGA_DEG_S 704.9f
-#define T1000_OUT45_PRE_MM 21.6f
-#define T1000_OUT45_POST_MM 3.4f
-/* 斜め出 135°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 22726mm/s²） */
-#define T1000_OUT135_OMEGA_DEG_S 1302.1f
-#define T1000_OUT135_PRE_MM 3.0f
-#define T1000_OUT135_POST_MM 10.9f
-/* V90°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 22743mm/s²） */
-#define T1000_V90_OMEGA_DEG_S 1303.1f
-#define T1000_V90_PRE_MM 3.0f
-#define T1000_V90_POST_MM 3.1f
-
-/* 最短走行 No.6 の経路を選ぶとき（maze/dijkstra.c の走る時間の見積もり）に、どのターンも曲がるとする速さ [mm/s]。
- * 組 1 の FAST_TURN_SPEED_MM_S と同じ使い方。組 2 のターンごとの速さのいちばん遅いもの以下にする */
-#define T1000_PATH_TURN_SPEED_MM_S 1000.0f
-
-/* ===========================================================================
- * 組 3：ゆるいターン 1200mm/s・きついターン 1000mm/s（2026-11-11。作者の依頼）
- * 2026-11-10 の吸引の力（5.0V で 130g）から出した見込みでは、滑り始める加速度は約 21600mm/s²。
- * ゆるいターンは 1000mm/s で横向きの加速度が約 12800mm/s² なので、1200mm/s（1.44 倍で約 17500〜18400mm/s²。
- * 滑り始めの約 81〜85%）まで上げる。きついターンは 1000mm/s ですでに約 20700〜22700mm/s² なので、組 2 のまま。
- * きついターン 4 つは、組 2 の値（T1000_…。実機で足す分も）をそのまま使う（ctrl/run.c の fast_turn_values_set3()）。
- * ここには、ゆるいターン 3 つの値だけを置く。角加速度は、組 1・2 と同じく 10000 ×（速さ ÷ 500）² = 57600deg/s²
- * =========================================================================== */
-
-/* ゆるいターンの速さ [mm/s] と角加速度 [deg/s²] */
-#define T1200_BIG90_SPEED_MM_S    1200.0f
-#define T1200_BIG90_ALPHA_DEG_S2  57600.0f
-#define T1200_IN45_SPEED_MM_S     1200.0f
-#define T1200_IN45_ALPHA_DEG_S2   57600.0f
-#define T1200_OUT45_SPEED_MM_S    1200.0f
-#define T1200_OUT45_ALPHA_DEG_S2  57600.0f
-
-/* 実機で足す前距離・後距離 [mm]。まだ合わせていないので、組 2 の値をそのまま使う（組 2 も、まだ組 1 の値のまま）。
- * モード3（TURN_TEST_TURN_SET を 3 にする）で走らせて合わせる */
-#define T1200_BIG90_PRE_ADJUST_MM   T1000_BIG90_PRE_ADJUST_MM
-#define T1200_BIG90_POST_ADJUST_MM  T1000_BIG90_POST_ADJUST_MM
-#define T1200_IN45_PRE_ADJUST_MM    T1000_IN45_PRE_ADJUST_MM
-#define T1200_IN45_POST_ADJUST_MM   T1000_IN45_POST_ADJUST_MM
-#define T1200_OUT45_PRE_ADJUST_MM   T1000_OUT45_PRE_ADJUST_MM
-#define T1200_OUT45_POST_ADJUST_MM  T1000_OUT45_POST_ADJUST_MM
-#define T1200_OUT45_STRAIGHT_MIN_MM T1000_OUT45_STRAIGHT_MIN_MM  /* 斜め出 45° の前距離・後距離の短いほう（組 2 と同じ） */
-
-/* 最高角速度・前距離・後距離（test_turn --calc の出力の、組 3 の行） */
-/* 前距離・後距離の短いほう 3.0mm で計算（test/test_turn.c --calc） */
-/* 大回り 90°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 18392mm/s²） */
-#define T1200_BIG90_OMEGA_DEG_S 878.2f
-#define T1200_BIG90_PRE_MM 3.0f
-#define T1200_BIG90_POST_MM 3.3f
-/* 斜め入り 45°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 17660mm/s²） */
-#define T1200_IN45_OMEGA_DEG_S 843.2f
-#define T1200_IN45_PRE_MM 3.0f
-#define T1200_IN45_POST_MM 21.6f
-/* 斜め出 45°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 17478mm/s²） */
-#define T1200_OUT45_OMEGA_DEG_S 834.5f
-#define T1200_OUT45_PRE_MM 21.4f
-#define T1200_OUT45_POST_MM 3.2f
-
-/* 最短走行 No.7 の経路を選ぶとき（maze/dijkstra.c の走る時間の見積もり）に、どのターンも曲がるとする速さ [mm/s]。
- * 組 3 のターンごとの速さのいちばん遅いもの（きついターンの 1000mm/s）以下にする */
-#define T1200_PATH_TURN_SPEED_MM_S 1000.0f
-
-/* ===========================================================================
- * 組 5：ゆるいターン 1300mm/s・きついターン 1100mm/s（2026-11-21 の大会で作者の依頼で足した。最短走行 No.9 が使う）
- * 角加速度は、組 1〜3 と同じく 10000 ×（速さ ÷ 500）²（1300mm/s で 67600、1100mm/s で 48400deg/s²）。
- * 横向きの加速度は、ゆるいターンで約 21000〜21600、きついターンで約 25000〜27500mm/s²（下の --calc の行）。
- * 5.0V の吸引で滑り始める見込み（約 21600mm/s²）を超えるので、No.9 は 7.0V で吸う（SHORTEST9_SUCTION_V。7.0V で約 27100mm/s²）。
- * それでも、きついターンは滑り始めの見込みとほぼ同じなので、滑るかもしれない。前距離・後距離に足す分は、組 2 と同じ（組 1 のまま。合わせていない）
- * =========================================================================== */
-
-/* ターンごとの速さ [mm/s] と角加速度 [deg/s²] */
-#define T1300_BIG90_SPEED_MM_S      1300.0f
-#define T1300_BIG90_ALPHA_DEG_S2      67600.0f
-#define T1300_BIG180_SPEED_MM_S     1100.0f
-#define T1300_BIG180_ALPHA_DEG_S2     48400.0f
-#define T1300_IN45_SPEED_MM_S       1300.0f
-#define T1300_IN45_ALPHA_DEG_S2       67600.0f
-#define T1300_IN135_SPEED_MM_S      1100.0f
-#define T1300_IN135_ALPHA_DEG_S2      48400.0f
-#define T1300_OUT45_SPEED_MM_S      1300.0f
-#define T1300_OUT45_ALPHA_DEG_S2      67600.0f
-#define T1300_OUT135_SPEED_MM_S     1100.0f
-#define T1300_OUT135_ALPHA_DEG_S2     48400.0f
-#define T1300_V90_SPEED_MM_S        1100.0f
-#define T1300_V90_ALPHA_DEG_S2        48400.0f
-
-/* 実機で足す前距離・後距離 [mm]。まだ合わせていないので、組 2 の値（＝組 1 の値）をそのまま使う */
-#define T1300_BIG90_PRE_ADJUST_MM  T1000_BIG90_PRE_ADJUST_MM
-#define T1300_BIG90_POST_ADJUST_MM T1000_BIG90_POST_ADJUST_MM
-#define T1300_BIG180_PRE_ADJUST_MM  T1000_BIG180_PRE_ADJUST_MM
-#define T1300_BIG180_POST_ADJUST_MM T1000_BIG180_POST_ADJUST_MM
-#define T1300_IN45_PRE_ADJUST_MM  T1000_IN45_PRE_ADJUST_MM
-#define T1300_IN45_POST_ADJUST_MM T1000_IN45_POST_ADJUST_MM
-#define T1300_IN135_PRE_ADJUST_MM  T1000_IN135_PRE_ADJUST_MM
-#define T1300_IN135_POST_ADJUST_MM T1000_IN135_POST_ADJUST_MM
-#define T1300_OUT45_PRE_ADJUST_MM  T1000_OUT45_PRE_ADJUST_MM
-#define T1300_OUT45_POST_ADJUST_MM T1000_OUT45_POST_ADJUST_MM
-#define T1300_OUT135_PRE_ADJUST_MM  T1000_OUT135_PRE_ADJUST_MM
-#define T1300_OUT135_POST_ADJUST_MM T1000_OUT135_POST_ADJUST_MM
-#define T1300_V90_PRE_ADJUST_MM  T1000_V90_PRE_ADJUST_MM
-#define T1300_V90_POST_ADJUST_MM T1000_V90_POST_ADJUST_MM
-#define T1300_BIG180_WIDTH_ADJUST_MM T1000_BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 2 と同じ） */
-#define T1300_OUT45_STRAIGHT_MIN_MM  T1000_OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 2 と同じ） */
-
-/* 最高角速度・前距離・後距離（test_turn --calc の出力の、組 5 の行） */
-/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
-/* 大回り 90°（1300mm/s、角加速度 67600deg/s²。横向きの加速度はいちばん大きいとき 21569mm/s²） */
-#define T1300_BIG90_OMEGA_DEG_S 950.6f
-#define T1300_BIG90_PRE_MM 3.0f
-#define T1300_BIG90_POST_MM 3.3f
-/* 大回り 180°（1100mm/s、角加速度 48400deg/s²。横向きの加速度はいちばん大きいとき 25071mm/s²） */
-#define T1300_BIG180_OMEGA_DEG_S 1305.9f
-#define T1300_BIG180_PRE_MM 3.0f
-#define T1300_BIG180_POST_MM 3.0f
+#define SET3_BIG180_OMEGA_DEG_S 1187.2f
+#define SET3_BIG180_PRE_MM 3.0f
+#define SET3_BIG180_POST_MM 3.0f
 /* 斜め入り 45°（1300mm/s、角加速度 67600deg/s²。横向きの加速度はいちばん大きいとき 20682mm/s²） */
-#define T1300_IN45_OMEGA_DEG_S 911.5f
-#define T1300_IN45_PRE_MM 3.0f
-#define T1300_IN45_POST_MM 22.1f
-/* 斜め入り 135°（1100mm/s、角加速度 48400deg/s²。横向きの加速度はいちばん大きいとき 27395mm/s²） */
-#define T1300_IN135_OMEGA_DEG_S 1426.9f
-#define T1300_IN135_PRE_MM 10.5f
-#define T1300_IN135_POST_MM 3.4f
+#define SET3_IN45_OMEGA_DEG_S 911.5f
+#define SET3_IN45_PRE_MM 3.0f
+#define SET3_IN45_POST_MM 22.1f
+/* 斜め入り 135°（950mm/s、角加速度 36100deg/s²。横向きの加速度はいちばん大きいとき 20448mm/s²） */
+#define SET3_IN135_OMEGA_DEG_S 1233.3f
+#define SET3_IN135_PRE_MM 10.4f
+#define SET3_IN135_POST_MM 3.3f
 /* 斜め出 45°（1300mm/s、角加速度 67600deg/s²。横向きの加速度はいちばん大きいとき 20658mm/s²） */
-#define T1300_OUT45_OMEGA_DEG_S 910.5f
-#define T1300_OUT45_PRE_MM 21.6f
-#define T1300_OUT45_POST_MM 3.4f
-/* 斜め出 135°（1100mm/s、角加速度 48400deg/s²。横向きの加速度はいちばん大きいとき 27480mm/s²） */
-#define T1300_OUT135_OMEGA_DEG_S 1431.4f
-#define T1300_OUT135_PRE_MM 3.0f
-#define T1300_OUT135_POST_MM 11.1f
-/* V90°（1100mm/s、角加速度 48400deg/s²。横向きの加速度はいちばん大きいとき 27460mm/s²） */
-#define T1300_V90_OMEGA_DEG_S 1430.3f
-#define T1300_V90_PRE_MM 3.0f
-#define T1300_V90_POST_MM 3.5f
+#define SET3_OUT45_OMEGA_DEG_S 910.5f
+#define SET3_OUT45_PRE_MM 21.6f
+#define SET3_OUT45_POST_MM 3.4f
+/* 斜め出 135°（950mm/s、角加速度 36100deg/s²。横向きの加速度はいちばん大きいとき 20517mm/s²） */
+#define SET3_OUT135_OMEGA_DEG_S 1237.4f
+#define SET3_OUT135_PRE_MM 3.0f
+#define SET3_OUT135_POST_MM 11.1f
+/* V90°（950mm/s、角加速度 36100deg/s²。横向きの加速度はいちばん大きいとき 20548mm/s²） */
+#define SET3_V90_OMEGA_DEG_S 1239.3f
+#define SET3_V90_PRE_MM 3.0f
+#define SET3_V90_POST_MM 3.4f
 
-/* 最短走行 No.9 の経路を選ぶときに、どのターンも曲がるとする速さ [mm/s]（組 5 のいちばん遅いターン 1100mm/s 以下） */
-#define T1300_PATH_TURN_SPEED_MM_S 1100.0f
-
-/* ===========================================================================
- * 組 6：ゆるいターン 1400mm/s・きついターン 1200mm/s（2026-11-21 の大会で作者の依頼で足した。最短走行 No.11・No.12 が使う）
- * 角加速度は、組 1〜5 と同じく 10000 ×（速さ ÷ 500）²（1400mm/s で 78400、1200mm/s で 57600deg/s²）。
- * 横向きの加速度は、ゆるいターンで約 23900〜25000、きついターンで約 29800〜32700mm/s²（下の --calc の行）。
- * 7.0V の吸引で滑り始める見込み（約 27100mm/s²）を、きついターンは超える。滑る見込みが高い。前距離・後距離に足す分は、組 2 と同じ（組 1 のまま）
- * =========================================================================== */
-
-/* ターンごとの速さ [mm/s] と角加速度 [deg/s²] */
-#define T1400_BIG90_SPEED_MM_S      1400.0f
-#define T1400_BIG90_ALPHA_DEG_S2      78400.0f
-#define T1400_BIG180_SPEED_MM_S     1200.0f
-#define T1400_BIG180_ALPHA_DEG_S2     57600.0f
-#define T1400_IN45_SPEED_MM_S       1400.0f
-#define T1400_IN45_ALPHA_DEG_S2       78400.0f
-#define T1400_IN135_SPEED_MM_S      1200.0f
-#define T1400_IN135_ALPHA_DEG_S2      57600.0f
-#define T1400_OUT45_SPEED_MM_S      1400.0f
-#define T1400_OUT45_ALPHA_DEG_S2      78400.0f
-#define T1400_OUT135_SPEED_MM_S     1200.0f
-#define T1400_OUT135_ALPHA_DEG_S2     57600.0f
-#define T1400_V90_SPEED_MM_S        1200.0f
-#define T1400_V90_ALPHA_DEG_S2        57600.0f
-
-/* 実機で足す前距離・後距離 [mm]。まだ合わせていないので、組 2 の値（＝組 1 の値）をそのまま使う */
-#define T1400_BIG90_PRE_ADJUST_MM  T1000_BIG90_PRE_ADJUST_MM
-#define T1400_BIG90_POST_ADJUST_MM T1000_BIG90_POST_ADJUST_MM
-#define T1400_BIG180_PRE_ADJUST_MM  T1000_BIG180_PRE_ADJUST_MM
-#define T1400_BIG180_POST_ADJUST_MM T1000_BIG180_POST_ADJUST_MM
-#define T1400_IN45_PRE_ADJUST_MM  T1000_IN45_PRE_ADJUST_MM
-#define T1400_IN45_POST_ADJUST_MM T1000_IN45_POST_ADJUST_MM
-#define T1400_IN135_PRE_ADJUST_MM  T1000_IN135_PRE_ADJUST_MM
-#define T1400_IN135_POST_ADJUST_MM T1000_IN135_POST_ADJUST_MM
-#define T1400_OUT45_PRE_ADJUST_MM  T1000_OUT45_PRE_ADJUST_MM
-#define T1400_OUT45_POST_ADJUST_MM T1000_OUT45_POST_ADJUST_MM
-#define T1400_OUT135_PRE_ADJUST_MM  T1000_OUT135_PRE_ADJUST_MM
-#define T1400_OUT135_POST_ADJUST_MM T1000_OUT135_POST_ADJUST_MM
-#define T1400_V90_PRE_ADJUST_MM  T1000_V90_PRE_ADJUST_MM
-#define T1400_V90_POST_ADJUST_MM T1000_V90_POST_ADJUST_MM
-#define T1400_BIG180_WIDTH_ADJUST_MM T1000_BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 2 と同じ） */
-#define T1400_OUT45_STRAIGHT_MIN_MM  T1000_OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 2 と同じ） */
-
-/* 最高角速度・前距離・後距離（test_turn --calc の出力の、組 6 の行） */
-/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
-/* 大回り 90°（1400mm/s、角加速度 78400deg/s²。横向きの加速度はいちばん大きいとき 25043mm/s²） */
-#define T1400_BIG90_OMEGA_DEG_S 1024.9f
-#define T1400_BIG90_PRE_MM 3.1f
-#define T1400_BIG90_POST_MM 3.7f
-/* 大回り 180°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 29835mm/s²） */
-#define T1400_BIG180_OMEGA_DEG_S 1424.5f
-#define T1400_BIG180_PRE_MM 3.0f
-#define T1400_BIG180_POST_MM 3.0f
-/* 斜め入り 45°（1400mm/s、角加速度 78400deg/s²。横向きの加速度はいちばん大きいとき 23936mm/s²） */
-#define T1400_IN45_OMEGA_DEG_S 979.6f
-#define T1400_IN45_PRE_MM 3.0f
-#define T1400_IN45_POST_MM 21.5f
-/* 斜め入り 135°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 32430mm/s²） */
-#define T1400_IN135_OMEGA_DEG_S 1548.4f
-#define T1400_IN135_PRE_MM 10.1f
-#define T1400_IN135_POST_MM 3.0f
-/* 斜め出 45°（1400mm/s、角加速度 78400deg/s²。横向きの加速度はいちばん大きいとき 23976mm/s²） */
-#define T1400_OUT45_OMEGA_DEG_S 981.2f
-#define T1400_OUT45_PRE_MM 21.7f
-#define T1400_OUT45_POST_MM 3.5f
-/* 斜め出 135°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 32682mm/s²） */
-#define T1400_OUT135_OMEGA_DEG_S 1560.4f
-#define T1400_OUT135_PRE_MM 3.0f
-#define T1400_OUT135_POST_MM 10.8f
-/* V90°（1200mm/s、角加速度 57600deg/s²。横向きの加速度はいちばん大きいとき 32609mm/s²） */
-#define T1400_V90_OMEGA_DEG_S 1556.9f
-#define T1400_V90_PRE_MM 3.0f
-#define T1400_V90_POST_MM 3.3f
-
-/* 最短走行 No.11・12 の経路を選ぶときに、どのターンも曲がるとする速さ [mm/s]（組 6 のいちばん遅いターン 1200mm/s 以下） */
-#define T1400_PATH_TURN_SPEED_MM_S 1200.0f
-
+/* 最短走行 No.8〜10 の経路を選ぶとき（maze/dijkstra.c の走る時間の見積もり）に、どのターンも曲がるとする速さ [mm/s]。
+ * 組 1 の FAST_TURN_SPEED_MM_S と同じ使い方。この組のいちばん遅いターンの速さにする */
+#define SET3_PATH_TURN_SPEED_MM_S 950.0f
 
 /* 大回り・斜めのターンを始めるときに、今の目標の向き（ctrl/control.c の「目標の向き」）の迷路の向き（45° ごと）からのずれを、曲がる角度から引いて、
  * ターンが迷路の向きでちょうど終わるようにする。そのとき直すいちばん大きい角度 [deg]（ctrl/run.c の fast_turn()。2026-12-07）。
@@ -452,12 +329,12 @@
  * 読み違いで大きく直さないように 5° までにする。直さないときは 0.0f にする */
 #define TURN_HEADING_FIX_LIMIT_DEG 5.0f
 
-/* モード3（ターンの調整。sys/turn_test.c）で走らせる組（1〜6 のどれか）。2026-11-10 に、組 2 を合わせるため 2 にした。
+/* モード3（ターンの調整。sys/turn_test.c）で走らせる組（1〜3 のどれか）。2026-11-10 に、組 2 を合わせるため 2 にした。
  * 2026-12-08 に、組 1 を合わせ直すため 1 にした。ほかの組を走らせたいときは、その番号にして書き込み直す */
 #define TURN_TEST_TURN_SET 1
 
 /* モード3（ターンの調整）で吸う電圧は、2026-12-14 から、走らせる組を使う最短走行の No. の電圧
  * （config/run_params.h の SHORTEST*_SUCTION_V）を自動で使う（sys/turn_test.c の suction_v_of_set()）。
- * それまでの TURN_TEST_SUCTION_V（5.0V で固定）は、組を変えたときに直し忘れると、組 5・6 を 7V でなく 5V で合わせてしまうのでやめた */
+ * それまでの TURN_TEST_SUCTION_V（5.0V で固定）は、組を変えたときに直し忘れると、7V で走る組を 5V で合わせてしまうのでやめた */
 
 #endif /* CONFIG_TURN_PARAMS_H */

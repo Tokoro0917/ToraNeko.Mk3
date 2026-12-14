@@ -809,7 +809,7 @@ static void test_explore_known(void)
 
   check(mode_has_action(0, 1) && mode_has_action(0, 4) && !mode_has_action(0, 5) && !mode_has_action(0, 6),
         "モード0 は No.1〜4 だけ決定できる（2026-12-14 に、加速なしの未知壁探索と全面探索を外した）");
-  check(mode_has_action(1, 4) && mode_has_action(1, 12) && !mode_has_action(1, 13), "モード1 は No.1〜12 を決定できる");
+  check(mode_has_action(1, 4) && mode_has_action(1, 10) && !mode_has_action(1, 11), "モード1 は No.1〜10 を決定できる（2026-12-14 に No.11・12 をなくした）");
 }
 
 /* スタート待ちでスイッチを 1 秒以上押し続けると、手をかざさなくても始まる（前に壁があって、手が使えないとき） */

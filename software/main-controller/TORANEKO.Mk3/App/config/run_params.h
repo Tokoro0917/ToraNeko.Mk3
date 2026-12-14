@@ -80,74 +80,61 @@
 #define SHORTEST5_ACCEL_MM_S2         6000.0f
 #define SHORTEST5_DIAG_MAX_SPEED_MM_S 1200.0f
 #define SHORTEST5_DIAG_ACCEL_MM_S2    6000.0f
-/* No.4〜12 の吸引の電圧 [V]（2026-11-10。No. ごとに変えられるようにした。No.1〜3 は吸引しない）。
+/* No.4〜10 の吸引の電圧 [V]（2026-11-10。No. ごとに変えられるようにした。No.1〜3 は吸引しない）。
  * 上限は drv/fan.c の FAN_LIMIT_V（7.0V）。2026-11-10 の吸引の力のテストで、5V 130g、6V 150g、7V 170g。
  * 6V・7V はファンのモーターの定格（3.7V）の 2 倍近いので、熱くなりやすい。続けて何回も走らせない。
  * 吸引を強くすると摩擦も増える（config/ctrl_gains.h の FF_SUCTION_FRICTION_V は 5V で決めた値）。
- * ターンの前距離・後距離も、走るときと同じ電圧で合わせる（モード3 は、走らせる組を使う No. の電圧を自動で使う。sys/turn_test.c） */
+ * ターンの前距離・後距離も、走るときと同じ電圧で合わせる（モード3 は、走らせる組を使う No. の電圧を自動で使う。sys/turn_test.c）。
+ * ターンの組 2 は吸引 5V、組 3 は吸引 7V で滑らない速さにしてあるので（config/turn_params.h）、組 3 を使う No.8〜10 は 7V にする */
 #define SHORTEST4_SUCTION_V 5.0f
 #define SHORTEST5_SUCTION_V 5.0f
 #define SHORTEST6_SUCTION_V 5.0f
 #define SHORTEST7_SUCTION_V 5.0f
-#define SHORTEST8_SUCTION_V 5.0f
-#define SHORTEST9_SUCTION_V 7.0f  /* 組 5 のターンは横向きの加速度が大きいので、いちばん強く吸う（ファンの定格の 2 倍近いので、続けて走らせない） */
-#define SHORTEST10_SUCTION_V 7.0f  /* No.9 と同じ */
-#define SHORTEST11_SUCTION_V 7.0f  /* No.9 と同じ */
-#define SHORTEST12_SUCTION_V 7.0f  /* No.9 と同じ */
+#define SHORTEST8_SUCTION_V 7.0f   /* 組 3 のターンは吸引 7V で決めた速さなので、いちばん強く吸う（続けて走らせない） */
+#define SHORTEST9_SUCTION_V 7.0f   /* No.8 と同じ */
+#define SHORTEST10_SUCTION_V 7.0f  /* No.8 と同じ */
 
-/* No.6（2026-11-10）：ターンは組 2（7 つとも 1000mm/s。config/turn_params.h の T1000_…）。直進は No.5 と同じ。
- * 斜めの直進の最高速は、ターンの速さ（1000mm/s）より速くする */
+/* ■ 2026-12-14 にターンの組を作り直して、No.6〜12 を No.6〜10 に並べ直した（作者が決めた）。
+ *   ターンの組 2・3 は、ターンごとに「滑り始めの 8 割まで」の速さ（config/turn_params.h）。
+ *   直進の値は、前の No. のものを使った（新しい No.6 ← 前の No.6・7、No.7 ← 前の No.8、No.8 ← 前の No.9、
+ *   No.9 ← 前の No.10・11、No.10 ← 前の No.12） */
+
+/* No.6：ターンは組 2（吸引 5V で滑り始めの 8 割まで）。直進は No.5 と同じ */
 #define SHORTEST6_MAX_SPEED_MM_S      1500.0f
 #define SHORTEST6_ACCEL_MM_S2         6000.0f
 #define SHORTEST6_DIAG_MAX_SPEED_MM_S 1200.0f
 #define SHORTEST6_DIAG_ACCEL_MM_S2    6000.0f
 
-/* No.7（2026-11-11）：ターンは組 3（ゆるいターン 1200mm/s・きついターン 1000mm/s。config/turn_params.h の T1200_…）。
- * 直進・斜めの直進は No.6 と同じ。斜めの直進の最高速は、斜め出 45° の速さ（1200mm/s）と同じにした */
-#define SHORTEST7_MAX_SPEED_MM_S      1500.0f
-#define SHORTEST7_ACCEL_MM_S2         6000.0f
-#define SHORTEST7_DIAG_MAX_SPEED_MM_S 1200.0f
-#define SHORTEST7_DIAG_ACCEL_MM_S2    6000.0f
-
-/* No.8（2026-11-21 の大会で作者の依頼で決めた）：ターンは No.7 と同じ組 3（ゆるいターン 1200mm/s・きついターン 1000mm/s）で、
- * 直進・斜めだけ速くする。加速度 10000mm/s² は、2026-11-03 の加速度テスト（吸引 5V、そのときの吸引の力 55g）で滑らなかったいちばん大きい値。
+/* No.7：ターンは No.6 と同じ組 2 で、直進・斜めだけ速くする（前の No.8 の直進。2026-11-21 の大会で決めた値）。
+ * 加速度 10000mm/s² は、2026-11-03 の加速度テスト（吸引 5V、そのときの吸引の力 55g）で滑らなかったいちばん大きい値。
  * 今の吸引の力（5V で 130g）でのグリップの上限は約 17300mm/s² なので、まだ余裕がある。
- * 1000mm/s から 2000mm/s まで上げて戻すのに約 300mm（4 区画くらい）要るので、短い直進では 2000mm/s まで届かない。
- * （はじめはターンを組 1 にしていて、2026-11-21 の 16:28 にその形で 2000mm/s まで出て完走した） */
+ * 1000mm/s から 2000mm/s まで上げて戻すのに約 300mm（4 区画くらい）要るので、短い直進では 2000mm/s まで届かない */
+#define SHORTEST7_MAX_SPEED_MM_S      2000.0f
+#define SHORTEST7_ACCEL_MM_S2         10000.0f
+#define SHORTEST7_DIAG_MAX_SPEED_MM_S 1500.0f
+#define SHORTEST7_DIAG_ACCEL_MM_S2    8000.0f
+
+/* No.8：ターンは組 3（吸引 7V で滑り始めの 8 割まで）。直進・斜めは No.7 と同じ。吸引 7.0V（上の SHORTEST8_SUCTION_V） */
 #define SHORTEST8_MAX_SPEED_MM_S      2000.0f
 #define SHORTEST8_ACCEL_MM_S2         10000.0f
 #define SHORTEST8_DIAG_MAX_SPEED_MM_S 1500.0f
 #define SHORTEST8_DIAG_ACCEL_MM_S2    8000.0f
 
-/* No.9（2026-11-21 の大会で作者の依頼で決めた）：直進・斜めは No.8 と同じ。ターンは組 5（ゆるいターン 1300mm/s・きついターン 1100mm/s。
- * config/turn_params.h の T1300_…）。横向きの加速度が 5.0V の吸引の見込みを超えるので、7.0V で吸う（上の SHORTEST9_SUCTION_V） */
-#define SHORTEST9_MAX_SPEED_MM_S      2000.0f
-#define SHORTEST9_ACCEL_MM_S2         10000.0f
-#define SHORTEST9_DIAG_MAX_SPEED_MM_S 1500.0f
-#define SHORTEST9_DIAG_ACCEL_MM_S2    8000.0f
-
-/* No.10（2026-11-21 の大会で作者の依頼で足した）：ターンと吸引（7.0V）は No.9 と同じ組 5。直進・斜めをもっと速くする。
+/* No.9：ターンと吸引（7.0V）は No.8 と同じ組 3。直進・斜めをもっと速くする（前の No.10・11 の直進）。
  * 7.0V の吸引でのグリップの上限は約 21700mm/s² なので、加速度 12000mm/s² はその内側。モーターが出せる加速度は、
- * 2500mm/s でも約 32000mm/s² の見込み（ctrl/trajectory.c）。1100mm/s から 2500mm/s まで上げて戻すのに約 420mm（5 区画くらい）要る */
-#define SHORTEST10_MAX_SPEED_MM_S      2500.0f
-#define SHORTEST10_ACCEL_MM_S2         12000.0f
-#define SHORTEST10_DIAG_MAX_SPEED_MM_S 1800.0f
-#define SHORTEST10_DIAG_ACCEL_MM_S2    10000.0f
+ * 2500mm/s でも約 32000mm/s² の見込み（ctrl/trajectory.c）。1000mm/s から 2500mm/s まで上げて戻すのに約 440mm（5 区画くらい）要る */
+#define SHORTEST9_MAX_SPEED_MM_S      2500.0f
+#define SHORTEST9_ACCEL_MM_S2         12000.0f
+#define SHORTEST9_DIAG_MAX_SPEED_MM_S 1800.0f
+#define SHORTEST9_DIAG_ACCEL_MM_S2    10000.0f
 
-/* No.11（2026-11-21 の大会で作者の依頼で足した）：直進・斜めは No.10 と同じ。ターンは組 6（ゆるいターン 1400mm/s・きついターン 1200mm/s。
- * config/turn_params.h の T1400_…）。吸引 7.0V。きついターンは 7.0V の吸引でも滑り始める見込みを超える */
-#define SHORTEST11_MAX_SPEED_MM_S      2500.0f
-#define SHORTEST11_ACCEL_MM_S2         12000.0f
-#define SHORTEST11_DIAG_MAX_SPEED_MM_S 1800.0f
-#define SHORTEST11_DIAG_ACCEL_MM_S2    10000.0f
-
-/* No.12（2026-11-21 の大会で作者の依頼で足した）：ターンと吸引（7.0V）は No.11 と同じ組 6。直進・斜めをもっと速くする。
+/* No.10：ターンと吸引（7.0V）は No.8 と同じ組 3。直進・斜めをもっと速くする（前の No.12 の直進）。
  * 加速度 14000mm/s² は、7.0V の吸引でのグリップの上限（約 21700mm/s²）の内側。モーターが出せる加速度は、3000mm/s で約 26000mm/s² の見込み
- * （ただし 2026-11-16 にログから求め直した係数だと、それより 3 割くらい小さい）。1200mm/s から 3000mm/s まで上げて戻すのに約 540mm（6 区画くらい）要る */
-#define SHORTEST12_MAX_SPEED_MM_S      3000.0f
-#define SHORTEST12_ACCEL_MM_S2         14000.0f
-#define SHORTEST12_DIAG_MAX_SPEED_MM_S 2100.0f
-#define SHORTEST12_DIAG_ACCEL_MM_S2    12000.0f
+ * （ただし 2026-11-16 にログから求め直した係数だと、それより 3 割くらい小さい）。1000mm/s から 3000mm/s まで上げて戻すのに約 570mm（6 区画くらい）要る */
+#define SHORTEST10_MAX_SPEED_MM_S      3000.0f
+#define SHORTEST10_ACCEL_MM_S2         14000.0f
+#define SHORTEST10_DIAG_MAX_SPEED_MM_S 2100.0f
+#define SHORTEST10_DIAG_ACCEL_MM_S2    12000.0f
 
 /* ゴールにターンで入って終わるときに止まる加速度 [mm/s²] と、止まるまでの距離の上限 [mm]。
  * ゴールの区画のまん中から壁までは 45mm なので、40mm 以内で止まる。6000mm/s² で 40mm なら 693mm/s から止まれる。

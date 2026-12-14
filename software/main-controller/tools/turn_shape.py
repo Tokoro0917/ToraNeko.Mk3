@@ -6,7 +6,7 @@ turn_shape.py
 ToraNeko のハーフの迷路と、ToraNeko で測った値に作り直したもの)。ファームウェアは変えない。
 
 ■ 使い方(software/main-controller で)
-    python3 tools/turn_shape.py                 今の組 1〜6 を調べ、ターンごとのいちばん速い速さを出す
+    python3 tools/turn_shape.py                 今の組 1〜3 を調べ、ターンごとのいちばん速い速さを出す
     python3 tools/turn_shape.py --use 0.6       滑り始めの 6 割まで(滑りを気にしない目安)で調べる
     python3 tools/turn_shape.py --ff-accel 0.000096   FF_ACCEL_V_PER_MM_S2 を測り直した値にして調べる
     python3 tools/turn_shape.py --alpha-scale 2  角加速度を今の決まりの 2 倍にした形で調べる(曲がり始めが短くなり、
@@ -71,16 +71,14 @@ TURNS = [
     ('V90°',          90,  CELL_MM / SQ2, CELL_MM / SQ2),
 ]
 
-# 今の組(config/turn_params.h の先頭のコメント)。名前、ゆるいターンの速さ、きついターンの速さ [mm/s]、吸引の電圧 [V]
-# (ゆるいターン = 大回り 90°・斜め入り 45°・斜め出 45°、きついターン = ほかの 4 つ。組 3 は、ゆるいターンだけ持つ)
+# 今の組(config/turn_params.h の先頭のコメント。2026-12-14 に 3 組に作り直した)。
+# 名前、ターンごとの速さ [mm/s](上の TURNS と同じ順: 大回り 90°、大回り 180°、斜め入り 45°、斜め入り 135°、斜め出 45°、
+# 斜め出 135°、V90°)、吸引の電圧 [V]
 SETS = [
-    ('組 1(最短 No.4・5)',   800,  600,  5.0),
-    ('組 2(最短 No.6)',      1000, 1000, 5.0),
-    ('組 3(最短 No.7・8)',   1200, 1000, 5.0),
-    ('組 5(最短 No.9・10)',  1300, 1100, 7.0),
-    ('組 6(最短 No.11・12)', 1400, 1200, 7.0),
+    ('組 1(最短 No.4・5)',  [800, 600, 800, 600, 800, 600, 600], 5.0),
+    ('組 2(最短 No.6・7)',  [1150, 900, 1150, 850, 1150, 850, 850], 5.0),
+    ('組 3(最短 No.8〜10)', [1275, 1000, 1300, 950, 1300, 950, 950], 7.0),
 ]
-GENTLE = ('大回り 90°', '斜め入り 45°', '斜め出 45°')
 
 
 def alpha_same_shape(speed_mm_s):
@@ -239,17 +237,14 @@ if __name__ == '__main__':
           f'7V で {slip_accel(7.0) * args.use:.0f} mm/s²)。外側の電圧は {ACCEL_LIMIT_VOLTAGE_V}V まで。'
           f'FF_ACCEL_V_PER_MM_S2 = {args.ff_accel}、角加速度は今の決まりの {args.alpha_scale} 倍')
 
-    for set_name, gentle_speed, tight_speed, suction_v in SETS:
+    for set_name, speeds, suction_v in SETS:
         print()
-        print(f'■ {set_name}: ゆるいターン {gentle_speed}mm/s、きついターン {tight_speed}mm/s、吸引 {suction_v:.0f}V')
+        print(f'■ {set_name}: 吸引 {suction_v:.0f}V')
         print(HEAD)
-        for turn in TURNS:
-            name = turn[0]
-            if name in GENTLE:
-                speed = gentle_speed
-            else:
-                speed = tight_speed
-            print_row(name, speed, check(turn, speed, suction_v, args.use, args.ff_accel, args.alpha_scale))
+        for i in range(len(TURNS)):
+            turn = TURNS[i]
+            speed = speeds[i]
+            print_row(turn[0], speed, check(turn, speed, suction_v, args.use, args.ff_accel, args.alpha_scale))
 
     for suction_v in (5.0, 7.0):
         print()
