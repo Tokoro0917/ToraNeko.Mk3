@@ -3208,6 +3208,14 @@ static void test_shortest_diagonal(int maze_count)
   check(run_shortest_and_check(4) && run_shortest_and_check(5) && run_shortest_and_check(6) && run_shortest_and_check(7)
         && run_shortest_and_check(8) && run_shortest_and_check(9) && run_shortest_and_check(10),
         "壁のない迷路で (7,7) へ、No.4〜10 が正しく走る");
+
+  /* ない No.（No.0・No.11）は、道があっても走らない（2026-12-14 に No.11・12 をなくした） */
+  s_fast_mode = true;
+  shortest_result_t result_0 = shortest_run(0, s_goal_x, s_goal_y);
+  shortest_result_t result_11 = shortest_run(SHORTEST_NUMBER_MAX + 1, s_goal_x, s_goal_y);
+  s_fast_mode = false;
+  check(result_0 == SHORTEST_RESULT_NO_ROUTE && result_11 == SHORTEST_RESULT_NO_ROUTE,
+        "ない No.（No.0・No.11）は「道がない」と同じにして走らない");
 }
 
 /* ---------------------------------------------------------------------------

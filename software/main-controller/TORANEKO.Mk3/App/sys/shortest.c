@@ -36,7 +36,7 @@
  * 時間を数えるときは、どのターンも FAST_TURN_SPEED_MM_S（500mm/s）で曲がるとして数える（本当はターンごとに速さが違うが、
  * 直線の時間が前後のターンの速さで変わり、ダイクストラで数えにくいため。ターンの形はどれも同じなので、選ぶ道はあまり変わらない）。
  * No.6〜10 は、その組のいちばん遅いターンの速さで数える（No.6・7 は SET2_、No.8〜10 は SET3_PATH_TURN_SPEED_MM_S。
- * config/turn_params.h）。
+ * config/turn_params.h）。No.4・5（組 1）は、いちばん遅いターンが 600mm/s だが、作ったときのまま 500mm/s で数えている。
  *
  * ■ ゴールで止まるところ（2026-11-10。作者の案。No.1〜10 とも）
  * 経路は、ゴールの最初の区画のまん中で終わる。ゴールは 2×2 なので、そこから同じ向きにもう 1 区画進んでも、まだゴールの中にいる。
@@ -97,7 +97,7 @@ static shortest_end_pose_t s_end_pose = { false, 0, 0, DIR_NORTH, false, false, 
 /* 大回り・斜めで走る No. か（No.4〜10） */
 static bool uses_diagonal(int number)
 {
-  if (number >= 4) {
+  if (number >= 4 && number <= SHORTEST_NUMBER_MAX) {
     return true;
   }
   return false;
@@ -660,6 +660,9 @@ shortest_end_pose_t shortest_get_end_pose(void)
 shortest_result_t shortest_run(int number, int goal_x, int goal_y)
 {
   s_end_pose.is_set = false;  /* 前の最短走行で覚えた位置は、もう使えない */
+  if (number < 1 || number > SHORTEST_NUMBER_MAX) {
+    return SHORTEST_RESULT_NO_ROUTE;  /* ない No.（モード1 で選べるのは No.1〜10 だけなので、ふつうは来ない）：走らない */
+  }
   if (!make_path(number, goal_x, goal_y)) {
     return SHORTEST_RESULT_NO_ROUTE;
   }

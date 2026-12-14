@@ -126,8 +126,8 @@ bool mode_has_action(int mode, int number)
     return false;
   }
   if (mode == 1) {
-    if (number >= 1 && number <= 10) {
-      return true;  /* 最短走行（2026-12-14 に No.1〜12 から No.1〜10 にした） */
+    if (number >= 1 && number <= SHORTEST_NUMBER_MAX) {
+      return true;  /* 最短走行（No.1〜10。2026-12-14 に No.1〜12 から No.1〜10 にした。sys/shortest.h） */
     }
     return false;
   }
