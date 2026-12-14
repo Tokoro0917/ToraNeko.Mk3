@@ -120,6 +120,7 @@ software/main-controller/
 ├── tools/wall_table.py           logs/ のセンサ値の記録から、壁までの距離の表（ctrl/wall_dist.c）に貼る行を作る
 ├── tools/turn_fit.py             モード3 の走行ログと止まった位置のずれから、ターンの滑りの式を求め、前距離・後距離に足す分を出す
 ├── tools/turn_shape.py           ターンの組ごとに、滑らずに曲がれるか・電圧が足りるかを計算し、ターンごとのいちばん速い速さを出す（2026-12-14）
+├── tools/turn_speed.py           ターン中の走行ログの IMU の横の加速度から、床の上の速さ ÷ エンコーダの速さを出す（2026-12-14）
 ├── tools/vscode/                VS Code の設定のひな形（tasks.json：■ を押さずに Ctrl+Shift+B で書き込む）
 ├── logs/                         実機の出力を残すフォルダ（残し方は logs/README.md）
 │
