@@ -94,8 +94,8 @@
 #include "sys/ui.h"
 
 #define TURN_TEST_LOG_INTERVAL_MS 1        /* 走行ログの間隔 [ms]（1000 行で 1 秒ぶん） */
-#define TURN_TEST_ACCEL_MM_S2     8000.0f  /* 速くする・止まるときの加速度 [mm/s²]（1000mm/s まで 62.5mm。斜め 1 つぶん 63.6mm で
-                                              1000mm/s〈組 2〉に上げて止めるため。2026-11-10 に 6000 から上げた。
+#define TURN_TEST_ACCEL_MM_S2     8000.0f  /* 速くする・止まるときの加速度 [mm/s²]（1000mm/s まで 62.5mm。2026-11-10 に、斜め 1 つぶん
+                                              63.6mm で、そのときの組 2〈1000mm/s〉に上げて止めるため 6000 から上げた。
                                               吸引 5.0V では 10000mm/s² まで滑らない）。これで間に合わない速い組は、
                                               accel_for() で大きくする */
 #define TURN_TEST_ACCEL_MARGIN    1.1f     /* 速い組で、ちょうど間に合う加速度の何倍にするか（accel_for()。

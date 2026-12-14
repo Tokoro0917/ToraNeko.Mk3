@@ -367,8 +367,10 @@ static void extend_into_goal(int goal_x, int goal_y)
   if (!is_in_goal(next_x, next_y, goal_x, goal_y)) {
     return;  /* 次の区画はゴールの外 */
   }
-  if (maze_map_get_wall(s_path.end_x, s_path.end_y, s_path.end_dir) == WALL_EXIST) {
-    return;  /* あいだに壁がある（ゴールの中には壁がないはずなので、ふつうは起きない） */
+  if (maze_map_get_wall(s_path.end_x, s_path.end_y, s_path.end_dir) != WALL_NONE) {
+    /* あいだに壁がある、またはまだ見ていない（ゴールの中には壁がないはずなので、ふつうは起きない）。
+     * 最短走行では、まだ見ていない壁は「あり」とみなすので、ここも同じにする（2026-12-14 のレビューで直した） */
+    return;
   }
   int last = s_path.count - 1;
   if (s_path.steps[last].motion == MOTION_STRAIGHT) {
@@ -522,7 +524,9 @@ static float diag_distance_mm(int i)
  * その先のどのターンも、そのターンの速さ以下で曲がれて、最後に止まれる速さにする。
  * 直進で遅くできる分は「速さの 2 乗」で 2 × 加速度 × 距離（速さ v から、距離 d で遅くできるのは √(v² − 2ad) まで）。
  * なので、あるターンの手前までに遅くできる分を slow_down とすると、今の速さは √(ターンの速さ² ＋ slow_down) までよい。
- * これを経路の終わりまで、ターンごとに計算して、いちばん遅いものにする */
+ * これを経路の終わりまで、ターンごとに計算して、いちばん遅いものにする。
+ * 直進の最高速（縦横・斜め）は、ここでは見ていない。ターンの速さが、そのあとの直進の最高速より速いと、直進に入ったところで
+ * 速さが一度に最高速まで下がる（ctrl/trajectory.c）。なので、ターンの速さ ≦ 直進の最高速 にしておく（config/run_params.h の No.4 の上のコメント） */
 static float speed_limit_ahead_mm_s(int first, float accel, float diag_accel)
 {
   float limit_mm_s = SPEED_NO_LIMIT_MM_S;
