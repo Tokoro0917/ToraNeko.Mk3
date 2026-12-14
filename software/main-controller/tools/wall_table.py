@@ -49,7 +49,11 @@ def read_sensor_blocks(path):
             elif averages is not None:
                 fields = line.split(",")
                 if len(fields) >= 2 and fields[0] in TABLE_NAMES:
-                    averages[fields[0]] = float(fields[1])
+                    # 送るときに文字が欠けた行（数として読めない行）は使わずに知らせる（2026-12-14。前は止まっていた）
+                    try:
+                        averages[fields[0]] = float(fields[1])
+                    except ValueError:
+                        print(f"// 読めない行: {path} [{line}]", file=sys.stderr)
     return blocks
 
 

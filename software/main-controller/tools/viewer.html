@@ -338,12 +338,23 @@ function addBlock(b, source) {
   b.id = blocks.length + 1;
   b.source = source;
   if (b.memo == null) b.memo = "";
-  if (source === "serial") {
+  /* センサ値の記録は、モード7 No.1(ログ出力)のときにも、最後に測ったものをもう一度出す。メモを書きかえたあとに
+   * No.1 をすると、前に測った記録が新しいメモ(違う距離)で保存され、wall_table.py がその距離の値にまぜてしまうので、
+   * 前に届いたものと同じ記録には、メモを付けず、自動で保存もしない(2026-12-14) */
+  let resent = false;
+  if (source === "serial" && b.type === "SENSOR") {
+    if (b.raw === lastSensorRaw) {
+      resent = true;
+      b.resent = true;
+    }
+    lastSensorRaw = b.raw;
+  }
+  if (source === "serial" && !resent) {
     const memo = $("memo").value.trim();
     if (memo) { b.memo = memo; b.raw = `# memo: ${memo}\n` + b.raw; }	//メモはファイルの先頭の行に入れる(開いたときに読める)
   }
   blocks.push(b);
-  if (source === "serial" && !STREAM_TYPES.has(b.type)) autoSave(b);
+  if (source === "serial" && !STREAM_TYPES.has(b.type) && !resent) autoSave(b);
   if (bulk) return;
   /* 出力(迷路 → 壁切れ → 走行ログ)は続けて届くので、少し待って最後のものだけ描く */
   clearTimeout(selectTimer);
@@ -351,6 +362,7 @@ function addBlock(b, source) {
   renderList();
 }
 let selectTimer = 0;
+let lastSensorRaw = "";	//最後に届いたセンサ値の記録(メモを付ける前)。同じものがもう一度届いたかを見る
 function renderList() {
   $("count").textContent = blocks.length;
   const list = $("list");
@@ -365,7 +377,7 @@ function renderList() {
   for (const b of [...blocks].reverse()) {
     const d = el("div", { class: "blk" + (b === selected ? " sel" : "") },
       el("div", { class: "t", text: `${typeName[b.type] || b.type}  ${timeStr(b.time)}` + (b.memo ? `  [${b.memo}]` : "") }),
-      el("div", { class: "s", text: summary(b) + (b.source !== "serial" ? `(${b.source})` : "") + (b.saved ? " ・保存済み" : "") }));
+      el("div", { class: "s", text: summary(b) + (b.source !== "serial" ? `(${b.source})` : "") + (b.saved ? " ・保存済み" : "") + (b.resent ? " ・前と同じ記録(保存しない)" : "") }));
     if (b.type === "LOG" && selected && selected.type === "LOG" && b !== selected) {
       const c = el("label", { class: "cmp" });
       const cb = el("input", { type: "checkbox" });
@@ -464,7 +476,32 @@ async function pickDir() {
     $("dirName").classList.add("on");
   } catch (e) { /* やめた */ }
 }
+/* 保存先のフォルダに同じ名前のファイルがあれば true */
+async function fileExists(name) {
+  try {
+    await dirHandle.getFileHandle(name);	//create を付けないと、ないときは失敗する
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+/* 同じ名前のファイルがあれば、名前の最後に _2、_3 … を付けて、まだない名前にする
+ * (名前は秒までなので、1 秒のうちに同じ種類・同じメモのデータが 2 つ届くと、前のファイルを上書きしていた。2026-12-14) */
+async function freeName(name) {
+  if (!(await fileExists(name))) {
+    return name;
+  }
+  const base = name.replace(/\.txt$/, "");
+  for (let i = 2; i < 100; i++) {
+    const candidate = `${base}_${i}.txt`;
+    if (!(await fileExists(candidate))) {
+      return candidate;
+    }
+  }
+  return name;
+}
 async function writeFile(name, text) {
+  name = await freeName(name);
   const fh = await dirHandle.getFileHandle(name, { create: true });
   const w = await fh.createWritable();
   await w.write(text);
@@ -1359,8 +1396,8 @@ function renderMaze(view, b) {
 }
 
 /* ================= センサの値(そのまま流れてくる行) ================= */
-/* モード4 No.0: FL = %4d // L = %4d // R = %4d //FR = %4d //BATT = %.2f//GyroZ = %.3f
- * モード3 No.4: CAL,FL,L,R,FR,FL_mm,L_mm,R_mm,FR_mm
+/* モード5 No.1(KOGUMA のモード4 No.0 と同じ形): FL = %4d // L = %4d // R = %4d //FR = %4d //BATT = %.2f//GyroZ = %.3f
+ * モード5 No.3(KOGUMA のモード3 No.4 と同じ形): CAL,FL,L,R,FR,FL_mm,L_mm,R_mm,FR_mm
  * どちらも #BEGIN で囲まないので、行ごとに読み取って、直近の値を流れるグラフにする */
 const LIVE = { type: "LIVE" };
 const LIVE_KEEP_S = 60;	//覚えておく長さ[s]
@@ -1504,9 +1541,17 @@ function renderSensor(view, b) {
   view.append(card2);
   rawCard(view, b);
 }
+/* ファイルに保存するときの中身。開いたファイルのデータは、メモの行が b.raw に入っていないので、先頭に足す
+ * (足さないと、保存し直したファイルを wall_table.py が読めない。2026-12-14) */
+function rawWithMemo(b) {
+  if (b.memo && !b.raw.startsWith("# memo:")) {
+    return `# memo: ${b.memo}\n` + b.raw;
+  }
+  return b.raw;
+}
 function rawCard(view, b) {
   const btn = el("button", { text: "ファイルに保存" });
-  btn.addEventListener("click", () => download(fileName(b), b.raw));
+  btn.addEventListener("click", () => download(fileName(b), rawWithMemo(b)));
   const pre = el("pre", { text: b.raw.length > 200000 ? b.raw.slice(0, 200000) + "\n…(長いので途中まで)" : b.raw });
   pre.style.maxHeight = "240px";
   const det = el("details", null, el("summary", { text: "元のデータ" }), pre);
