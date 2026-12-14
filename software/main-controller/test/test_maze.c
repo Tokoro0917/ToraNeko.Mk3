@@ -45,6 +45,7 @@
 #include "ctrl/run.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
+#include "drv/timebase.h"
 #include "sys/explore.h"
 #include "sys/failsafe.h"
 #include "sys/flash.h"
@@ -1804,6 +1805,8 @@ static direction_t s_sim_dir = DIR_NORTH;
 static bool s_sim_stopped = true;      /* 区画の真ん中で止まっているか */
 static bool s_sim_at_start = false;    /* スタート区画に置かれて、まだ走り出していないか */
 static int s_sim_motion_count = 0;     /* 動きを頼まれた回数 */
+static uint32_t s_sim_time_ms = 0;          /* 仮の時計 [ms]（timebase_get_ms() が返す。探索の時間の上限のテストで使う） */
+static uint32_t s_sim_ms_per_motion = 0;    /* 動き 1 つで進める仮の時計 [ms]（ふだんは 0：時計は進まず、時間で帰らない） */
 static int s_sim_failsafe_at = -1;     /* この回数目の動きでフェイルセーフを起こす（-1 なら起こさない） */
 static bool s_sim_failsafe = false;    /* フェイルセーフで止まっているか */
 static bool s_sim_all_walls = false;   /* true なら、センサがいつも「前・左・右とも壁あり」と答える（読み間違いの試験） */
@@ -1893,6 +1896,12 @@ static void sim_place_at_start(int failsafe_at)
   copy_map(&s_sim_at_place);
 }
 
+/* 仮の時計（sys/explore.c の「時間で帰る」が読む） */
+uint32_t timebase_get_ms(void)
+{
+  return s_sim_time_ms;
+}
+
 /* 動きを 1 つ頼まれた。フェイルセーフを起こす回数になったら起こす。
  * フェイルセーフで止まっていれば false（動かない。本物の機体も、モーターが止まっているので動かない） */
 static bool sim_begin_motion(void)
@@ -1902,6 +1911,7 @@ static bool sim_begin_motion(void)
     return false;
   }
   s_sim_motion_count = s_sim_motion_count + 1;
+  s_sim_time_ms = s_sim_time_ms + s_sim_ms_per_motion;
   if (s_sim_motion_count == s_sim_failsafe_at) {
     s_sim_failsafe = true;
     s_sim_stopped = true;
@@ -2532,6 +2542,96 @@ static void test_explore_failsafe(const char *file_path)
   }
   printf("  試した回数 %d、うまくいかなかった回数 %d\n", tried_count, fail_count);
   check(fail_count == 0, "最後の 5 区画ぶんを戻して保存し、続きから探索できる");
+}
+
+/* 走り方 type で、動き 1 つに ms_per_motion [ms] かかるとして探索させる。スタートに戻って北を向いて止まり、1 回保存し、
+ * 壁を読み間違えずに終われば true。片道でも、時間で帰ったときはスタートに戻る */
+static bool explore_with_clock(explore_type_t type, uint32_t ms_per_motion)
+{
+  maze_map_init();
+  sim_place_at_start(-1);
+  s_sim_turn_back_count = 0;
+  s_sim_back_to_wall_count = 0;
+  s_sim_time_ms = 0;
+  s_sim_ms_per_motion = ms_per_motion;
+  if (!is_unknown_walls_type(type)) {
+    s_sim_uturn_only = true;  /* 往復・片道・全面探索は、時間で帰るときも止まらない */
+  }
+  explore_result_t result = explore_run(type, s_goal_x, s_goal_y, s_goal_width, s_goal_height);
+  s_sim_uturn_only = false;
+  s_sim_ms_per_motion = 0;
+
+  bool ok = true;
+  if (result != EXPLORE_RESULT_DONE || s_sim_error_count != 0 || !s_sim_stopped || count_wrong_walls() != 0) {
+    ok = false;
+  }
+  if (s_sim_save_count != 1) {
+    ok = false;
+  }
+  bool should_be_at_start = true;
+  if (type == EXPLORE_ONE_WAY && !explore_was_time_up()) {
+    should_be_at_start = false;  /* 片道で、時間の前にゴールに着いた */
+  }
+  if (should_be_at_start) {
+    if (s_sim_x != 0 || s_sim_y != 0 || s_sim_dir != DIR_NORTH || s_sim_turn_back_count != 1 || s_sim_back_to_wall_count != 1) {
+      ok = false;
+    }
+  } else {
+    if (!is_in_goal(s_sim_x, s_sim_y)) {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+/* 探索の時間の上限（sys/explore.c の「時間で帰る」）：上限をこえたら、行き・未知壁探索・全面探索のどこからでも、
+ * スタートだけを目的地にして帰ってくる */
+static void test_explore_time_limit(const char *file_path)
+{
+  printf("[9] 探索走行：時間の上限 %d 秒をこえたら、スタートへ帰る: %s\n", EXPLORE_TIME_LIMIT_MS / 1000, file_path);
+  if (!load_maze_file(file_path)) {
+    check(false, "迷路ファイルが読めない");
+    return;
+  }
+  explore_type_t types[6] = {EXPLORE_ROUND_TRIP, EXPLORE_ONE_WAY, EXPLORE_UNKNOWN_WALLS, EXPLORE_UNKNOWN_WALLS_KNOWN,
+                             EXPLORE_FULL, EXPLORE_FULL_KNOWN};
+  bool ok = true;
+  bool early_all_time_up = true;
+  bool fewer_motions = true;
+  bool untimed_not_time_up = true;
+  for (int i = 0; i < 6; i++) {
+    /* 時計が進まないとき（ふつうのテスト）は、時間では帰らない */
+    if (!explore_with_clock(types[i], 0)) {
+      ok = false;
+    }
+    if (explore_was_time_up()) {
+      untimed_not_time_up = false;
+    }
+    int untimed_motions = s_sim_motion_count;
+
+    /* 時間の上限が、20・100・250 回目の動きのあたりで来るようにする */
+    int limit_motions[3] = {20, 100, 250};
+    int timed_motions[3] = {0, 0, 0};
+    for (int k = 0; k < 3; k++) {
+      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_MS / limit_motions[k] + 1;
+      if (!explore_with_clock(types[i], ms_per_motion)) {
+        ok = false;
+      }
+      if (k == 0 && !explore_was_time_up()) {
+        early_all_time_up = false;  /* 20 回目では、どの走り方もまだ終わらないので、時間で帰るはず */
+      }
+      if (explore_was_time_up() && s_sim_motion_count >= untimed_motions) {
+        fewer_motions = false;
+      }
+      timed_motions[k] = s_sim_motion_count;
+    }
+    printf("  %s：動く回数（帰り道も入れる）は、時間なし %d 回、上限が 20・100・250 回目のあたりなら %d・%d・%d 回\n",
+           explore_type_name(types[i]), untimed_motions, timed_motions[0], timed_motions[1], timed_motions[2]);
+  }
+  check(ok, "時間で帰っても、どの走り方もスタートに戻って北を向いて止まり、1 回保存する（片道も、時間で帰ったらスタートに戻る）");
+  check(untimed_not_time_up, "時計が進まなければ、時間では帰らない");
+  check(early_all_time_up, "上限が 20 回目の動きのあたりで来れば、どの走り方も時間で帰る（ゴールに着く前でも）");
+  check(fewer_motions, "時間で帰ったときは、時間なしより動く回数が少ない");
 }
 
 /* センサが読み間違えて、ゴールへの道がなくなったとき */
@@ -3459,6 +3559,8 @@ int main(void)
   test_explore_failsafe("mazes/maze32_center2x2.txt");
   test_explore_failsafe("mazes/maze32_offset3x3.txt");
   test_explore_no_route();
+  test_explore_time_limit("mazes/maze32_center2x2.txt");
+  test_explore_time_limit("mazes/maze32_offset3x3.txt");
   test_explore_forgets_previous_records();
   test_explore_random(300);
   test_explore_side_align("mazes/maze32_center2x2.txt");
