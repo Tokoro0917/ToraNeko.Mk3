@@ -46,7 +46,7 @@ BIG180_WIDTH_MM = 90.0 + 8.0    # 90 + BIG180_WIDTH_ADJUST_MM
 BIG180_STRAIGHT_MM = 3.0        # BIG180_PRE_MM・BIG180_POST_MM
 
 # ---- 機体の値(config/robot_params.h、config/ctrl_gains.h、drv/motor.c) ----
-TREAD_MM = 25.0
+TREAD_MM = 25.0                 # 配置図のホイールの位置からは約 35.9mm(robot_params.h のコメント。測ってから直す)
 FF_SPEED_V_PER_MM_S = 0.000845
 FF_ACCEL_V_PER_MM_S2 = 0.00007            # 見積もりの値(ログからは約 0.000096。README.md「やりたいこと」)
 FF_FRICTION_V = 0.15
