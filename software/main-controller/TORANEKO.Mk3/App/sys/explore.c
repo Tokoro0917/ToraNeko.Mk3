@@ -12,6 +12,7 @@
  * ■ 止まるところ
  *   - U ターン（止まって、後ろを向いて発進する）
  *   - 未知壁探索で計算するとき（ダイクストラは重いので、止まっているときだけ計算する。KOGUMA と同じ）
+ *   - 横壁合わせ（下の「横壁合わせ」。未知壁探索では、止まったついでに計算し直す）
  *   - 終わり（スタートに戻ったとき、片道でゴールに着いたとき）
  *
  * ■ ゴールとスタートで止まるところ
@@ -369,6 +370,20 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
       /* 見に行く壁がなくなった：止まらずにスタートへ戻る（最短経路は、最短走行のときに計算する） */
       return EXPLORE_RESULT_DONE;
     }
+    /* 横の壁が近すぎたら、先に止まって横壁合わせをする（ほかの区間と同じく、既知区間加速より前に見る。
+     * 前は既知区間加速のあとに見ていたので、近すぎるまま速く走り出すことがあった。2026-12-14）。
+     * 道がふさがれた・道が見つからない（下の 2 つ）でも止まるが、止まったあとは横壁合わせをしないので、その前に見る。
+     * 止まったので、ついでに見に行く壁を計算し直す（ダイクストラは止まっているときだけ計算する） */
+    if (align_if_too_close()) {
+      if (failsafe_is_stopped()) {
+        return EXPLORE_RESULT_FAILSAFE;
+      }
+      if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
+        return EXPLORE_RESULT_FAILSAFE;
+      }
+      continue;
+    }
+
     if (result == UNKNOWN_WALL_NO_PLAN) {
       /* ゴールへの道が見つからなかった（壁の読み間違いなど）：未知壁探索をやめる */
       stop_here();
@@ -376,19 +391,6 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
     }
     if (result == UNKNOWN_WALL_BLOCKED) {
       /* 経路の上に壁があった（経路がふさがれた）：止まって計算し直す */
-      if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
-        return EXPLORE_RESULT_FAILSAFE;
-      }
-      continue;
-    }
-
-    /* 横の壁が近すぎたら、先に止まって横壁合わせをする（ほかの区間と同じく、既知区間加速より前に見る。
-     * 前は既知区間加速のあとに見ていたので、近すぎるまま速く走り出すことがあった。2026-12-14）。
-     * 止まったので、ついでに見に行く壁を計算し直す（ダイクストラは止まっているときだけ計算する） */
-    if (align_if_too_close()) {
-      if (failsafe_is_stopped()) {
-        return EXPLORE_RESULT_FAILSAFE;
-      }
       if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
         return EXPLORE_RESULT_FAILSAFE;
       }
