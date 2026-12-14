@@ -102,6 +102,7 @@
 #include "ctrl/wall_ctrl.h"
 #include "drv/fan.h"
 #include "drv/imu.h"
+#include "drv/irq.h"
 #include "drv/motor.h"
 #include "drv/wall.h"
 #include "sys/failsafe.h"
@@ -245,9 +246,14 @@ static float heading_error_now_deg(float angle_deg)
  * 壁で姿勢を合わせたあとに呼ぶ（ctrl/run.c）。割り込みの中（両側の壁が続いたとき）からも呼ぶ */
 void control_reset_heading_reference(void)
 {
+  /* 普通の処理から呼ばれたときに、読んでから書くまでのあいだに割り込みが同じ変数を書きかえると、その書きかえが
+   * 消えてしまう。なので、そのあいだは割り込みを止める（割り込みの中〈両側の壁が続いたとき〉から呼ばれたときも、
+   * 止めて戻すだけなので困らない。ほかの割り込みが数行のあいだ待たされるだけ） */
+  irq_disable();
   float angle_deg = imu_get_angle_deg();
   /* 今の向きのずれの分だけ基準を動かすと、今の向きのずれが 0 になる（90° ごとの数は変わらない） */
   s_heading_reference_deg = s_heading_reference_deg + heading_error_from_grid_deg(angle_deg);
+  irq_enable();
 }
 
 /* 今の目標の向きの、いちばん近い迷路の向き（基準の向きから 45° ごと。縦横と斜め）からのずれ [deg]（+ なら左を向いている）。
@@ -267,7 +273,9 @@ float control_get_heading_error_45_deg(void)
  * 置いた向きを「迷路の北」ではなく「斜め」とするために使う（ctrl/run.c） */
 void control_turn_heading_reference(float angle_deg)
 {
+  irq_disable();  /* 割り込みも書きかえる変数なので、読んでから書くまで割り込みを止める（control_reset_heading_reference() と同じ） */
   s_heading_reference_deg = s_heading_reference_deg + angle_deg;
+  irq_enable();
 }
 
 /* 両側の壁が続いたら、基準の向きをリセットする（true）・しない（false）。探索と最短走行で入れる（ctrl/run.c） */
@@ -313,11 +321,11 @@ static float limit_align_distance(float speed_mm_s)
 /* 前壁合わせの、目標の速さと角速度を、前の壁からのずれで決める */
 static void update_align_target(void)
 {
-  float speed = -wall_ctrl_get_front_distance_error() * ALIGN_SPEED_GAIN;
-  float omega = wall_ctrl_get_front_angle_error() * ALIGN_OMEGA_GAIN;
-  speed = limit_value(speed, ALIGN_SPEED_LIMIT_MM_S);
-  s_align_speed_mm_s = limit_align_distance(speed);
-  s_align_omega_deg_s = limit_value(omega, ALIGN_OMEGA_LIMIT_DEG_S);
+  float speed_mm_s = -wall_ctrl_get_front_distance_error() * ALIGN_SPEED_GAIN;
+  float omega_deg_s = wall_ctrl_get_front_angle_error() * ALIGN_OMEGA_GAIN;
+  speed_mm_s = limit_value(speed_mm_s, ALIGN_SPEED_LIMIT_MM_S);
+  s_align_speed_mm_s = limit_align_distance(speed_mm_s);
+  s_align_omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
 }
 
 /* 今の目標の速さ [mm/s]（前壁合わせのあいだは、前の壁で決めた値） */
@@ -369,12 +377,12 @@ bool control_is_running(void)
 }
 
 /* 摩擦の分の電圧 [V]。目標の速さが + なら +friction_v、- なら -friction_v、0 なら 0 */
-static float friction_voltage(float target_speed, float friction_v)
+static float friction_voltage(float speed_mm_s, float friction_v)
 {
-  if (target_speed > 0.0f) {
+  if (speed_mm_s > 0.0f) {
     return friction_v;
   }
-  if (target_speed < 0.0f) {
+  if (speed_mm_s < 0.0f) {
     return -friction_v;
   }
   return 0.0f;
@@ -405,13 +413,13 @@ static float forward_friction_ff_v(float target_speed_mm_s)
 /* 前に進む分の電圧 [V] を決める */
 static float forward_voltage(void)
 {
-  float target_speed = target_speed_mm_s();
-  float speed_error_mm_s = target_speed - odometry_get_speed_mm_s();
+  float target_mm_s = target_speed_mm_s();
+  float speed_error_mm_s = target_mm_s - odometry_get_speed_mm_s();
   s_position_error_mm = s_position_error_mm + speed_error_mm_s * CTRL_PERIOD_S;
 
-  float feedforward_v = target_speed * FF_SPEED_V_PER_MM_S
+  float feedforward_v = target_mm_s * FF_SPEED_V_PER_MM_S
                       + target_accel_mm_s2() * FF_ACCEL_V_PER_MM_S2
-                      + forward_friction_ff_v(target_speed);
+                      + forward_friction_ff_v(target_mm_s);
 
   float feedback_v = speed_error_mm_s * SPEED_KP + s_position_error_mm * SPEED_KI;
   return feedforward_v + feedback_v;
@@ -451,15 +459,15 @@ static float wall_omega_deg_s(void)
     s_wall_omega_deg_s = 0.0f;
     return 0.0f;
   }
-  float omega = -(s_wall_error * WALL_KP + s_wall_error_rate * WALL_KD);  /* 左の壁に近い（+）なら右（-）へ */
-  if (omega > WALL_OMEGA_LIMIT_DEG_S) {
-    omega = WALL_OMEGA_LIMIT_DEG_S;
+  float omega_deg_s = -(s_wall_error * WALL_KP + s_wall_error_rate * WALL_KD);  /* 左の壁に近い（+）なら右（-）へ */
+  if (omega_deg_s > WALL_OMEGA_LIMIT_DEG_S) {
+    omega_deg_s = WALL_OMEGA_LIMIT_DEG_S;
   }
-  if (omega < -WALL_OMEGA_LIMIT_DEG_S) {
-    omega = -WALL_OMEGA_LIMIT_DEG_S;
+  if (omega_deg_s < -WALL_OMEGA_LIMIT_DEG_S) {
+    omega_deg_s = -WALL_OMEGA_LIMIT_DEG_S;
   }
-  s_wall_omega_deg_s = omega;
-  return omega;
+  s_wall_omega_deg_s = omega_deg_s;
+  return omega_deg_s;
 }
 
 /* 両側の壁で、まっすぐ・まん中を走れている状態が HEADING_RESET_DISTANCE_MM 続いたら、基準の向きをリセットする
@@ -521,15 +529,15 @@ static float heading_hold_omega_deg_s(void)
     s_heading_hold_omega_deg_s = 0.0f;
     return 0.0f;
   }
-  float omega = -s_heading_error_deg * HEADING_HOLD_GAIN * (speed_mm_s / 1000.0f);  /* 左を向いている（+）なら右（-）へ */
-  if (omega > HEADING_HOLD_LIMIT_DEG_S) {
-    omega = HEADING_HOLD_LIMIT_DEG_S;
+  float omega_deg_s = -s_heading_error_deg * HEADING_HOLD_GAIN * (speed_mm_s / 1000.0f);  /* 左を向いている（+）なら右（-）へ */
+  if (omega_deg_s > HEADING_HOLD_LIMIT_DEG_S) {
+    omega_deg_s = HEADING_HOLD_LIMIT_DEG_S;
   }
-  if (omega < -HEADING_HOLD_LIMIT_DEG_S) {
-    omega = -HEADING_HOLD_LIMIT_DEG_S;
+  if (omega_deg_s < -HEADING_HOLD_LIMIT_DEG_S) {
+    omega_deg_s = -HEADING_HOLD_LIMIT_DEG_S;
   }
-  s_heading_hold_omega_deg_s = omega;
-  return omega;
+  s_heading_hold_omega_deg_s = omega_deg_s;
+  return omega_deg_s;
 }
 
 /* 斜めの補正で、目標の角速度に足す分 [deg/s]（+ なら左へ曲げる）。
@@ -543,21 +551,21 @@ static float diag_omega_deg_s(void)
     s_diag_omega_deg_s = 0.0f;
     return 0.0f;
   }
-  float omega = -s_diag_error * DIAG_KP * (speed_mm_s / 1000.0f);  /* 左の柱・壁に近い（+）なら右（-）へ */
-  if (omega > DIAG_OMEGA_LIMIT_DEG_S) {
-    omega = DIAG_OMEGA_LIMIT_DEG_S;
+  float omega_deg_s = -s_diag_error * DIAG_KP * (speed_mm_s / 1000.0f);  /* 左の柱・壁に近い（+）なら右（-）へ */
+  if (omega_deg_s > DIAG_OMEGA_LIMIT_DEG_S) {
+    omega_deg_s = DIAG_OMEGA_LIMIT_DEG_S;
   }
-  if (omega < -DIAG_OMEGA_LIMIT_DEG_S) {
-    omega = -DIAG_OMEGA_LIMIT_DEG_S;
+  if (omega_deg_s < -DIAG_OMEGA_LIMIT_DEG_S) {
+    omega_deg_s = -DIAG_OMEGA_LIMIT_DEG_S;
   }
-  s_diag_omega_deg_s = omega;
-  return omega;
+  s_diag_omega_deg_s = omega_deg_s;
+  return omega_deg_s;
 }
 
 /* 向きの分の電圧 [V] を決める（+ なら左に向ける。右のタイヤに +、左のタイヤに - でかける） */
 static float turn_voltage(void)
 {
-  float target_omega = target_omega_deg_s();
+  float target_deg_s = target_omega_deg_s();
   /* 横の壁の補正・斜めの補正・向きを戻す分（同時には入らない。向きを戻すのは、使える壁や柱がないときだけ）。
    * wall_omega_deg_s() が使える壁（s_wall_used）を、diag_omega_deg_s() が使ったセンサ（s_diag_used）を決めるので、
    * 向きを戻す分より先に、1 行ずつ順に呼ぶ */
@@ -568,13 +576,13 @@ static float turn_voltage(void)
   update_heading_auto_reset();
 
   /* 目標の向きを、この周期の目標の角速度（補正も入れたもの）の分だけ進める（先頭のコメントの「目標の向き」） */
-  float omega_with_correction_deg_s = target_omega + correction_deg_s;
+  float omega_with_correction_deg_s = target_deg_s + correction_deg_s;
   s_target_heading_deg = s_target_heading_deg + omega_with_correction_deg_s * CTRL_PERIOD_S;
   s_angle_error_deg = s_target_heading_deg - imu_get_angle_deg();
   float omega_error_deg_s = omega_with_correction_deg_s - imu_get_gyro_z_dps();
 
   /* 目標の角速度・角加速度で回るときの、タイヤ 1 つの速さ [mm/s]・加速度 [mm/s²] */
-  float wheel_speed_mm_s = target_omega * DEG_TO_RAD * (TREAD_MM / 2.0f);
+  float wheel_speed_mm_s = target_deg_s * DEG_TO_RAD * (TREAD_MM / 2.0f);
   float wheel_accel_mm_s2 = target_alpha_deg_s2() * DEG_TO_RAD * (TREAD_MM / 2.0f);
   float feedforward_v = wheel_speed_mm_s * FF_SPEED_V_PER_MM_S
                       + wheel_accel_mm_s2 * FF_ACCEL_V_PER_MM_S2;
@@ -587,7 +595,7 @@ static float turn_voltage(void)
   }
   /* 吸引しながらスラロームで曲がるときは、タイヤが横にこすれる分を足す（config/ctrl_gains.h の FF_SUCTION_SLALOM_V_PER_DEG_S） */
   if (trajectory_get_kind() == TRAJECTORY_SLALOM && fan_get_voltage() > 0.0f) {
-    feedforward_v = feedforward_v + target_omega * FF_SUCTION_SLALOM_V_PER_DEG_S;
+    feedforward_v = feedforward_v + target_deg_s * FF_SUCTION_SLALOM_V_PER_DEG_S;
   }
 
   float feedback_v = omega_error_deg_s * OMEGA_KP + s_angle_error_deg * ANGLE_KI;
@@ -671,7 +679,9 @@ static bool held_long_enough(bool condition, volatile int *ticks)
   return false;
 }
 
-/* 目標の速さより、測った速さがずっと遅いか（F2。ぶつかった） */
+/* 目標の速さより、測った速さがずっと遅いか（F2。ぶつかった）。
+ * 後ろへ進むとき（目標の速さが負）は、引き算が負になるので見ない。後ろへ下がるのは、お尻を後ろの壁に押し当てる動き
+ * （ctrl/run.c の run_search_back_to_wall()）だけで、わざと壁を押すため（見ると、押し当てたところで止まってしまう） */
 static bool is_much_slower(void)
 {
   float drop_mm_s = target_speed_mm_s() - odometry_get_speed_mm_s();

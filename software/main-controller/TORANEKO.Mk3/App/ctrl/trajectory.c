@@ -196,6 +196,7 @@ static float braking_amount(float speed)
  * 加速に回せる電圧が残っていなければ 0 */
 static float motor_accel_limit_mm_s2(float speed_mm_s)
 {
+  /* 吸引していないときも、吸引しているときの摩擦の分を使う（多めに見る。config/ctrl_gains.h の ACCEL_LIMIT_VOLTAGE_V の説明） */
   float friction_v = FF_FRICTION_V + FF_SUCTION_FRICTION_V;
   float voltage_v = ACCEL_LIMIT_VOLTAGE_V - friction_v - speed_mm_s * FF_SPEED_V_PER_MM_S;
   if (voltage_v <= 0.0f) {
@@ -222,6 +223,14 @@ float trajectory_straight_accel_mm_s2(float speed_mm_s, float accel_mm_s2)
  *      本当より少し遅めに出る（実際の走りが、頼んだ終わりの速さに届かないことがないように） */
 float trajectory_reachable_speed_mm_s(float start_mm_s, float distance_mm, float accel_mm_s2, float max_speed_mm_s)
 {
+  /* 距離が 0 以下なら、上げられないので今の速さのまま（下の平方根の中が負になって、答えが数でなくならないように） */
+  if (distance_mm <= 0.0f) {
+    if (start_mm_s > max_speed_mm_s) {
+      return max_speed_mm_s;
+    }
+    return start_mm_s;
+  }
+
   /* 1. 加速度が変わらないとき */
   float constant_mm_s = sqrtf(start_mm_s * start_mm_s + 2.0f * accel_mm_s2 * distance_mm);
   if (constant_mm_s > max_speed_mm_s) {
@@ -263,22 +272,23 @@ static float accel_now(void)
 /* 目標の速さを 1 周期ぶん進める（加速・そのまま・減速のどれかにする） */
 static void update_speed(void)
 {
-  float remaining = s_goal_amount - s_amount;
-  float accel = accel_now();             /* 速くするときの加速度 */
-  float step = accel * CTRL_PERIOD_S;    /* 1 周期で速くする速さ */
+  /* 量の単位は、直進なら mm・mm/s・mm/s²、旋回・スラロームなら deg・deg/s・deg/s² */
+  float remaining_amount = s_goal_amount - s_amount;  /* 残りの量 */
+  float accel_value = accel_now();                    /* 速くするときの加速度 */
+  float step_speed = accel_value * CTRL_PERIOD_S;     /* 1 周期で速くする速さ */
 
-  if (remaining < 0.0f) {
-    remaining = 0.0f;  /* 行きすぎていても、平方根の中を負にしない（負だと答えが数でなくなる） */
+  if (remaining_amount < 0.0f) {
+    remaining_amount = 0.0f;  /* 行きすぎていても、平方根の中を負にしない（負だと答えが数でなくなる） */
   }
-  if (remaining <= braking_amount(s_speed)) {
+  if (remaining_amount <= braking_amount(s_speed)) {
     /* 減速：残りの量でちょうど終わりの速さになる速さにする（決めた加速度のまま） */
-    float end = s_end_speed;
-    s_speed = sqrtf(end * end + 2.0f * s_accel_limit * remaining);
+    float end_speed = s_end_speed;
+    s_speed = sqrtf(end_speed * end_speed + 2.0f * s_accel_limit * remaining_amount);
     s_accel = -s_accel_limit;
-  } else if (s_speed + step <= s_max_speed) {
+  } else if (s_speed + step_speed <= s_max_speed) {
     /* 加速 */
-    s_speed = s_speed + step;
-    s_accel = accel;
+    s_speed = s_speed + step_speed;
+    s_accel = accel_value;
   } else {
     /* 最高速のまま */
     s_speed = s_max_speed;

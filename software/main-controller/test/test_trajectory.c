@@ -361,6 +361,13 @@ static void test_speed_dependent_accel(void)
         "実際の走りは、頼んだ終わりの速さに届く（少し速くなっても 2% まで）");
   check(result.max_change < 40.0f, "着いたときに速さが飛ばない（1 周期で 60000 × 0.0005 = 30mm/s ほどしか変わらない）");
   check(fabsf(trajectory_get_speed_mm_s() - reach_mm_s) < 0.01f, "頼んだ終わりの速さで終わる");
+
+  /* 距離が 0 以下（2026-12-14 に足した）：前は平方根の中が負になって、答えが数でなくなることがあった */
+  float zero_mm_s = trajectory_reachable_speed_mm_s(500.0f, 0.0f, 6000.0f, 1000.0f);
+  float minus_mm_s = trajectory_reachable_speed_mm_s(100.0f, -2.0f, 6000.0f, 1000.0f);
+  float over_max_mm_s = trajectory_reachable_speed_mm_s(1200.0f, -2.0f, 6000.0f, 1000.0f);
+  check(zero_mm_s == 500.0f && minus_mm_s == 100.0f && over_max_mm_s == 1000.0f,
+        "距離が 0 以下なら、今の速さのまま（最高速で頭打ち）");
 }
 
 int main(void)
