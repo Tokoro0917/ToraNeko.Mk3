@@ -676,8 +676,8 @@ static void record_log(void)
     values.phase = LOG_PHASE_OTHER;  /* 電圧を決めたまま進んでいる行（モーターの定数を測るテスト）。tools/motor_fit.py がこの行を使う */
   } else if (s_front_align) {
     values.phase = LOG_PHASE_ALIGN;
-    values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();    /* 前壁合わせのあいだは、dist_L の列に左前から求めた前の壁までの距離 */
-    values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();  /* dist_R の列に右前から求めた前の壁までの距離 */
+    values.wall_dist_left_mm = wall_ctrl_get_align_front_left_mm();    /* 前壁合わせのあいだは、dist_L の列に、前壁合わせで見ている左前の距離 */
+    values.wall_dist_right_mm = wall_ctrl_get_align_front_right_mm();  /* dist_R の列に、右前の距離 */
   } else if (s_on_diagonal) {
     /* 斜めの直進のあいだは、横の壁の列に、斜めの補正の値を入れる（logs/README.md） */
     values.phase = LOG_PHASE_DIAG;

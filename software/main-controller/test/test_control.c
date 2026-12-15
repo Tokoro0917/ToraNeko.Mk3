@@ -167,6 +167,16 @@ float wall_ctrl_get_front_right_mm(void)
   return 42.0f;
 }
 
+float wall_ctrl_get_align_front_left_mm(void)
+{
+  return 42.0f;
+}
+
+float wall_ctrl_get_align_front_right_mm(void)
+{
+  return 42.0f;
+}
+
 float wall_ctrl_get_side_error(void)
 {
   return 0.0f;

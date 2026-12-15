@@ -346,13 +346,31 @@ static void test_front_reference(void)
   check(fabsf(wall_ctrl_get_front_distance_error()) < 1.0f && fabsf(wall_ctrl_get_front_angle_error()) < 1.0f,
         "会場で測った目標の位置で、前のずれ（距離・向き）は 0");
 
-  /* 倍率が 1 でなくても、そのままの値が目標と同じなら、ずれは 0（目標も倍率で割って比べるため） */
+  /* 倍率が 1 でなくても、そのままの値が目標と同じなら、ずれは 0（会場で測った目標があるときは、倍率で割らずに比べるため） */
   sensor_scale_t scale = wall_ctrl_get_sensor_scale();
   scale.front_left = 0.9f;
   scale.front_right = 1.1f;
   wall_ctrl_set_sensor_scale(scale);
-  check(fabsf(wall_ctrl_get_front_distance_error()) < 2.0f && fabsf(wall_ctrl_get_front_angle_error()) < 3.0f,
+  check(fabsf(wall_ctrl_get_front_distance_error()) < 0.1f && fabsf(wall_ctrl_get_front_angle_error()) < 0.1f,
         "倍率を変えても、そのままの値が目標と同じなら、前のずれは 0");
+
+  /* 2026-12-16 に家で起きたこと：右前の倍率 0.9332・目標 3332 で、倍率で割ると表の端（3490）を超えて、右前のずれがわからなくなっていた。
+   * そのままの値で比べるので、目標より近づけば、右前のずれは +（距離のずれも +）になる */
+  scale.front_left = 1.0293f;
+  scale.front_right = 0.9332f;
+  wall_ctrl_set_sensor_scale(scale);
+  reference.front_left = 3351.7f;
+  reference.front_right = 3332.1f;
+  wall_ctrl_set_front_reference(reference);
+  s_fake_front_left = 3351;
+  s_fake_front_right = 3420;
+  check(wall_ctrl_get_front_distance_error() > 1.0f, "右前の倍率 0.93 でも、右前が目標より近づけば、距離のずれは +（約 2.5mm）");
+  check(wall_ctrl_get_front_angle_error() < -3.0f, "右前の倍率 0.93 でも、右前が近づけば、向きのずれは −（約 −5.0mm）");
+  reference.front_left = 3100.0f;
+  reference.front_right = 3250.0f;
+  wall_ctrl_set_front_reference(reference);
+  s_fake_front_left = 3100;
+  s_fake_front_right = 3250;
 
   /* 前の壁に近づく（両方の値が上がる）と、距離のずれは + */
   s_fake_front_left = 3300;

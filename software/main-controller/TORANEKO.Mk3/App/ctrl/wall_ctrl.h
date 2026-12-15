@@ -125,6 +125,11 @@ float wall_ctrl_get_right_mm(void);
 float wall_ctrl_get_front_right_mm(void);
 float wall_ctrl_get_front_distance_mm(void);  /* 左前と右前の平均 */
 
+/* 前壁合わせで見ている、前の壁までの距離 [mm]（左前・右前）。会場で測った前壁合わせの目標があるときは、
+ * 倍率で割らないそのままの値から求める（wall_ctrl.c の front_reference_left() のコメント） */
+float wall_ctrl_get_align_front_left_mm(void);
+float wall_ctrl_get_align_front_right_mm(void);
+
 /* 横の壁が近すぎるか（探索の横壁合わせ。config/run_params.h の SIDE_*）と、その記録 */
 bool wall_ctrl_is_left_too_close(void);
 bool wall_ctrl_is_right_too_close(void);
