@@ -1017,6 +1017,11 @@ const TRACK_SLOPE_SHORT_MM = 30;	//30mm ぶんたまっていないときは出�
 const TRACK_SLOPE_SETTLE_MM = 20;	//壁で直し始めて(ターンのあとなど)から 20mm のあいだの行は使わない(機体の向きがまだ落ち着いていない)
 const TRACK_WALL_EDGE_MM = 15;	//その側の壁を使い始めてから 15mm と、使い終わる前の 15mm の行は使わない(壁の端・柱を斜めに見て、距離がおかしく出るため)
 const TRACK_SCALE_MIN_ROWS = 20;	//ジャイロの倍率のずれは、ジャイロのずれを覚えた行がこれより少ないときは出さない
+/* 倍率のずれの当てはめには、覚えた行がこれ以上ある向き(迷路の向き)の行だけを使う。
+   短い直線で 4 行だけ覚えた向きがあると、その数行の覚えちがい(2° くらい)だけで、本当はないずれが +2.8% と出て、
+   となりの通路に置いてしまった(2026-12-15。実機の迷路の上の最短走行を、誤差なしで仮想に走らせたとき)。
+   ジャイロの倍率が合っている仮想の走行 360 通りで、通路の取りちがえが 9 → 0 になった。実機のログは変わらない */
+const TRACK_SCALE_DIR_MIN_ROWS = 5;
 const TRACK_SCALE_SPREAD_DEG = 20;	//覚えた行の迷路の向きのばらつき(標準偏差)がこれより小さいときも出さない(同じ向きの行だけでは出せない)
 const TRACK_SCALE_MAX_RATIO = 0.05;	//出した倍率のずれ(割合。0.05 は 5%)がこれより大きいときは、おかしいとみなして使わない(シミュレーションで試したのは 4% まで)
 const TRACK_SCALE_NOISE_RATIO = 2;	//90° 回ったときに変わる分(|倍率のずれ|×90°)が、当てはめた直線からのばらつき(標準偏差)のこれ倍より小さいときは使わない
@@ -1184,6 +1189,12 @@ function trackWallSlopeDeg(d, i, side, fixed) {
   return slopeDeg;
 }
 
+/* ジャイロのずれを覚えた i 行目の、迷路の向き [deg](90° の何倍か)。
+   ジャイロの角度 + ジャイロのずれ は、迷路の向き + 斜めの角度(5° まで)なので、90° の何倍かに丸める */
+function trackGridDeg(d, i, gyroGap) {
+  return Math.round((d.angle[i] + gyroGap[i]) / 90) * 90;
+}
+
 /* ジャイロの倍率のずれ(割合。0.02 なら 2%)を、ログ全体の gyroGap から出す。
    ジャイロの倍率がずれていると、ジャイロのずれ(迷路の向き − ジャイロの角度)は、回った角度に比例して変わる
    (例：ジャイロが本当より 2% 多く回ったと出るなら、右に 90° 回るたびに約 +1.8°、左に 90° 回るたびに約 −1.8° 変わる)。
@@ -1194,18 +1205,32 @@ function trackWallSlopeDeg(d, i, side, fixed) {
    (仮想の走行で、4% 多く出るジャイロで −3.5%、2% 少なく出るジャイロで +2.5% と出た。きちんと測るときはモード6 No.7)。
    ジャイロの角度ではなく迷路の向きを使うのは、壁制御でふらつく分(数 °)の角度と、斜めの角度の出しちがいが、いっしょに動いて傾きをまちがえるため
    (シミュレーションの wiggle_10 で、ジャイロの角度を使うと +2.3% と出た。本当は 0)
+   覚えた行が 5 行より少ない向きは使わない(TRACK_SCALE_DIR_MIN_ROWS)。
    行が少ないとき、角度のばらつきが小さいとき(1 つの向きでしか覚えていない)、出したずれが大きすぎるとき、
    直線からのばらつきに比べてずれが小さいとき(ばらつきのせいで傾きが出ただけかもしれない。実機の 2026-11-21 のログで −1.2% と出て、かえって悪くなった)は 0 */
 function trackGyroScale(d, n, gyroGap) {
+  /* 向き(迷路の向き)ごとに、覚えた行の数を数える */
+  const rowsPerDir = {};	//迷路の向き [deg] → 覚えた行の数({} は、名前(ここでは向き)ごとに値を入れておく入れもの)
+  for (let i = 0; i < n; i++) {
+    if (!isFinite(gyroGap[i])) continue;
+    const gridDeg = trackGridDeg(d, i, gyroGap);
+    if (rowsPerDir[gridDeg] === undefined) rowsPerDir[gridDeg] = 0;
+    rowsPerDir[gridDeg] = rowsPerDir[gridDeg] + 1;
+  }
+  /* 当てはめに使う行：覚えた行で、その向きで覚えた行が TRACK_SCALE_DIR_MIN_ROWS 行以上あるもの */
+  const useRow = new Uint8Array(n);	//使う行は 1
+  for (let i = 0; i < n; i++) {
+    if (!isFinite(gyroGap[i])) continue;
+    if (rowsPerDir[trackGridDeg(d, i, gyroGap)] >= TRACK_SCALE_DIR_MIN_ROWS) useRow[i] = 1;
+  }
   let count = 0;
   let sumA = 0;	//迷路の向きの和
   let sumG = 0;	//ジャイロのずれの和
   let sumAA = 0;
   let sumAG = 0;
   for (let i = 0; i < n; i++) {
-    if (!isFinite(gyroGap[i])) continue;
-    /* 迷路の向き：ジャイロの角度 + ジャイロのずれ は、迷路の向き + 斜めの角度(5° まで)なので、90° の何倍かに丸める */
-    const gridDeg = Math.round((d.angle[i] + gyroGap[i]) / 90) * 90;
+    if (useRow[i] === 0) continue;
+    const gridDeg = trackGridDeg(d, i, gyroGap);
     count = count + 1;
     sumA = sumA + gridDeg;
     sumG = sumG + gyroGap[i];
@@ -1223,8 +1248,8 @@ function trackGyroScale(d, n, gyroGap) {
   const offsetDeg = (sumG - scaleErrRatio * sumA) / count;	//迷路の向きが 0° のときのずれ
   let sumResidual2 = 0;
   for (let i = 0; i < n; i++) {
-    if (!isFinite(gyroGap[i])) continue;
-    const gridDeg = Math.round((d.angle[i] + gyroGap[i]) / 90) * 90;
+    if (useRow[i] === 0) continue;
+    const gridDeg = trackGridDeg(d, i, gyroGap);
     const residual = gyroGap[i] - (offsetDeg + scaleErrRatio * gridDeg);
     sumResidual2 = sumResidual2 + residual * residual;
   }

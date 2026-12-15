@@ -128,6 +128,7 @@ software/main-controller/
 ├── tools/turn_speed.py           ターン中の走行ログの IMU の横の加速度から、床の上の速さ ÷ エンコーダの速さを出す（2026-12-14）
 ├── tools/motor_fit.py            モード4 No.14・15 の走行ログから、前に進む分のフィードフォワードの係数（FF_SPEED・FF_ACCEL・摩擦）を求める（2026-12-15）
 ├── tools/track_sim.py            ビューアの「迷路の上の走った線」を確かめるための、仮想の最短走行（正解つき）を作る（2026-12-15）
+├── tools/track_sim_real.py       実機の迷路（logs/ の _maze.txt）の上で、その最短経路を走る仮想の最短走行を作る（track_sim.py を使う。2026-12-15）
 ├── tools/track_check.js          track_sim.py が作った走行をビューアと同じ計算に通し、正解とくらべた表を出す（2026-12-15）
 ├── tools/vscode/                VS Code の設定のひな形（tasks.json：■ を押さずに Ctrl+Shift+B で書き込む）
 ├── logs/                         実機の出力を残すフォルダ（残し方は logs/README.md）
