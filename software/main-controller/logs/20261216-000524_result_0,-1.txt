@@ -1,0 +1,5 @@
+# memo: 0,-1
+#BEGIN RESULT
+Wall edge: 1 times (search applied=1, shortest applied=1)
+edge 1: right, wall end, traveled 349 mm, speed 1330 mm/s, error -9.4 mm, lag 6.3 mm, used
+#END RESULT
