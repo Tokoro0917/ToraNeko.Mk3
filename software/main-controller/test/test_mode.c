@@ -219,6 +219,7 @@ static bool s_flash_has_maze = false;    /* Flash に迷路が保存されてい
 static int s_flash_maze_load_count = 0;
 static int s_flash_contest_size = 16;    /* Flash に保存されている大会の迷路の大きさ（保存していなければ 16） */
 static int s_flash_contest_save_count = 0;
+static bool s_flash_save_fails = false;  /* true なら、ゴールの場所への保存が失敗する（Flash を消せなかったときのまね） */
 
 static int s_failsafe_clear_count = 0;
 
@@ -272,6 +273,7 @@ static void reset_world(void)
   s_flash_has_maze = false;
   s_flash_maze_load_count = 0;
   s_flash_contest_size = 16;
+  s_flash_save_fails = false;
   s_flash_contest_save_count = 0;
   s_failsafe_clear_count = 0;
   s_sensor_view_count = 0;
@@ -383,20 +385,28 @@ bool flash_load_maze(void)
   return s_flash_has_maze;
 }
 
-/* ゴールの保存：仮の Flash に覚えて、回数を数える */
-void flash_save_goal(int goal_x, int goal_y)
+/* ゴールの保存：仮の Flash に覚えて、回数を数える。s_flash_save_fails なら、覚えずに false */
+bool flash_save_goal(int goal_x, int goal_y)
 {
+  s_flash_goal_save_count = s_flash_goal_save_count + 1;
+  if (s_flash_save_fails) {
+    return false;
+  }
   s_flash_has_goal = true;
   s_flash_goal_x = goal_x;
   s_flash_goal_y = goal_y;
-  s_flash_goal_save_count = s_flash_goal_save_count + 1;
+  return true;
 }
 
-/* 大会の迷路の大きさの保存：仮の Flash に覚えて、回数を数える */
-void flash_save_contest_size(int contest_size)
+/* 大会の迷路の大きさの保存：仮の Flash に覚えて、回数を数える。s_flash_save_fails なら、覚えずに false */
+bool flash_save_contest_size(int contest_size)
 {
-  s_flash_contest_size = contest_size;
   s_flash_contest_save_count = s_flash_contest_save_count + 1;
+  if (s_flash_save_fails) {
+    return false;
+  }
+  s_flash_contest_size = contest_size;
+  return true;
 }
 
 /* 大会の迷路の大きさの読み込み：仮の Flash に覚えた大きさを返す */
@@ -470,6 +480,11 @@ void adjust_print_last_result(void)
 {
   s_result_print_count = s_result_print_count + 1;
   s_result_print_output_count = s_output_count;
+}
+
+/* 調整の動きの結果を消す：このテストでは何もしない */
+void adjust_forget_last_result(void)
+{
 }
 
 /* U ターン：走らずに、呼ばれたことを覚える */
@@ -734,6 +749,35 @@ static void test_goal(void)
   goal_set_contest_size(7);
   check(goal_get_contest_size() == 16 && s_flash_contest_size == 16 && s_flash_contest_save_count == 1,
         "32 でない大きさを入れると、16×16 にして保存する");
+  check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 0,
+        "ゴール (7, 7) は 16×16 に入るので、ゴールは変えない");
+
+  /* 32×32 のゴール (15, 15) のまま 16×16 にすると、ゴールを (7, 7) に戻して保存する（2026-12-14） */
+  reset_world();
+  s_flash_contest_size = 32;
+  s_flash_has_goal = true;
+  s_flash_goal_x = 15;
+  s_flash_goal_y = 15;
+  goal_init();
+  check(goal_get_x() == 15 && goal_get_y() == 15, "32×32 なら、ゴール (15, 15) を読む");
+  check(goal_set_contest_size(16), "16×16 にできた（保存できた）");
+  check(goal_get_x() == 7 && goal_get_y() == 7, "はみ出すゴール (15, 15) は (7, 7) に戻る");
+  check(s_flash_goal_save_count == 1 && s_flash_goal_x == 7 && s_flash_goal_y == 7, "戻したゴールを Flash に保存する");
+  goal_set_contest_size(32);
+  check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 1, "32×32 に戻しても、ゴールは (7, 7) のまま");
+
+  /* Flash で 16×16 なのに、ゴールが (15, 15)（はみ出す）なら、読んだときに (7, 7) にして、Flash にも保存する（2026-12-15） */
+  reset_world();
+  s_flash_has_goal = true;
+  s_flash_goal_x = 15;
+  s_flash_goal_y = 15;
+  goal_init();
+  check(goal_get_x() == 7 && goal_get_y() == 7, "16×16 ではみ出すゴールは、電源を入れたときに (7, 7) にする");
+  check(s_flash_goal_save_count == 1 && s_flash_goal_x == 7 && s_flash_goal_y == 7, "戻したゴール (7, 7) を Flash に保存する");
+  goal_set_contest_size(32);
+  goal_init();  /* 32×32 にして、電源を入れ直す */
+  check(goal_get_x() == 7 && goal_get_y() == 7, "32×32 にして電源を入れ直しても、前の (15, 15) に戻らない");
+  check(s_flash_goal_save_count == 1, "はみ出していなければ、電源を入れたときに保存しない");
 }
 
 /* ---------------------------------------------------------------------------
@@ -809,7 +853,7 @@ static void test_explore_known(void)
 
   check(mode_has_action(0, 1) && mode_has_action(0, 4) && !mode_has_action(0, 5) && !mode_has_action(0, 6),
         "モード0 は No.1〜4 だけ決定できる（2026-12-14 に、加速なしの未知壁探索と全面探索を外した）");
-  check(mode_has_action(1, 4) && mode_has_action(1, 12) && !mode_has_action(1, 13), "モード1 は No.1〜12 を決定できる");
+  check(mode_has_action(1, 4) && mode_has_action(1, 10) && !mode_has_action(1, 11), "モード1 は No.1〜10 を決定できる（2026-12-14 に No.11・12 をなくした）");
 }
 
 /* スタート待ちでスイッチを 1 秒以上押し続けると、手をかざさなくても始まる（前に壁があって、手が使えないとき） */
@@ -962,6 +1006,20 @@ static void test_no_route(void)
   mode_run_once();
 
   check_leds_at(s_explore_time_ms + 40, "1100011", "外側の 4 個が点く");
+  check_leds_at(s_explore_time_ms + 120, "0000000", "速く点滅する（消えたところ）");
+  check(s_failsafe_clear_count == 0, "フェイルセーフの解除はしない");
+
+  printf("[5] 探索で迷路を Flash に保存できなかったとき（2026-12-15）\n");
+  reset_world();
+  mode_init();
+  s_explore_result = EXPLORE_RESULT_SAVE_FAILED;
+
+  rotate_right_at(100, 1);
+  press_switch_at(500);
+  hand_at(1500, 500);
+  mode_run_once();
+
+  check_leds_at(s_explore_time_ms + 40, "1100011", "「できなかった」：外側の 4 個が点く");
   check_leds_at(s_explore_time_ms + 120, "0000000", "速く点滅する（消えたところ）");
   check(s_failsafe_clear_count == 0, "フェイルセーフの解除はしない");
 }
@@ -1300,11 +1358,12 @@ static void test_uturn_and_align(void)
   check(s_align_count == 1 && s_uturn_count == 0 && s_pivot_count == 0, "No.4 で壁合わせだけが 1 回呼ばれる");
 }
 
-/* モード7 No.14 を選んで、x = 20、y = 3 を入れる */
+/* モード7 No.14 を選んで、x = 20、y = 3 を入れる（32×32 の大会。x は 0〜30 まで入れられる） */
 static void test_goal_input(void)
 {
   printf("[6] ゴールの位置を入れる\n");
   reset_world();
+  s_flash_contest_size = 32;
   mode_init();   /* Flash にゴールがないので、最初は基準のゴール (7, 7) */
 
   rotate_left_at(100, -1);    /* モード7 */
@@ -1324,7 +1383,8 @@ static void test_goal_input(void)
   check(s_flash_goal_save_count == 1 && s_flash_goal_x == 20 && s_flash_goal_y == 3, "Flash に (20, 3) を 1 回保存する");
 }
 
-/* モード7 No.13 を選んで、大会の迷路の大きさを 16×16 → 32×32 → 16×16 → 32×32 と変えて、32×32 で決める */
+/* モード7 No.13 を選んで、大会の迷路の大きさを 16×16 → 32×32 → 16×16 → 32×32 と変えて、32×32 で決める
+ * （2026-12-14 から、前に回すと 32×32、後ろに回すと 16×16） */
 static void test_contest_size_input(void)
 {
   printf("[6] 大会の迷路の大きさを選ぶ\n");
@@ -1335,19 +1395,80 @@ static void test_contest_size_input(void)
   rotate_right_at(100, -3);   /* No.13 */
   press_switch_at(1000);      /* 決定 */
   hand_at(2000, 500);         /* スタート：3530 ms ごろから大きさの入力 */
-  rotate_right_at(5000, 1);   /* 32×32 */
-  rotate_right_at(7000, -3);  /* 何段回しても、1 回入れかわるだけ：16×16 */
+  rotate_right_at(5000, 1);   /* 前に回す：32×32 */
+  rotate_right_at(6500, 1);   /* もう一度前に回しても 32×32 のまま（入れかわらない） */
+  rotate_right_at(7000, -3);  /* 後ろに回す：16×16 */
   rotate_right_at(9000, 1);   /* 32×32 */
   press_switch_at(11000);     /* 決める：保存 */
   mode_run_once();
 
   check_leds_at(4500, "0010000", "最初は今の大きさ（16×16）を LED3 で出す");
   check_leds_at(6000, "0100000", "32×32 は LED2 で出す");
-  check_leds_at(8000, "0010000", "逆に 3 段回すと 16×16 に戻る");
+  check_leds_at(6900, "0100000", "前に 2 回回しても 32×32 のまま");
+  check_leds_at(8000, "0010000", "後ろに回すと 16×16 になる");
   check_leds_at(11500, "1111111", "保存できたら、全部を 1 秒点ける");
   check(goal_get_contest_size() == 32, "大会の大きさが 32×32 になる");
   check(s_flash_contest_save_count == 1 && s_flash_contest_size == 32, "Flash に 32×32 を 1 回保存する");
   check(s_flash_goal_save_count == 0, "ゴールの位置は保存しない");
+}
+
+/* 16×16 の大会では、ゴールは 0〜14 まで。0 から 1 段戻すと 14 になる（30 にはならない）。
+ * 32×32 のときに入れた大きいゴール (20, 3) は、電源を入れたときに (7, 7) に戻る（2026-12-14。sys/goal.c の goal_init()） */
+static void test_goal_input_16(void)
+{
+  printf("[6] 16×16 の大会では、ゴールは 0〜14\n");
+  reset_world();
+  s_flash_has_goal = true;
+  s_flash_goal_x = 20;   /* 32×32 のときに入れたゴール */
+  s_flash_goal_y = 3;
+  mode_init();           /* 大会の大きさは 16×16 */
+
+  rotate_left_at(100, -1);
+  rotate_right_at(100, -2);    /* No.14 */
+  press_switch_at(1000);
+  hand_at(2000, 500);          /* 3530 ms ごろから x の入力 */
+  rotate_right_at(5000, -7);   /* x = 7 - 7 = 0 */
+  rotate_right_at(6000, -1);   /* 0 から 1 段戻す：14 */
+  press_switch_at(7000);       /* x を決める */
+  press_switch_at(9000);       /* y = 7 のまま */
+  mode_run_once();
+
+  check_leds_at(4500, "0000111", "x は、はみ出すゴール 20 ではなく、戻した 7 から始まる（LED5 + LED6 + LED7）");
+  check_leds_at(5500, "0000000", "7 段戻すと 0");
+  check_leds_at(6500, "0001110", "0 から 1 段戻すと 14（30 にならない）");
+  check(goal_get_x() == 14 && goal_get_y() == 7, "ゴールが (14, 7) になる");
+}
+
+/* Flash に保存できなかったときは、「できなかった」を出す（ゴールの位置・大会の大きさ） */
+static void test_save_failed(void)
+{
+  printf("[6] Flash に保存できなかったとき\n");
+  reset_world();
+  s_flash_save_fails = true;
+  mode_init();
+  rotate_left_at(100, -1);
+  rotate_right_at(100, -3);   /* No.13 */
+  press_switch_at(1000);
+  hand_at(2000, 500);
+  rotate_right_at(5000, 1);   /* 32×32 */
+  press_switch_at(7000);      /* 保存：失敗する */
+  mode_run_once();
+  check_leds_at(7050, "1100011", "大会の大きさを保存できなかったら、外側の 4 個を速く点滅させる");
+  check(s_flash_contest_save_count == 1 && s_flash_contest_size == 16, "Flash の大きさは 16×16 のまま");
+
+  /* ゴールの位置（No.14）：保存できなくても、入力に戻らずに終わる（戻すと、失敗し続けたときに抜けられない） */
+  reset_world();
+  s_flash_save_fails = true;
+  mode_init();
+  rotate_left_at(100, -1);
+  rotate_right_at(100, -2);   /* No.14 */
+  press_switch_at(1000);
+  hand_at(2000, 500);         /* 3530 ms ごろから x の入力 */
+  press_switch_at(5000);      /* x = 7 */
+  press_switch_at(7000);      /* y = 7：保存は失敗する */
+  mode_run_once();
+  check_leds_at(7050, "1100011", "ゴールを保存できなかったら、外側の 4 個を速く点滅させる");
+  check(s_flash_goal_save_count == 1, "保存は 1 回だけ試す（入力に戻らない）");
 }
 
 /* (0, 0) を入れると、保存せずに x の入力に戻る。入れ直すと保存する */
@@ -1444,6 +1565,8 @@ int main(void)
   test_no_route();
   test_output();
   test_goal_input();
+  test_goal_input_16();
+  test_save_failed();
   test_contest_size_input();
   test_goal_input_invalid();
   test_load_maze();

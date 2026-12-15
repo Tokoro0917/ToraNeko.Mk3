@@ -519,6 +519,7 @@ static log_values_t make_values(int i)
   values.left_speed_mm_s = 480.4f;   /* 1 mm/s 単位なので 480 になる */
   values.right_speed_mm_s = 519.6f;  /* 520 になる */
   values.phase = LOG_PHASE_TURN;
+  values.suction_v = 0.0f;           /* 吸引なし（[4] では 5V にする） */
   return values;
 }
 
@@ -539,8 +540,8 @@ static void test_log(void)
   log_print();
   end_capture();
   int begin = find_line("#BEGIN LOG");
-  check(begin >= 0 && strcmp(s_lines[begin], "#BEGIN LOG dt=0.001 n=300 div=1 full=0") == 0,
-        "1 行目は #BEGIN LOG dt=0.001 n=300 div=1 full=0");
+  check(begin >= 0 && strcmp(s_lines[begin], "#BEGIN LOG dt=0.001 n=300 div=1 full=0 turn_acc=1 suction=0.0") == 0,
+        "1 行目は #BEGIN LOG dt=0.001 n=300 div=1 full=0 turn_acc=1 suction=0.0");
   check(begin >= 0 && strcmp(s_lines[begin + 1],
         "t,x,v,v_target,w,w_target,angle,sensor_L,sensor_R,dist_L,dist_R,wall,wall_err,wall_p,wall_d,wall_out,volt_L,volt_R,batt,phase,acc_y,angle_target,v_L,v_R") == 0,
         "2 行目は KOGUMA と同じ列名と、前後の加速度・目標の向き・左右のタイヤの速さの列");
@@ -574,7 +575,9 @@ static void test_log(void)
   log_start(8);
   int call_count = 9 * CTRL_FREQ_HZ;   /* 9 秒ぶん */
   for (int i = 0; i < call_count; i++) {
-    log_record(make_values(i));
+    log_values_t values = make_values(i);
+    values.suction_v = 5.0f;  /* 吸引あり。#BEGIN LOG の行に suction=5.0 と出る */
+    log_record(values);
   }
   check(log_get_count() == LOG_ROW_MAX, "1000 行で記録をやめる");
   check(log_is_full(), "いっぱいになったことを覚えている");
@@ -585,8 +588,8 @@ static void test_log(void)
   end_capture();
   begin = find_line("#BEGIN LOG");
   end = find_line("#END LOG");
-  check(begin >= 0 && strcmp(s_lines[begin], "#BEGIN LOG dt=0.008 n=1000 div=8 full=1") == 0,
-        "1 行目は #BEGIN LOG dt=0.008 n=1000 div=8 full=1");
+  check(begin >= 0 && strcmp(s_lines[begin], "#BEGIN LOG dt=0.008 n=1000 div=8 full=1 turn_acc=1 suction=5.0") == 0,
+        "1 行目は #BEGIN LOG dt=0.008 n=1000 div=8 full=1 turn_acc=1 suction=5.0");
   check(end - begin - 2 == LOG_ROW_MAX, "値の行が 1000 行");
   check(end > 0 && strncmp(s_lines[end - 1], "7.992,", 6) == 0, "最後の行は 7.992 秒（8 秒ぶん）");
   if (end > 0) {

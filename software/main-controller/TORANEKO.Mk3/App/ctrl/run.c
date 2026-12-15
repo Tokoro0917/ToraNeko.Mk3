@@ -849,7 +849,8 @@ static float heading_fix_for_turn_deg(void)
 }
 
 /* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。
- * 前距離・後距離はまっすぐなので、加速度は何でもよい（速さは変わらない）。横の壁に沿って走る補正は入れない。
+ * 前距離・後距離はまっすぐで、入ってくる速さが speed_mm_s と同じなら速さは変わらないので、加速度は何でもよい
+ * （今の呼ぶところは、どれも speed_mm_s で入ってくる）。横の壁に沿って走る補正は入れない。
  * そのターンの速さ（turn.design_speed_mm_s）より遅いとき（最短走行で 500mm/s で曲がるとき、スタートの直後で
  * 速さが足りないときなど）は、最高角速度を k 倍、角加速度を k² 倍にする（k = 速さ ÷ そのターンの速さ）。
  * こうすると、曲がる形はまったく同じで、かかる時間だけが 1/k 倍になるので、前距離・後距離はそのまま使える
@@ -885,142 +886,182 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left)
   wait_until_done();
 }
 
-/* 大回り・斜めのターンで使う、ターンの値の組（1〜6 のどれか。config/turn_params.h の「■ ターンの組」）。
+/* 大回り・斜めのターンで使う、ターンの値の組（1〜3 のどれか。config/turn_params.h の「■ ターンの組」）。
  * run_fast_set_turn_set() で変える。はじめは組 1 */
 static int s_turn_set = 1;
 
 /* 組 1 のターン turn の値を、config/turn_params.h から取り出す（前距離・後距離は、計算の値に実機で足す分を足したもの） */
 static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
 {
-  fast_turn_values_t values = {90.0f, BIG90_SPEED_MM_S, BIG90_OMEGA_DEG_S, BIG90_ALPHA_DEG_S2, BIG90_PRE_MM + BIG90_PRE_ADJUST_MM, BIG90_POST_MM + BIG90_POST_ADJUST_MM};
+  fast_turn_values_t values;
   if (turn == RUN_FAST_TURN_BIG180) {
-    fast_turn_values_t big180 = {180.0f, BIG180_SPEED_MM_S, BIG180_OMEGA_DEG_S, BIG180_ALPHA_DEG_S2, BIG180_PRE_MM + BIG180_PRE_ADJUST_MM, BIG180_POST_MM + BIG180_POST_ADJUST_MM};
-    values = big180;
+    values.angle_deg = 180.0f;
+    values.design_speed_mm_s = BIG180_SPEED_MM_S;
+    values.omega_deg_s = BIG180_OMEGA_DEG_S;
+    values.alpha_deg_s2 = BIG180_ALPHA_DEG_S2;
+    values.pre_mm = BIG180_PRE_MM + BIG180_PRE_ADJUST_MM;
+    values.post_mm = BIG180_POST_MM + BIG180_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
-    fast_turn_values_t in45 = {45.0f, IN45_SPEED_MM_S, IN45_OMEGA_DEG_S, IN45_ALPHA_DEG_S2, IN45_PRE_MM + IN45_PRE_ADJUST_MM, IN45_POST_MM + IN45_POST_ADJUST_MM};
-    values = in45;
+    values.angle_deg = 45.0f;
+    values.design_speed_mm_s = IN45_SPEED_MM_S;
+    values.omega_deg_s = IN45_OMEGA_DEG_S;
+    values.alpha_deg_s2 = IN45_ALPHA_DEG_S2;
+    values.pre_mm = IN45_PRE_MM + IN45_PRE_ADJUST_MM;
+    values.post_mm = IN45_POST_MM + IN45_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
-    fast_turn_values_t in135 = {135.0f, IN135_SPEED_MM_S, IN135_OMEGA_DEG_S, IN135_ALPHA_DEG_S2, IN135_PRE_MM + IN135_PRE_ADJUST_MM, IN135_POST_MM + IN135_POST_ADJUST_MM};
-    values = in135;
+    values.angle_deg = 135.0f;
+    values.design_speed_mm_s = IN135_SPEED_MM_S;
+    values.omega_deg_s = IN135_OMEGA_DEG_S;
+    values.alpha_deg_s2 = IN135_ALPHA_DEG_S2;
+    values.pre_mm = IN135_PRE_MM + IN135_PRE_ADJUST_MM;
+    values.post_mm = IN135_POST_MM + IN135_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
-    fast_turn_values_t out45 = {45.0f, OUT45_SPEED_MM_S, OUT45_OMEGA_DEG_S, OUT45_ALPHA_DEG_S2, OUT45_PRE_MM + OUT45_PRE_ADJUST_MM, OUT45_POST_MM + OUT45_POST_ADJUST_MM};
-    values = out45;
+    values.angle_deg = 45.0f;
+    values.design_speed_mm_s = OUT45_SPEED_MM_S;
+    values.omega_deg_s = OUT45_OMEGA_DEG_S;
+    values.alpha_deg_s2 = OUT45_ALPHA_DEG_S2;
+    values.pre_mm = OUT45_PRE_MM + OUT45_PRE_ADJUST_MM;
+    values.post_mm = OUT45_POST_MM + OUT45_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
-    fast_turn_values_t out135 = {135.0f, OUT135_SPEED_MM_S, OUT135_OMEGA_DEG_S, OUT135_ALPHA_DEG_S2, OUT135_PRE_MM + OUT135_PRE_ADJUST_MM, OUT135_POST_MM + OUT135_POST_ADJUST_MM};
-    values = out135;
+    values.angle_deg = 135.0f;
+    values.design_speed_mm_s = OUT135_SPEED_MM_S;
+    values.omega_deg_s = OUT135_OMEGA_DEG_S;
+    values.alpha_deg_s2 = OUT135_ALPHA_DEG_S2;
+    values.pre_mm = OUT135_PRE_MM + OUT135_PRE_ADJUST_MM;
+    values.post_mm = OUT135_POST_MM + OUT135_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
-    fast_turn_values_t v90 = {90.0f, V90_SPEED_MM_S, V90_OMEGA_DEG_S, V90_ALPHA_DEG_S2, V90_PRE_MM + V90_PRE_ADJUST_MM, V90_POST_MM + V90_POST_ADJUST_MM};
-    values = v90;
+    values.angle_deg = 90.0f;
+    values.design_speed_mm_s = V90_SPEED_MM_S;
+    values.omega_deg_s = V90_OMEGA_DEG_S;
+    values.alpha_deg_s2 = V90_ALPHA_DEG_S2;
+    values.pre_mm = V90_PRE_MM + V90_PRE_ADJUST_MM;
+    values.post_mm = V90_POST_MM + V90_POST_ADJUST_MM;
+  } else {
+    /* 大回り 90°（RUN_FAST_TURN_BIG90） */
+    values.angle_deg = 90.0f;
+    values.design_speed_mm_s = BIG90_SPEED_MM_S;
+    values.omega_deg_s = BIG90_OMEGA_DEG_S;
+    values.alpha_deg_s2 = BIG90_ALPHA_DEG_S2;
+    values.pre_mm = BIG90_PRE_MM + BIG90_PRE_ADJUST_MM;
+    values.post_mm = BIG90_POST_MM + BIG90_POST_ADJUST_MM;
   }
   return values;
 }
 
-/* 組 2（7 つとも 1000mm/s）のターン turn の値を、config/turn_params.h の T1000_… から取り出す */
+/* 組 2（吸引 5V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h の SET2_… から取り出す */
 static fast_turn_values_t fast_turn_values_set2(run_fast_turn_t turn)
 {
-  fast_turn_values_t values = {90.0f, T1000_BIG90_SPEED_MM_S, T1000_BIG90_OMEGA_DEG_S, T1000_BIG90_ALPHA_DEG_S2, T1000_BIG90_PRE_MM + T1000_BIG90_PRE_ADJUST_MM, T1000_BIG90_POST_MM + T1000_BIG90_POST_ADJUST_MM};
+  fast_turn_values_t values;
   if (turn == RUN_FAST_TURN_BIG180) {
-    fast_turn_values_t big180 = {180.0f, T1000_BIG180_SPEED_MM_S, T1000_BIG180_OMEGA_DEG_S, T1000_BIG180_ALPHA_DEG_S2, T1000_BIG180_PRE_MM + T1000_BIG180_PRE_ADJUST_MM, T1000_BIG180_POST_MM + T1000_BIG180_POST_ADJUST_MM};
-    values = big180;
+    values.angle_deg = 180.0f;
+    values.design_speed_mm_s = SET2_BIG180_SPEED_MM_S;
+    values.omega_deg_s = SET2_BIG180_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_BIG180_ALPHA_DEG_S2;
+    values.pre_mm = SET2_BIG180_PRE_MM + SET2_BIG180_PRE_ADJUST_MM;
+    values.post_mm = SET2_BIG180_POST_MM + SET2_BIG180_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
-    fast_turn_values_t in45 = {45.0f, T1000_IN45_SPEED_MM_S, T1000_IN45_OMEGA_DEG_S, T1000_IN45_ALPHA_DEG_S2, T1000_IN45_PRE_MM + T1000_IN45_PRE_ADJUST_MM, T1000_IN45_POST_MM + T1000_IN45_POST_ADJUST_MM};
-    values = in45;
+    values.angle_deg = 45.0f;
+    values.design_speed_mm_s = SET2_IN45_SPEED_MM_S;
+    values.omega_deg_s = SET2_IN45_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_IN45_ALPHA_DEG_S2;
+    values.pre_mm = SET2_IN45_PRE_MM + SET2_IN45_PRE_ADJUST_MM;
+    values.post_mm = SET2_IN45_POST_MM + SET2_IN45_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
-    fast_turn_values_t in135 = {135.0f, T1000_IN135_SPEED_MM_S, T1000_IN135_OMEGA_DEG_S, T1000_IN135_ALPHA_DEG_S2, T1000_IN135_PRE_MM + T1000_IN135_PRE_ADJUST_MM, T1000_IN135_POST_MM + T1000_IN135_POST_ADJUST_MM};
-    values = in135;
+    values.angle_deg = 135.0f;
+    values.design_speed_mm_s = SET2_IN135_SPEED_MM_S;
+    values.omega_deg_s = SET2_IN135_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_IN135_ALPHA_DEG_S2;
+    values.pre_mm = SET2_IN135_PRE_MM + SET2_IN135_PRE_ADJUST_MM;
+    values.post_mm = SET2_IN135_POST_MM + SET2_IN135_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
-    fast_turn_values_t out45 = {45.0f, T1000_OUT45_SPEED_MM_S, T1000_OUT45_OMEGA_DEG_S, T1000_OUT45_ALPHA_DEG_S2, T1000_OUT45_PRE_MM + T1000_OUT45_PRE_ADJUST_MM, T1000_OUT45_POST_MM + T1000_OUT45_POST_ADJUST_MM};
-    values = out45;
+    values.angle_deg = 45.0f;
+    values.design_speed_mm_s = SET2_OUT45_SPEED_MM_S;
+    values.omega_deg_s = SET2_OUT45_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_OUT45_ALPHA_DEG_S2;
+    values.pre_mm = SET2_OUT45_PRE_MM + SET2_OUT45_PRE_ADJUST_MM;
+    values.post_mm = SET2_OUT45_POST_MM + SET2_OUT45_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
-    fast_turn_values_t out135 = {135.0f, T1000_OUT135_SPEED_MM_S, T1000_OUT135_OMEGA_DEG_S, T1000_OUT135_ALPHA_DEG_S2, T1000_OUT135_PRE_MM + T1000_OUT135_PRE_ADJUST_MM, T1000_OUT135_POST_MM + T1000_OUT135_POST_ADJUST_MM};
-    values = out135;
+    values.angle_deg = 135.0f;
+    values.design_speed_mm_s = SET2_OUT135_SPEED_MM_S;
+    values.omega_deg_s = SET2_OUT135_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_OUT135_ALPHA_DEG_S2;
+    values.pre_mm = SET2_OUT135_PRE_MM + SET2_OUT135_PRE_ADJUST_MM;
+    values.post_mm = SET2_OUT135_POST_MM + SET2_OUT135_POST_ADJUST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
-    fast_turn_values_t v90 = {90.0f, T1000_V90_SPEED_MM_S, T1000_V90_OMEGA_DEG_S, T1000_V90_ALPHA_DEG_S2, T1000_V90_PRE_MM + T1000_V90_PRE_ADJUST_MM, T1000_V90_POST_MM + T1000_V90_POST_ADJUST_MM};
-    values = v90;
+    values.angle_deg = 90.0f;
+    values.design_speed_mm_s = SET2_V90_SPEED_MM_S;
+    values.omega_deg_s = SET2_V90_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_V90_ALPHA_DEG_S2;
+    values.pre_mm = SET2_V90_PRE_MM + SET2_V90_PRE_ADJUST_MM;
+    values.post_mm = SET2_V90_POST_MM + SET2_V90_POST_ADJUST_MM;
+  } else {
+    /* 大回り 90°（RUN_FAST_TURN_BIG90） */
+    values.angle_deg = 90.0f;
+    values.design_speed_mm_s = SET2_BIG90_SPEED_MM_S;
+    values.omega_deg_s = SET2_BIG90_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET2_BIG90_ALPHA_DEG_S2;
+    values.pre_mm = SET2_BIG90_PRE_MM + SET2_BIG90_PRE_ADJUST_MM;
+    values.post_mm = SET2_BIG90_POST_MM + SET2_BIG90_POST_ADJUST_MM;
   }
   return values;
 }
 
-/* 組 5（ゆるいターン 1300mm/s・きついターン 1100mm/s。2026-11-21）のターン turn の値を、config/turn_params.h の T1300_… から取り出す */
-static fast_turn_values_t fast_turn_values_set5(run_fast_turn_t turn)
-{
-  fast_turn_values_t values = {90.0f, T1300_BIG90_SPEED_MM_S, T1300_BIG90_OMEGA_DEG_S, T1300_BIG90_ALPHA_DEG_S2, T1300_BIG90_PRE_MM + T1300_BIG90_PRE_ADJUST_MM, T1300_BIG90_POST_MM + T1300_BIG90_POST_ADJUST_MM};
-  if (turn == RUN_FAST_TURN_BIG180) {
-    fast_turn_values_t big180 = {180.0f, T1300_BIG180_SPEED_MM_S, T1300_BIG180_OMEGA_DEG_S, T1300_BIG180_ALPHA_DEG_S2, T1300_BIG180_PRE_MM + T1300_BIG180_PRE_ADJUST_MM, T1300_BIG180_POST_MM + T1300_BIG180_POST_ADJUST_MM};
-    values = big180;
-  } else if (turn == RUN_FAST_TURN_IN45) {
-    fast_turn_values_t in45 = {45.0f, T1300_IN45_SPEED_MM_S, T1300_IN45_OMEGA_DEG_S, T1300_IN45_ALPHA_DEG_S2, T1300_IN45_PRE_MM + T1300_IN45_PRE_ADJUST_MM, T1300_IN45_POST_MM + T1300_IN45_POST_ADJUST_MM};
-    values = in45;
-  } else if (turn == RUN_FAST_TURN_IN135) {
-    fast_turn_values_t in135 = {135.0f, T1300_IN135_SPEED_MM_S, T1300_IN135_OMEGA_DEG_S, T1300_IN135_ALPHA_DEG_S2, T1300_IN135_PRE_MM + T1300_IN135_PRE_ADJUST_MM, T1300_IN135_POST_MM + T1300_IN135_POST_ADJUST_MM};
-    values = in135;
-  } else if (turn == RUN_FAST_TURN_OUT45) {
-    fast_turn_values_t out45 = {45.0f, T1300_OUT45_SPEED_MM_S, T1300_OUT45_OMEGA_DEG_S, T1300_OUT45_ALPHA_DEG_S2, T1300_OUT45_PRE_MM + T1300_OUT45_PRE_ADJUST_MM, T1300_OUT45_POST_MM + T1300_OUT45_POST_ADJUST_MM};
-    values = out45;
-  } else if (turn == RUN_FAST_TURN_OUT135) {
-    fast_turn_values_t out135 = {135.0f, T1300_OUT135_SPEED_MM_S, T1300_OUT135_OMEGA_DEG_S, T1300_OUT135_ALPHA_DEG_S2, T1300_OUT135_PRE_MM + T1300_OUT135_PRE_ADJUST_MM, T1300_OUT135_POST_MM + T1300_OUT135_POST_ADJUST_MM};
-    values = out135;
-  } else if (turn == RUN_FAST_TURN_V90) {
-    fast_turn_values_t v90 = {90.0f, T1300_V90_SPEED_MM_S, T1300_V90_OMEGA_DEG_S, T1300_V90_ALPHA_DEG_S2, T1300_V90_PRE_MM + T1300_V90_PRE_ADJUST_MM, T1300_V90_POST_MM + T1300_V90_POST_ADJUST_MM};
-    values = v90;
-  }
-  return values;
-}
-
-/* 組 6（ゆるいターン 1400mm/s・きついターン 1200mm/s。2026-11-21）のターン turn の値を、config/turn_params.h の T1400_… から取り出す */
-static fast_turn_values_t fast_turn_values_set6(run_fast_turn_t turn)
-{
-  fast_turn_values_t values = {90.0f, T1400_BIG90_SPEED_MM_S, T1400_BIG90_OMEGA_DEG_S, T1400_BIG90_ALPHA_DEG_S2, T1400_BIG90_PRE_MM + T1400_BIG90_PRE_ADJUST_MM, T1400_BIG90_POST_MM + T1400_BIG90_POST_ADJUST_MM};
-  if (turn == RUN_FAST_TURN_BIG180) {
-    fast_turn_values_t big180 = {180.0f, T1400_BIG180_SPEED_MM_S, T1400_BIG180_OMEGA_DEG_S, T1400_BIG180_ALPHA_DEG_S2, T1400_BIG180_PRE_MM + T1400_BIG180_PRE_ADJUST_MM, T1400_BIG180_POST_MM + T1400_BIG180_POST_ADJUST_MM};
-    values = big180;
-  } else if (turn == RUN_FAST_TURN_IN45) {
-    fast_turn_values_t in45 = {45.0f, T1400_IN45_SPEED_MM_S, T1400_IN45_OMEGA_DEG_S, T1400_IN45_ALPHA_DEG_S2, T1400_IN45_PRE_MM + T1400_IN45_PRE_ADJUST_MM, T1400_IN45_POST_MM + T1400_IN45_POST_ADJUST_MM};
-    values = in45;
-  } else if (turn == RUN_FAST_TURN_IN135) {
-    fast_turn_values_t in135 = {135.0f, T1400_IN135_SPEED_MM_S, T1400_IN135_OMEGA_DEG_S, T1400_IN135_ALPHA_DEG_S2, T1400_IN135_PRE_MM + T1400_IN135_PRE_ADJUST_MM, T1400_IN135_POST_MM + T1400_IN135_POST_ADJUST_MM};
-    values = in135;
-  } else if (turn == RUN_FAST_TURN_OUT45) {
-    fast_turn_values_t out45 = {45.0f, T1400_OUT45_SPEED_MM_S, T1400_OUT45_OMEGA_DEG_S, T1400_OUT45_ALPHA_DEG_S2, T1400_OUT45_PRE_MM + T1400_OUT45_PRE_ADJUST_MM, T1400_OUT45_POST_MM + T1400_OUT45_POST_ADJUST_MM};
-    values = out45;
-  } else if (turn == RUN_FAST_TURN_OUT135) {
-    fast_turn_values_t out135 = {135.0f, T1400_OUT135_SPEED_MM_S, T1400_OUT135_OMEGA_DEG_S, T1400_OUT135_ALPHA_DEG_S2, T1400_OUT135_PRE_MM + T1400_OUT135_PRE_ADJUST_MM, T1400_OUT135_POST_MM + T1400_OUT135_POST_ADJUST_MM};
-    values = out135;
-  } else if (turn == RUN_FAST_TURN_V90) {
-    fast_turn_values_t v90 = {90.0f, T1400_V90_SPEED_MM_S, T1400_V90_OMEGA_DEG_S, T1400_V90_ALPHA_DEG_S2, T1400_V90_PRE_MM + T1400_V90_PRE_ADJUST_MM, T1400_V90_POST_MM + T1400_V90_POST_ADJUST_MM};
-    values = v90;
-  }
-  return values;
-}
-
-/* 組 3（ゆるいターン 1200mm/s・きついターン 1000mm/s）のターン turn の値。ゆるいターン 3 つは
- * config/turn_params.h の T1200_… から取り出し、きついターン 4 つは組 2 と同じ値を使う */
+/* 組 3（吸引 7V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h の SET3_… から取り出す */
 static fast_turn_values_t fast_turn_values_set3(run_fast_turn_t turn)
 {
-  if (turn == RUN_FAST_TURN_BIG90) {
-    fast_turn_values_t big90 = {90.0f, T1200_BIG90_SPEED_MM_S, T1200_BIG90_OMEGA_DEG_S, T1200_BIG90_ALPHA_DEG_S2, T1200_BIG90_PRE_MM + T1200_BIG90_PRE_ADJUST_MM, T1200_BIG90_POST_MM + T1200_BIG90_POST_ADJUST_MM};
-    return big90;
+  fast_turn_values_t values;
+  if (turn == RUN_FAST_TURN_BIG180) {
+    values.angle_deg = 180.0f;
+    values.design_speed_mm_s = SET3_BIG180_SPEED_MM_S;
+    values.omega_deg_s = SET3_BIG180_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_BIG180_ALPHA_DEG_S2;
+    values.pre_mm = SET3_BIG180_PRE_MM + SET3_BIG180_PRE_ADJUST_MM;
+    values.post_mm = SET3_BIG180_POST_MM + SET3_BIG180_POST_ADJUST_MM;
+  } else if (turn == RUN_FAST_TURN_IN45) {
+    values.angle_deg = 45.0f;
+    values.design_speed_mm_s = SET3_IN45_SPEED_MM_S;
+    values.omega_deg_s = SET3_IN45_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_IN45_ALPHA_DEG_S2;
+    values.pre_mm = SET3_IN45_PRE_MM + SET3_IN45_PRE_ADJUST_MM;
+    values.post_mm = SET3_IN45_POST_MM + SET3_IN45_POST_ADJUST_MM;
+  } else if (turn == RUN_FAST_TURN_IN135) {
+    values.angle_deg = 135.0f;
+    values.design_speed_mm_s = SET3_IN135_SPEED_MM_S;
+    values.omega_deg_s = SET3_IN135_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_IN135_ALPHA_DEG_S2;
+    values.pre_mm = SET3_IN135_PRE_MM + SET3_IN135_PRE_ADJUST_MM;
+    values.post_mm = SET3_IN135_POST_MM + SET3_IN135_POST_ADJUST_MM;
+  } else if (turn == RUN_FAST_TURN_OUT45) {
+    values.angle_deg = 45.0f;
+    values.design_speed_mm_s = SET3_OUT45_SPEED_MM_S;
+    values.omega_deg_s = SET3_OUT45_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_OUT45_ALPHA_DEG_S2;
+    values.pre_mm = SET3_OUT45_PRE_MM + SET3_OUT45_PRE_ADJUST_MM;
+    values.post_mm = SET3_OUT45_POST_MM + SET3_OUT45_POST_ADJUST_MM;
+  } else if (turn == RUN_FAST_TURN_OUT135) {
+    values.angle_deg = 135.0f;
+    values.design_speed_mm_s = SET3_OUT135_SPEED_MM_S;
+    values.omega_deg_s = SET3_OUT135_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_OUT135_ALPHA_DEG_S2;
+    values.pre_mm = SET3_OUT135_PRE_MM + SET3_OUT135_PRE_ADJUST_MM;
+    values.post_mm = SET3_OUT135_POST_MM + SET3_OUT135_POST_ADJUST_MM;
+  } else if (turn == RUN_FAST_TURN_V90) {
+    values.angle_deg = 90.0f;
+    values.design_speed_mm_s = SET3_V90_SPEED_MM_S;
+    values.omega_deg_s = SET3_V90_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_V90_ALPHA_DEG_S2;
+    values.pre_mm = SET3_V90_PRE_MM + SET3_V90_PRE_ADJUST_MM;
+    values.post_mm = SET3_V90_POST_MM + SET3_V90_POST_ADJUST_MM;
+  } else {
+    /* 大回り 90°（RUN_FAST_TURN_BIG90） */
+    values.angle_deg = 90.0f;
+    values.design_speed_mm_s = SET3_BIG90_SPEED_MM_S;
+    values.omega_deg_s = SET3_BIG90_OMEGA_DEG_S;
+    values.alpha_deg_s2 = SET3_BIG90_ALPHA_DEG_S2;
+    values.pre_mm = SET3_BIG90_PRE_MM + SET3_BIG90_PRE_ADJUST_MM;
+    values.post_mm = SET3_BIG90_POST_MM + SET3_BIG90_POST_ADJUST_MM;
   }
-  if (turn == RUN_FAST_TURN_IN45) {
-    fast_turn_values_t in45 = {45.0f, T1200_IN45_SPEED_MM_S, T1200_IN45_OMEGA_DEG_S, T1200_IN45_ALPHA_DEG_S2, T1200_IN45_PRE_MM + T1200_IN45_PRE_ADJUST_MM, T1200_IN45_POST_MM + T1200_IN45_POST_ADJUST_MM};
-    return in45;
-  }
-  if (turn == RUN_FAST_TURN_OUT45) {
-    fast_turn_values_t out45 = {45.0f, T1200_OUT45_SPEED_MM_S, T1200_OUT45_OMEGA_DEG_S, T1200_OUT45_ALPHA_DEG_S2, T1200_OUT45_PRE_MM + T1200_OUT45_PRE_ADJUST_MM, T1200_OUT45_POST_MM + T1200_OUT45_POST_ADJUST_MM};
-    return out45;
-  }
-  return fast_turn_values_set2(turn);  /* きついターン（大回り 180°・斜め入り 135°・斜め出 135°・V90°）は組 2 と同じ */
-}
-
-/* 組 4（2026-11-21 の大会で足した）：ゆるいターン（大回り 90°・斜め入り 45°・斜め出 45°）は組 2 の 1000mm/s、
- * きついターン（大回り 180°・斜め入り 135°・斜め出 135°・V90°）は組 1 の 600mm/s（実機で合わせ終わった値）。
- * 組 2 のきついターン（1000mm/s）は、V90 が続くところで柱に当たったことがあるので使わない */
-static fast_turn_values_t fast_turn_values_set4(run_fast_turn_t turn)
-{
-  if (turn == RUN_FAST_TURN_BIG90 || turn == RUN_FAST_TURN_IN45 || turn == RUN_FAST_TURN_OUT45) {
-    return fast_turn_values_set2(turn);
-  }
-  return fast_turn_values_set1(turn);
+  return values;
 }
 
 /* 今の組（s_turn_set）のターン turn の値 */
@@ -1032,34 +1073,18 @@ static fast_turn_values_t fast_turn_values(run_fast_turn_t turn)
   if (s_turn_set == 3) {
     return fast_turn_values_set3(turn);
   }
-  if (s_turn_set == 4) {
-    return fast_turn_values_set4(turn);
-  }
-  if (s_turn_set == 5) {
-    return fast_turn_values_set5(turn);
-  }
-  if (s_turn_set == 6) {
-    return fast_turn_values_set6(turn);
-  }
   return fast_turn_values_set1(turn);
 }
 
-/* 大回り・斜めのターンで使う、ターンの値の組を選ぶ（1：800・600mm/s、2：7 つとも 1000mm/s、
- * 3：ゆるいターン 1200mm/s・きついターン 1000mm/s、4：ゆるいターン 1000mm/s・きついターン 600mm/s、
- * 5：ゆるいターン 1300mm/s・きついターン 1100mm/s、6：ゆるいターン 1400mm/s・きついターン 1200mm/s）。
- * 1〜6 のほかを渡したときは組 1 にする。最短走行（sys/shortest.c）は、走り終わったら組 1 に戻す */
+/* 大回り・斜めのターンで使う、ターンの値の組を選ぶ（1：ゆるいターン 800mm/s・きついターン 600mm/s、
+ * 2：吸引 5V で滑り始めの 8 割まで、3：吸引 7V で滑り始めの 8 割まで。2026-12-14 に 6 組から 3 組にした）。
+ * 1〜3 のほかを渡したときは組 1 にする。最短走行（sys/shortest.c）は、走り終わったら組 1 に戻す */
 void run_fast_set_turn_set(int set)
 {
   if (set == 2) {
     s_turn_set = 2;
   } else if (set == 3) {
     s_turn_set = 3;
-  } else if (set == 4) {
-    s_turn_set = 4;
-  } else if (set == 5) {
-    s_turn_set = 5;
-  } else if (set == 6) {
-    s_turn_set = 6;
   } else {
     s_turn_set = 1;
   }

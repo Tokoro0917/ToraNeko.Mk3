@@ -3,7 +3,8 @@
  * センサ値の表示（モード5 No.1）と、壁までの距離の表示（モード5 No.3）。MODES.md
  *
  * スイッチが押されるまで、次の 2 つを続ける。
- *   - 0.2 秒ごとに、壁センサ 4 つ（ON−OFF）、電池の電圧、角速度をシリアルに出す
+ *   - 0.2 秒ごとに、壁センサ 4 つ（ON−OFF を、会場の倍率〈モード7 No.2〉で割って家の迷路での値に直したもの。
+ *     倍率が 1 ならそのままの値）、電池の電圧、角速度をシリアルに出す
  *     書式は KOGUMA のモード4 No.0 と同じ（ビューアの流れるグラフで見られる）
  *   - 壁の有無を LED に出す：左の壁 LED1・2、前の壁 LED3・4・5、右の壁 LED6・7
  */
@@ -63,7 +64,7 @@ void sensor_view_run(void)
     show_walls();
     if (timebase_get_ms() >= next_print_ms) {
       print_sensors();
-      next_print_ms = next_print_ms + PRINT_INTERVAL_MS;
+      next_print_ms = timebase_get_ms() + PRINT_INTERVAL_MS;  /* 出すのが遅れても、まとめて何行も出さないように、今から数える */
     }
     ui_wait_ms(UI_POLL_MS);
   }
@@ -79,7 +80,7 @@ void sensor_view_distance_run(void)
     show_walls();
     if (timebase_get_ms() >= next_print_ms) {
       print_distances();
-      next_print_ms = next_print_ms + PRINT_INTERVAL_MS;
+      next_print_ms = timebase_get_ms() + PRINT_INTERVAL_MS;  /* 出すのが遅れても、まとめて何行も出さないように、今から数える */
     }
     ui_wait_ms(UI_POLL_MS);
   }

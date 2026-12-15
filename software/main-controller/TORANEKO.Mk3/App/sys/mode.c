@@ -21,16 +21,17 @@
  *                    （モード0 はどの No. も、始めて時間の上限〈ふつうの大会 16×16 は 3 分、全日本 32×32 は 6 分。
  *                    どちらかはモード7 No.13 で選ぶ〉たったら、スタートだけを目的地にして帰る。
  *                    片道も、時間で帰ったときはスタートに帰る。2026-12-14）
+ *                    （走り終わって迷路を Flash に保存できなかったときは「できなかった」を出す。2026-12-15）
  *                    全面探索（No.4）は、ゴールのあと、まだ見ていない壁がある区画を全部見に行ってからスタートへ戻る
  *                    〈2026-11-21〉。3 方向が壁の区画〈行き止まり〉は塞いで見に行かず、
  *                    塞いだせいでとなりも行き止まりになれば、それも塞ぐ〈連鎖。2026-12-14〉）
- *   モード1 No.1〜12 最短走行（No.1〜3 は曲がるところが探索と同じ小回りで、直進の速さが No.1 → 3 で速くなる。
- *                    No.4〜12 は大回り・斜めのターンで曲がる〈曲がる角度は、迷路の向きでちょうど終わるように直す〉。
- *                    No.6 はターンが 7 つとも 1000mm/s、
- *                    No.7 はゆるいターン 1200mm/s・きついターン 1000mm/s、No.8 はターンは No.7 と同じで直進 2000mm/s、
- *                    No.9 は No.8 の直進で、ゆるいターン 1300mm/s・きついターン 1100mm/s〈吸引 7V〉、
- *                    No.10 は No.9 のターンで直進 2500mm/s、No.11 は No.10 の直進でゆるいターン 1400・きついターン 1200mm/s、
- *                    No.12 は No.11 のターンで直進 3000mm/s）。直進の加速度は、吸引の強さから出した
+ *   モード1 No.1〜10 最短走行（No.1〜3 は曲がるところが探索と同じ小回りで、直進の速さが No.1 → 3 で速くなる。
+ *                    No.4〜10 は大回り・斜めのターンで曲がる〈曲がる角度は、迷路の向きでちょうど終わるように直す〉。
+ *                    ターンは No.4・5 が組 1〈ゆるいターン 800・きついターン 600mm/s。吸引 5V〉、
+ *                    No.6・7 が組 2〈吸引 5V で滑り始めの 8 割。850〜1150mm/s〉、
+ *                    No.8〜10 が組 3〈吸引 7V で滑り始めの 8 割。950〜1300mm/s〉。
+ *                    直進は No.4 が 1000、No.5・6 が 1500、No.7・8 が 2000、No.9 が 2500、No.10 が 3000mm/s
+ *                    〈2026-12-14 に組を 3 つに作り直し、No.11・12 をなくした〉）。直進の加速度は、吸引の強さから出した
  *                    グリップの上限で抑える（sys/shortest.c）。
  *                    決定したときに道がなければ、「できなかった」を出して選び直す。
  *                    ゴールで止まったら、入ってきた向きを向いて、止まった位置を覚える
@@ -41,7 +42,7 @@
  *   モード3 No.1〜7  最短走行のターンを 1 つずつ（大回り 90°・180°、斜め入り 45°・135°、斜め出 45°・135°、V90°。左だけ。
  *                    助走の直進では、最短走行と同じく向きを迷路の向きに戻す。止まるところは今までどおり。
  *                    曲がる角度は、最短走行と同じく迷路の向きでちょうど終わるように直す。
- *                    吸う電圧は、走らせる組を使う最短走行の No. と同じ〈組 1〜4 は 5.0V、組 5・6 は 7.0V〉。
+ *                    吸う電圧は、走らせる組を使う最短走行の No. と同じ〈組 1・2 は 5.0V、組 3 は 7.0V〉。
  *                    助走・止まるときの加速度は 8000mm/s²〈速い組は、間に合うように大きくする〉）
  *   モード3 No.8・9  斜めの直進のテスト（No.8 は斜めの補正なし、No.9 はあり）
  *   モード3 No.10〜12 滑りを測る走行（No.10 大回り 90° を 300mm/s、No.11 大回り 90° を 500mm/s、
@@ -59,13 +60,14 @@
  *   モード6 No.6     長い直進（16 区画 1360mm を、横の壁に沿う補正を入れて走って止まる。タイヤの直径を合わせる。2026-11-21）
  *   モード6 No.7     ジャイロの倍率を測る（手で 10 回転させて、スイッチを押す。2026-12-07）。
  *                    回したあいだの左右のタイヤの距離と、そこから求めたトレッド幅も出す（2026-12-08）
- *   モード7 No.1     ログ出力（迷路と走行ログを PC へ出す）
+ *   モード7 No.1     ログ出力（迷路と走行ログを PC へ出す。調整の結果は、最後に走らせた動きが調整の動きのときだけ出る。2026-12-14）
  *   モード7 No.2     倍率合わせ（区画の境目で測って、感度の倍率を Flash に保存する。置いた位置がずれないように、
  *                    スタート待ちをせず、決定してから 2 秒後に測る）
  *   モード7 No.3     壁制御の目標（区画の中心で測って、横の壁に沿う補正の目標を Flash に保存する。No.2 と同じく 2 秒後に測る）
  *   モード7 No.4     倍率と壁制御の目標を元に戻す（倍率 1、目標は家の値にして保存する。決定するとすぐ）
- *   モード7 No.13    大会の迷路の大きさ（16×16 か 32×32）を選ぶ（探索の時間の上限が変わる。Flash に保存する。2026-12-14）
- *   モード7 No.14    ゴールの位置を入れる
+ *   モード7 No.13    大会の迷路の大きさ（16×16 か 32×32）を選ぶ（探索の時間の上限が変わる。Flash に保存する。2026-12-14）。
+ *                    16×16 にしたとき、ゴールがはみ出していたら (7, 7) に戻して保存する（sys/goal.c）
+ *   モード7 No.14    ゴールの位置を入れる（入れられるのは、No.13 が 16×16 なら 0〜14、32×32 なら 0〜30。2026-12-14）
  *   モード7 No.15    迷路呼び出し（Flash に保存した迷路を RAM に戻す）
  *   （ゴールの位置と迷路呼び出しは、2026-11-11 に作者の案で No.14・15 へ移し、あいたところを詰めた）
  * Flash に書く・読む操作（ゴール、倍率、目標、迷路呼び出し）は、モード7 にまとめる（2026-11-10。作者が決めた）。
@@ -126,8 +128,8 @@ bool mode_has_action(int mode, int number)
     return false;
   }
   if (mode == 1) {
-    if (number >= 1 && number <= 12) {
-      return true;  /* 最短走行 */
+    if (number >= 1 && number <= SHORTEST_NUMBER_MAX) {
+      return true;  /* 最短走行（No.1〜10。2026-12-14 に No.1〜12 から No.1〜10 にした。sys/shortest.h） */
     }
     return false;
   }
@@ -237,6 +239,8 @@ static void run_explore(int number)
     failsafe_clear();
   } else if (result == EXPLORE_RESULT_NO_ROUTE) {
     ui_signal_error();  /* 道がなくなった（行き・帰りのどちらか）か、動きすぎた。迷路は保存せず、RAM の迷路は最後の 5 区画を戻してある（explore.c） */
+  } else if (result == EXPLORE_RESULT_SAVE_FAILED) {
+    ui_signal_error();  /* 走り終わったが、迷路を Flash に保存できなかった（2026-12-15）。電源を切らなければ RAM の迷路で最短走行はできる */
   }
 }
 
@@ -280,26 +284,46 @@ static int input_goal_value(int value, int value_max)
   }
 }
 
+/* ゴールの入力の最初の値。今のゴールの値 value が value_max より大きければ、value_max にする（16×16 にしたときにゴールを (7, 7) に
+ * 戻すようにしたので〈sys/goal.c〉、ふつうは起きない。念のため） */
+static int start_value(int value, int value_max)
+{
+  if (value > value_max) {
+    return value_max;
+  }
+  return value;
+}
+
 /* ゴールの位置（左下の区画の x・y）を入れて、Flash に保存する（MODES.md のモード7 No.14）。
- * 使えない位置（スタートの区画を含む）なら、保存せずに x の入力に戻る */
+ * 使えない位置（スタートの区画を含む）なら、保存せずに x の入力に戻る。
+ * Flash に保存できなかったときは「できなかった」を出して終わる（入力に戻すと、失敗し続けたときに抜けられないため） */
 static void input_goal(void)
 {
+  /* 入れられるいちばん大きい値は、大会の迷路の大きさ（No.13）で決める。16×16 なら 14、32×32 なら 30
+   * （2×2 のゴールが、大会の迷路からはみ出さないように。前は 16×16 でも 30 まで入れられ、0 から 1 段戻すと 30 になった。2026-12-14） */
+  int value_max_x = goal_get_contest_size() - GOAL_WIDTH;
+  int value_max_y = goal_get_contest_size() - GOAL_HEIGHT;
   while (true) {
     ui_blink_all(1);  /* x の入力 */
-    int goal_x = input_goal_value(goal_get_x(), GOAL_X_MAX);
+    int goal_x = input_goal_value(start_value(goal_get_x(), value_max_x), value_max_x);
     ui_blink_all(2);  /* y の入力 */
-    int goal_y = input_goal_value(goal_get_y(), GOAL_Y_MAX);
+    int goal_y = input_goal_value(start_value(goal_get_y(), value_max_y), value_max_y);
 
+    if (!goal_is_valid(goal_x, goal_y)) {
+      ui_signal_error();
+      continue;  /* 使えない位置：x の入力に戻る */
+    }
     if (goal_set(goal_x, goal_y)) {
       ui_signal_ok();
-      return;
+    } else {
+      ui_signal_error();  /* Flash に保存できなかった（ゴールは変わったが、電源を切ると前のゴールに戻る） */
     }
-    ui_signal_error();
+    return;
   }
 }
 
 /* 大会の迷路の大きさ（16×16 か 32×32）を選んで、Flash に保存する（MODES.md のモード7 No.13）。
- * 右タイヤを 1 段回すたびに 16 と 32 が入れかわる。32 なら LED2、16 なら LED3 が点く。スイッチで決める */
+ * 右タイヤを前に回すと 32、後ろに回すと 16 になる。32 なら LED2、16 なら LED3 が点く。スイッチで決める */
 static void input_contest_size(void)
 {
   ui_blink_all(1);
@@ -307,19 +331,22 @@ static void input_contest_size(void)
   ui_forget_tire_rotation();
   while (true) {
     int steps = ui_read_right_steps();
-    if (steps != 0) {
-      /* 2 つしかないので、どちらに何段回しても入れかえる */
-      if (contest_size == CONTEST_SIZE_32) {
-        contest_size = CONTEST_SIZE_16;
-      } else {
-        contest_size = CONTEST_SIZE_32;
-      }
+    /* 回した向きで決める（2026-12-14。前は回すたびに入れかえていたが、ゆっくり 2 段回すと 2 回入れかわって
+     * 元に戻り、速く回すと 1 回だけ入れかわるので、同じ回し方でも結果が変わることがあった） */
+    if (steps > 0) {
+      contest_size = CONTEST_SIZE_32;  /* 前に回した（数字を大きくする向き）：大きいほう */
+    }
+    if (steps < 0) {
+      contest_size = CONTEST_SIZE_16;  /* 後ろに回した：小さいほう */
     }
     ui_show_contest_size(contest_size);
 
     if (ui_switch_pushed()) {
-      goal_set_contest_size(contest_size);
-      ui_signal_ok();
+      if (goal_set_contest_size(contest_size)) {
+        ui_signal_ok();
+      } else {
+        ui_signal_error();  /* Flash に保存できなかった */
+      }
       return;
     }
     ui_wait_ms(UI_POLL_MS);
@@ -361,6 +388,13 @@ static void run_setting(int number)
 /* 選んだモードを走らせる（スタートしたあと） */
 static void run_selected(void)
 {
+  /* 前に走らせた調整の動きの結果を消す（2026-12-14）。消さないと、ログ出力（モード7 No.1）で、
+   * あとで走らせた動き（探索・ターンのテストなど）の走行ログといっしょに、前の結果が出てしまう。
+   * 結果を出す動き（直進のテストなど）は、走り終わったときに結果を入れ直す。モード7 は走らない（ログ出力もここ）ので消さない */
+  if (s_mode != 7) {
+    adjust_forget_last_result();
+  }
+
   if (s_mode == 0) {
     run_explore(s_number);
   } else if (s_mode == 1) {

@@ -68,8 +68,9 @@
  * 値の決め方：今ある実機のログ（探索・最短走行・ターン調整・柱のテスト）に当てはめた。60 にすると、壁の終わり 24 回の
  * すべてで、値が「壁あり」のしきい値を切る 12〜22mm 手前で見分けられ、壁に沿って走っているとき（約 13000 点）に
  * 見分けてしまったのは 0.3%（見分けたあいだは、向きを迷路の向きに戻す補正が効くだけなので、まちがえても害は小さい） */
-#define WALL_END_WINDOW_MM 5     /* 下がり方を見る距離 [mm]（1mm ごとに値を覚えておく） */
-#define WALL_END_DROP      60    /* WALL_END_WINDOW_MM 進むあいだに、これより下がったら壁の終わり */
+#define WALL_END_WINDOW_MM 5     /* 下がり方を見る距離のもと [mm]（1mm ごとに値を覚えておく。じっさいに比べるのは
+                                  * WALL_END_WINDOW_MM + 1 = 6mm 前の値。下の END_HISTORY_COUNT のコメント） */
+#define WALL_END_DROP      60    /* 6mm 進むあいだに、これより下がったら壁の終わり */
 #define WALL_END_HOLD_MM   15.0f /* 壁の終わりとみなしてから、その壁を使わない距離 [mm] */
 
 /* 区画のまん中にいるときの、前のセンサの値。前壁合わせの目標。
@@ -79,7 +80,9 @@
 #define FRONT_LEFT_REFERENCE  3289
 #define FRONT_RIGHT_REFERENCE 3304
 
-/* 横の壁からのずれの上限（センサの値の差。約 2mm 分）。急に大きく曲げないようにする */
+/* 横の壁からのずれの上限（センサの値の差）。急に大きく曲げないようにする。
+ * 両側に壁があると、1mm 寄るとセンサの値の差が約 70〜100 変わる（ctrl/wall_dist.c の表と、走行ログから。2026-12-14）ので、
+ * 600 は約 6〜9mm 分（片側の壁だけのときは、ずれを 2 倍にして使うので、左の壁だけなら約 5.5mm、右の壁だけなら約 7〜25mm 分）。はじめは「約 2mm 分」と見積もっていたが、それはセンサを付け直す前の値 */
 #define SIDE_ERROR_LIMIT 600.0f
 /* 斜めの直進で、柱や壁に近づいたとみなす前のセンサの値（斜めの補正。KOGUMA の calWallConrol_NANAME）。
  * 斜めの直進では、通り道の両側に柱が並ぶ（通り道のまん中の線から、柱までは 31.8mm）。まん中を走っていれば、前のセンサは
@@ -271,6 +274,7 @@ int wall_ctrl_get_too_close_count(void)
   return s_too_close_count;
 }
 
+/* 横の壁が近すぎたときの、いちばん近かった距離 [mm]（近すぎたことがなければ 0） */
 float wall_ctrl_get_too_close_min_mm(void)
 {
   return s_too_close_min_mm;
@@ -347,7 +351,9 @@ bool wall_ctrl_has_wall_right(void)
 
 /* ---- 壁の終わりの見分け（上の WALL_END_* のコメント） ----
  * 1mm 進むごとに、左右のセンサの値を覚える（いちばん新しい WALL_END_WINDOW_MM + 1 個）。
- * 覚えておく場所は、s_end_index の場所に書いたら 1 つ進め、端まで来たら 0 に戻す（いちばん古い値は、次に書く場所にある） */
+ * 覚えておく場所は、s_end_index の場所に書いたら 1 つ進め、端まで来たら 0 に戻す（いちばん古い値は、次に書く場所にある）。
+ * 新しい値を書く前に、次に書く場所の値（いちばん古い値）と比べるので、比べるのは WALL_END_WINDOW_MM + 1 = 6mm 前の値になる。
+ * WALL_END_DROP の 60 は、この 6mm で決めた値なので、ここを変えるときは WALL_END_DROP も決め直す（2026-12-14 にコメントを直した） */
 #define END_HISTORY_COUNT (WALL_END_WINDOW_MM + 1)
 static int32_t s_left_history[END_HISTORY_COUNT];
 static int32_t s_right_history[END_HISTORY_COUNT];
@@ -370,14 +376,20 @@ void wall_ctrl_reset_end_check(float distance_mm)
 }
 
 /* 制御周期ごとに呼ぶ（ctrl/control.c）。distance_mm は、今の走った距離（エンコーダで測った値）。
- * 1mm 進んでいたら左右の値を覚え、WALL_END_WINDOW_MM 前の値から WALL_END_DROP より下がっていたら、壁の終わりとみなす */
+ * 1mm 進んでいたら左右の値を覚え、6mm 前の値から WALL_END_DROP より下がっていたら、壁の終わりとみなす */
 void wall_ctrl_update_end_check(float distance_mm)
 {
   s_now_mm = distance_mm;
   if (distance_mm < s_end_last_mm + 1.0f) {
     return;  /* まだ 1mm 進んでいない（止まっている、下がっているときも、覚えない） */
   }
-  s_end_last_mm = distance_mm;
+  /* 覚えた位置は、ちょうど 1mm ずつ進める。前は今の距離をそのまま入れていたので、1 周期に 0.4mm 進む速さ（800mm/s）だと
+   * 1.2mm ごとに覚えることになり、比べる距離が速さで変わっていた（2026-12-14）。
+   * ただし 1 周期に 1mm より多く進む速さ（2000mm/s より速い）では、毎周期覚えても追いつかないので、今の距離に合わせる */
+  s_end_last_mm = s_end_last_mm + 1.0f;
+  if (s_end_last_mm < distance_mm - 1.0f) {
+    s_end_last_mm = distance_mm;
+  }
 
   int32_t left = wall_ctrl_get_left();
   int32_t right = wall_ctrl_get_right();

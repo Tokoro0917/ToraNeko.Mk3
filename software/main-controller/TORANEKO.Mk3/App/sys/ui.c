@@ -17,6 +17,7 @@
 #include "sys/ui.h"
 
 #include "ctrl/wall_ctrl.h"
+#include "sys/goal.h"
 #include "drv/encoder.h"
 #include "drv/led.h"
 #include "drv/switch.h"
@@ -102,7 +103,7 @@ void ui_show_value(int value)
 void ui_show_contest_size(int contest_size)
 {
   led_all_off();
-  if (contest_size == 32) {
+  if (contest_size == CONTEST_SIZE_32) {
     led_set(2, true);
   } else {
     led_set(3, true);
@@ -206,7 +207,7 @@ void ui_forget_tire_rotation(void)
 }
 
 /* 回転量 rest [カウント] が何段ぶんか。前に回したら正、後ろに回したら負。
- * 1 段に足りない分は数えない（C の割り算は、0 の方へ切り捨てる。例：-350 / 300 = -1） */
+ * 1 段に足りない分は数えない（C の割り算は、0 の方へ切り捨てる。例：1 段 8192 カウントなら -9000 / 8192 = -1） */
 static int steps_in(int32_t rest)
 {
   return rest / UI_TIRE_COUNT_PER_STEP;
@@ -399,6 +400,26 @@ void ui_stop_for_low_battery(void)
       led_set(7, true);
     }
     lit = !lit;
+    ui_wait_ms(FAILSAFE_BLINK_MS);
+  }
+}
+
+/* IMU（ジャイロ）が見つからないとき（MODES.md の 2-1・3）。外側の 4 個（LED1・2・6・7）と真ん中の 3 個（LED3・4・5）を
+ * FAILSAFE_BLINK_MS ごとに入れ替えて点け続ける（電池が少ないとき・フェイルセーフと見分けるため）。
+ * ジャイロがないと、まっすぐ走れず、曲がる角度もわからないので、何もできないようにするため、戻らない */
+void ui_stop_for_imu_error(void)
+{
+  bool outer_lit = true;
+  while (true) {
+    ui_all_off();
+    if (outer_lit) {
+      set_outer_leds(true);
+    } else {
+      led_set(3, true);
+      led_set(4, true);
+      led_set(5, true);
+    }
+    outer_lit = !outer_lit;
     ui_wait_ms(FAILSAFE_BLINK_MS);
   }
 }

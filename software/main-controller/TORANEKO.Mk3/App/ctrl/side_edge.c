@@ -163,16 +163,19 @@ static const side_t *side_of(bool is_left)
   return &s_right;
 }
 
+/* 見つけた端の数（増えたら、新しい端を見つけた。ctrl/run.c は、この前後で 2 回読んで、書き換わっていないかを確かめる） */
 int side_edge_get_count(bool is_left)
 {
   return side_of(is_left)->count;
 }
 
+/* いちばん新しい端を見つけたときの、走った距離 [mm] */
 float side_edge_get_distance_mm(bool is_left)
 {
   return side_of(is_left)->edge_distance_mm;
 }
 
+/* いちばん新しい端が、柱だけ（前も後ろも壁がない）なら true、壁の終わりなら false */
 bool side_edge_is_pillar(bool is_left)
 {
   return side_of(is_left)->edge_is_pillar;

@@ -3,7 +3,7 @@
  * 走行ログ：制御周期ごとに機体の状態を記録し、あとで PC へ出す（KOGUMA_PORTING.md の B1〜B3）
  *
  * ■ 使い方
- *   1. 走り始める前に log_start(間隔 [ms]) を呼ぶ（ターンのテストは 1、直進のテストは 2、最短走行は 8）
+ *   1. 走り始める前に log_start(間隔 [ms]) を呼ぶ（ターンのテストは 1、直進のテストは 3、最短走行は 8）
  *   2. 制御周期の割り込みから、毎回 log_record(今の値) を呼ぶ。間隔ごとに 1 行だけ残す
  *   3. 走り終わったら log_stop() を呼ぶ
  *   4. ログ出力（モード7 No.1）で log_print() を呼ぶと、KOGUMA のビューアで読める形で出す
@@ -48,7 +48,7 @@ typedef struct {
   float wall_dist_right_mm;  /* 右の壁までの距離 [mm]（前壁合わせのあいだは右前から求めた前の壁までの距離） */
   int wall_used;             /* 横壁制御に使った壁（1 左、2 右、3 両方、0 なし） */
   float wall_error;          /* 横壁制御の誤差 */
-  float wall_p;              /* 横壁制御の P 項 */
+  float wall_p;              /* 横壁制御の P 項（スラロームのあいだは IMU の横の加速度 [m/s²]。ctrl/control.c の record_log()） */
   float wall_d;              /* 横壁制御の D 項 */
   float voltage_left_v;      /* 左のモーターにかけた電圧 [V] */
   float voltage_right_v;     /* 右のモーターにかけた電圧 [V] */
@@ -58,6 +58,7 @@ typedef struct {
   float left_speed_mm_s;     /* 左のタイヤの速さ [mm/s]（エンコーダ） */
   float right_speed_mm_s;    /* 右のタイヤの速さ [mm/s]（エンコーダ） */
   log_phase_t phase;         /* 何の動作中か */
+  float suction_v;           /* 吸引ファンの電圧 [V]（列には残さない。いちばん大きい値を #BEGIN LOG の行に suction= で出す） */
 } log_values_t;
 
 void log_start(int interval_ms);

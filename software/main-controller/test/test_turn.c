@@ -4,7 +4,7 @@
  *
  *   ./test_turn          config/turn_params.h の値で、どのターンも決めた位置・向きで終わるかを調べる（make で実行）
  *   ./test_turn --calc   ターンごとの速さ・角加速度（config/turn_params.h の値）から、各ターンの最高角速度・前距離・後距離を
- *                        計算して、config/turn_params.h に貼る行を出す（組 1、組 2〈T1000_〉、組 3 のゆるいターン〈T1200_〉）
+ *                        計算して、config/turn_params.h に貼る行を出す（組 1、組 2〈SET2_〉、組 3〈SET3_〉）
  *   ./test_turn --slip   実機で合わせた前距離・後距離（*_ADJUST_MM）が、「曲がっているあいだタイヤが空回りする」という
  *                        係数 1 つの式で説明できるかを調べる（下の「■ 空回りの式」）
  *
@@ -89,45 +89,26 @@ static const turn_shape_t TURNS[TURN_COUNT] = {
   {"V90°", "V90", 90.0f, 90.0f / SQRT2_F, 90.0f / SQRT2_F, V90_SPEED_MM_S, V90_ALPHA_DEG_S2, TURN_MARGIN_MM},
 };
 
-/* 組 2（7 つとも 1000mm/s。config/turn_params.h の T1000_…）。形の決め方は組 1 と同じ */
-static const turn_shape_t TURNS_1000[TURN_COUNT] = {
-  {"大回り 90°", "T1000_BIG90", 90.0f, 90.0f, 90.0f, T1000_BIG90_SPEED_MM_S, T1000_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"大回り 180°", "T1000_BIG180", 180.0f, 90.0f + T1000_BIG180_WIDTH_ADJUST_MM, 0.0f, T1000_BIG180_SPEED_MM_S, T1000_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "T1000_IN45", 45.0f, 45.0f, 90.0f, T1000_IN45_SPEED_MM_S, T1000_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 135°", "T1000_IN135", 135.0f, 90.0f, 45.0f, T1000_IN135_SPEED_MM_S, T1000_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め出 45°", "T1000_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, T1000_OUT45_SPEED_MM_S, T1000_OUT45_ALPHA_DEG_S2, T1000_OUT45_STRAIGHT_MIN_MM},
-  {"斜め出 135°", "T1000_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, T1000_OUT135_SPEED_MM_S, T1000_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"V90°", "T1000_V90", 90.0f, 90.0f / SQRT2_F, 90.0f / SQRT2_F, T1000_V90_SPEED_MM_S, T1000_V90_ALPHA_DEG_S2, TURN_MARGIN_MM},
+/* 組 2（吸引 5V で、滑り始めの 8 割まで。config/turn_params.h の SET2_…。2026-12-14）。形の決め方は組 1 と同じ */
+static const turn_shape_t TURNS_SET2[TURN_COUNT] = {
+  {"大回り 90°", "SET2_BIG90", 90.0f, 90.0f, 90.0f, SET2_BIG90_SPEED_MM_S, SET2_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"大回り 180°", "SET2_BIG180", 180.0f, 90.0f + SET2_BIG180_WIDTH_ADJUST_MM, 0.0f, SET2_BIG180_SPEED_MM_S, SET2_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 45°", "SET2_IN45", 45.0f, 45.0f, 90.0f, SET2_IN45_SPEED_MM_S, SET2_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 135°", "SET2_IN135", 135.0f, 90.0f, 45.0f, SET2_IN135_SPEED_MM_S, SET2_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め出 45°", "SET2_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, SET2_OUT45_SPEED_MM_S, SET2_OUT45_ALPHA_DEG_S2, SET2_OUT45_STRAIGHT_MIN_MM},
+  {"斜め出 135°", "SET2_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, SET2_OUT135_SPEED_MM_S, SET2_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"V90°", "SET2_V90", 90.0f, 90.0f / SQRT2_F, 90.0f / SQRT2_F, SET2_V90_SPEED_MM_S, SET2_V90_ALPHA_DEG_S2, TURN_MARGIN_MM},
 };
 
-/* 組 5（ゆるいターン 1300mm/s・きついターン 1100mm/s。config/turn_params.h の T1300_…。2026-11-21）。形の決め方は組 1 と同じ */
-static const turn_shape_t TURNS_1300[TURN_COUNT] = {
-  {"大回り 90°", "T1300_BIG90", 90.0f, 90.0f, 90.0f, T1300_BIG90_SPEED_MM_S, T1300_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"大回り 180°", "T1300_BIG180", 180.0f, 90.0f + T1300_BIG180_WIDTH_ADJUST_MM, 0.0f, T1300_BIG180_SPEED_MM_S, T1300_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "T1300_IN45", 45.0f, 45.0f, 90.0f, T1300_IN45_SPEED_MM_S, T1300_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 135°", "T1300_IN135", 135.0f, 90.0f, 45.0f, T1300_IN135_SPEED_MM_S, T1300_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め出 45°", "T1300_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, T1300_OUT45_SPEED_MM_S, T1300_OUT45_ALPHA_DEG_S2, T1300_OUT45_STRAIGHT_MIN_MM},
-  {"斜め出 135°", "T1300_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, T1300_OUT135_SPEED_MM_S, T1300_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"V90°", "T1300_V90", 90.0f, 90.0f / SQRT2_F, 90.0f / SQRT2_F, T1300_V90_SPEED_MM_S, T1300_V90_ALPHA_DEG_S2, TURN_MARGIN_MM},
-};
-
-/* 組 6（ゆるいターン 1400mm/s・きついターン 1200mm/s。config/turn_params.h の T1400_…。2026-11-21）。形の決め方は組 1 と同じ */
-static const turn_shape_t TURNS_1400[TURN_COUNT] = {
-  {"大回り 90°", "T1400_BIG90", 90.0f, 90.0f, 90.0f, T1400_BIG90_SPEED_MM_S, T1400_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"大回り 180°", "T1400_BIG180", 180.0f, 90.0f + T1400_BIG180_WIDTH_ADJUST_MM, 0.0f, T1400_BIG180_SPEED_MM_S, T1400_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "T1400_IN45", 45.0f, 45.0f, 90.0f, T1400_IN45_SPEED_MM_S, T1400_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 135°", "T1400_IN135", 135.0f, 90.0f, 45.0f, T1400_IN135_SPEED_MM_S, T1400_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め出 45°", "T1400_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, T1400_OUT45_SPEED_MM_S, T1400_OUT45_ALPHA_DEG_S2, T1400_OUT45_STRAIGHT_MIN_MM},
-  {"斜め出 135°", "T1400_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, T1400_OUT135_SPEED_MM_S, T1400_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"V90°", "T1400_V90", 90.0f, 90.0f / SQRT2_F, 90.0f / SQRT2_F, T1400_V90_SPEED_MM_S, T1400_V90_ALPHA_DEG_S2, TURN_MARGIN_MM},
-};
-
-/* 組 3 のゆるいターン 3 つ（1200mm/s。config/turn_params.h の T1200_…）。きついターンは組 2 と同じなので、ここにはない */
-#define TURN_1200_COUNT 3
-static const turn_shape_t TURNS_1200[TURN_1200_COUNT] = {
-  {"大回り 90°", "T1200_BIG90", 90.0f, 90.0f, 90.0f, T1200_BIG90_SPEED_MM_S, T1200_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "T1200_IN45", 45.0f, 45.0f, 90.0f, T1200_IN45_SPEED_MM_S, T1200_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め出 45°", "T1200_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, T1200_OUT45_SPEED_MM_S, T1200_OUT45_ALPHA_DEG_S2, T1200_OUT45_STRAIGHT_MIN_MM},
+/* 組 3（吸引 7V で、滑り始めの 8 割まで。config/turn_params.h の SET3_…。2026-12-14）。形の決め方は組 1 と同じ */
+static const turn_shape_t TURNS_SET3[TURN_COUNT] = {
+  {"大回り 90°", "SET3_BIG90", 90.0f, 90.0f, 90.0f, SET3_BIG90_SPEED_MM_S, SET3_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"大回り 180°", "SET3_BIG180", 180.0f, 90.0f + SET3_BIG180_WIDTH_ADJUST_MM, 0.0f, SET3_BIG180_SPEED_MM_S, SET3_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 45°", "SET3_IN45", 45.0f, 45.0f, 90.0f, SET3_IN45_SPEED_MM_S, SET3_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 135°", "SET3_IN135", 135.0f, 90.0f, 45.0f, SET3_IN135_SPEED_MM_S, SET3_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め出 45°", "SET3_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, SET3_OUT45_SPEED_MM_S, SET3_OUT45_ALPHA_DEG_S2, SET3_OUT45_STRAIGHT_MIN_MM},
+  {"斜め出 135°", "SET3_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, SET3_OUT135_SPEED_MM_S, SET3_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"V90°", "SET3_V90", 90.0f, 90.0f / SQRT2_F, 90.0f / SQRT2_F, SET3_V90_SPEED_MM_S, SET3_V90_ALPHA_DEG_S2, TURN_MARGIN_MM},
 };
 
 /* スラロームだけで進む位置（始めた向きから見て、左へ・前へ） */
@@ -236,14 +217,12 @@ static void calculate_set(const turn_shape_t turns[], int count, const char *tit
   }
 }
 
-/* --calc：組 1・組 2・組 3（ゆるいターンだけ）を計算して、config/turn_params.h に貼る行を出す */
+/* --calc：組 1・組 2・組 3 を計算して、config/turn_params.h に貼る行を出す */
 static int calculate(void)
 {
   calculate_set(TURNS, TURN_COUNT, "組 1（ゆるいターン 800mm/s、きついターン 600mm/s）");
-  calculate_set(TURNS_1000, TURN_COUNT, "組 2（7 つとも 1000mm/s）");
-  calculate_set(TURNS_1200, TURN_1200_COUNT, "組 3 のゆるいターン（1200mm/s。きついターンは組 2 と同じ）");
-  calculate_set(TURNS_1300, TURN_COUNT, "組 5（ゆるいターン 1300mm/s、きついターン 1100mm/s）");
-  calculate_set(TURNS_1400, TURN_COUNT, "組 6（ゆるいターン 1400mm/s、きついターン 1200mm/s）");
+  calculate_set(TURNS_SET2, TURN_COUNT, "組 2（吸引 5V で、滑り始めの 8 割まで）");
+  calculate_set(TURNS_SET3, TURN_COUNT, "組 3（吸引 7V で、滑り始めの 8 割まで）");
   return 0;
 }
 
@@ -273,9 +252,18 @@ static void check_slow_turn(const turn_shape_t *turn, float omega_deg_s, float r
   printf("  %-16s 速さ %.1f 倍：左 %6.2f → %6.2f、前 %6.2f → %6.2f mm\n", turn->name, ratio,
          normal.left_mm, slow.left_mm, normal.forward_mm, slow.forward_mm);
   /* 0.5ms ごとに足していくので、速いほど 1 回で進む量が大きく、少しずれる（800mm/s では 1 回 0.4mm）。
-   * 2026-11-03 にターンごとの速さ（最高 800mm/s）にしたので、±0.3mm から ±0.5mm にした */
-  check(fabsf(normal.left_mm - slow.left_mm) < 0.5f && fabsf(normal.forward_mm - slow.forward_mm) < 0.5f,
-        "遅く曲がっても、スラロームで進む位置が同じ（±0.5mm）");
+   * 2026-11-03 にターンごとの速さ（最高 800mm/s）にしたので、±0.3mm から ±0.5mm にした。
+   * 2026-12-14 に組 2・3（最高 1300mm/s。1 回 0.65mm）を足した。角速度を上げる・保つ・下げるの 3 つの区切りが、
+   * それぞれ 0.5ms の刻みの分だけずれるので、ずれてよい量を「0.5mm」と「1 回で進む量の 1.5 倍」の大きいほうにした
+   * （実機の制御も 0.5ms ごとなので、同じずれは実機でも起きる。1mm くらいなら走りに困らない） */
+  float step_mm = turn->speed_mm_s * 0.0005f;
+  float tolerance_mm = 0.5f;
+  if (step_mm * 1.5f > tolerance_mm) {
+    tolerance_mm = step_mm * 1.5f;
+  }
+  printf("    （ずれてよい量 ±%.2fmm）\n", tolerance_mm);
+  check(fabsf(normal.left_mm - slow.left_mm) < tolerance_mm && fabsf(normal.forward_mm - slow.forward_mm) < tolerance_mm,
+        "遅く曲がっても、スラロームで進む位置が同じ");
 }
 
 /* ---------------------------------------------------------------------------
@@ -424,44 +412,33 @@ int main(int argc, char *argv[])
   check_turn(&TURNS[5], OUT135_OMEGA_DEG_S, OUT135_PRE_MM, OUT135_POST_MM);
   check_turn(&TURNS[6], V90_OMEGA_DEG_S, V90_PRE_MM, V90_POST_MM);
 
-  printf("[1b] 組 2（7 つとも 1000mm/s。config/turn_params.h の T1000_…）\n");
-  check_turn(&TURNS_1000[0], T1000_BIG90_OMEGA_DEG_S, T1000_BIG90_PRE_MM, T1000_BIG90_POST_MM);
-  check_turn(&TURNS_1000[1], T1000_BIG180_OMEGA_DEG_S, T1000_BIG180_PRE_MM, T1000_BIG180_POST_MM);
-  check_turn(&TURNS_1000[2], T1000_IN45_OMEGA_DEG_S, T1000_IN45_PRE_MM, T1000_IN45_POST_MM);
-  check_turn(&TURNS_1000[3], T1000_IN135_OMEGA_DEG_S, T1000_IN135_PRE_MM, T1000_IN135_POST_MM);
-  check_turn(&TURNS_1000[4], T1000_OUT45_OMEGA_DEG_S, T1000_OUT45_PRE_MM, T1000_OUT45_POST_MM);
-  check_turn(&TURNS_1000[5], T1000_OUT135_OMEGA_DEG_S, T1000_OUT135_PRE_MM, T1000_OUT135_POST_MM);
-  check_turn(&TURNS_1000[6], T1000_V90_OMEGA_DEG_S, T1000_V90_PRE_MM, T1000_V90_POST_MM);
+  printf("[1b] 組 2（吸引 5V で、滑り始めの 8 割まで。config/turn_params.h の SET2_…）\n");
+  check_turn(&TURNS_SET2[0], SET2_BIG90_OMEGA_DEG_S, SET2_BIG90_PRE_MM, SET2_BIG90_POST_MM);
+  check_turn(&TURNS_SET2[1], SET2_BIG180_OMEGA_DEG_S, SET2_BIG180_PRE_MM, SET2_BIG180_POST_MM);
+  check_turn(&TURNS_SET2[2], SET2_IN45_OMEGA_DEG_S, SET2_IN45_PRE_MM, SET2_IN45_POST_MM);
+  check_turn(&TURNS_SET2[3], SET2_IN135_OMEGA_DEG_S, SET2_IN135_PRE_MM, SET2_IN135_POST_MM);
+  check_turn(&TURNS_SET2[4], SET2_OUT45_OMEGA_DEG_S, SET2_OUT45_PRE_MM, SET2_OUT45_POST_MM);
+  check_turn(&TURNS_SET2[5], SET2_OUT135_OMEGA_DEG_S, SET2_OUT135_PRE_MM, SET2_OUT135_POST_MM);
+  check_turn(&TURNS_SET2[6], SET2_V90_OMEGA_DEG_S, SET2_V90_PRE_MM, SET2_V90_POST_MM);
 
-  printf("[1c] 組 3 のゆるいターン（1200mm/s。config/turn_params.h の T1200_…）\n");
-  check_turn(&TURNS_1200[0], T1200_BIG90_OMEGA_DEG_S, T1200_BIG90_PRE_MM, T1200_BIG90_POST_MM);
-  check_turn(&TURNS_1200[1], T1200_IN45_OMEGA_DEG_S, T1200_IN45_PRE_MM, T1200_IN45_POST_MM);
-  check_turn(&TURNS_1200[2], T1200_OUT45_OMEGA_DEG_S, T1200_OUT45_PRE_MM, T1200_OUT45_POST_MM);
-
-  printf("[1d] 組 5（ゆるいターン 1300mm/s・きついターン 1100mm/s。config/turn_params.h の T1300_…）\n");
-  check_turn(&TURNS_1300[0], T1300_BIG90_OMEGA_DEG_S, T1300_BIG90_PRE_MM, T1300_BIG90_POST_MM);
-  check_turn(&TURNS_1300[1], T1300_BIG180_OMEGA_DEG_S, T1300_BIG180_PRE_MM, T1300_BIG180_POST_MM);
-  check_turn(&TURNS_1300[2], T1300_IN45_OMEGA_DEG_S, T1300_IN45_PRE_MM, T1300_IN45_POST_MM);
-  check_turn(&TURNS_1300[3], T1300_IN135_OMEGA_DEG_S, T1300_IN135_PRE_MM, T1300_IN135_POST_MM);
-  check_turn(&TURNS_1300[4], T1300_OUT45_OMEGA_DEG_S, T1300_OUT45_PRE_MM, T1300_OUT45_POST_MM);
-  check_turn(&TURNS_1300[5], T1300_OUT135_OMEGA_DEG_S, T1300_OUT135_PRE_MM, T1300_OUT135_POST_MM);
-  check_turn(&TURNS_1300[6], T1300_V90_OMEGA_DEG_S, T1300_V90_PRE_MM, T1300_V90_POST_MM);
-
-  printf("[1e] 組 6（ゆるいターン 1400mm/s・きついターン 1200mm/s。config/turn_params.h の T1400_…）\n");
-  check_turn(&TURNS_1400[0], T1400_BIG90_OMEGA_DEG_S, T1400_BIG90_PRE_MM, T1400_BIG90_POST_MM);
-  check_turn(&TURNS_1400[1], T1400_BIG180_OMEGA_DEG_S, T1400_BIG180_PRE_MM, T1400_BIG180_POST_MM);
-  check_turn(&TURNS_1400[2], T1400_IN45_OMEGA_DEG_S, T1400_IN45_PRE_MM, T1400_IN45_POST_MM);
-  check_turn(&TURNS_1400[3], T1400_IN135_OMEGA_DEG_S, T1400_IN135_PRE_MM, T1400_IN135_POST_MM);
-  check_turn(&TURNS_1400[4], T1400_OUT45_OMEGA_DEG_S, T1400_OUT45_PRE_MM, T1400_OUT45_POST_MM);
-  check_turn(&TURNS_1400[5], T1400_OUT135_OMEGA_DEG_S, T1400_OUT135_PRE_MM, T1400_OUT135_POST_MM);
-  check_turn(&TURNS_1400[6], T1400_V90_OMEGA_DEG_S, T1400_V90_PRE_MM, T1400_V90_POST_MM);
+  printf("[1c] 組 3（吸引 7V で、滑り始めの 8 割まで。config/turn_params.h の SET3_…）\n");
+  check_turn(&TURNS_SET3[0], SET3_BIG90_OMEGA_DEG_S, SET3_BIG90_PRE_MM, SET3_BIG90_POST_MM);
+  check_turn(&TURNS_SET3[1], SET3_BIG180_OMEGA_DEG_S, SET3_BIG180_PRE_MM, SET3_BIG180_POST_MM);
+  check_turn(&TURNS_SET3[2], SET3_IN45_OMEGA_DEG_S, SET3_IN45_PRE_MM, SET3_IN45_POST_MM);
+  check_turn(&TURNS_SET3[3], SET3_IN135_OMEGA_DEG_S, SET3_IN135_PRE_MM, SET3_IN135_POST_MM);
+  check_turn(&TURNS_SET3[4], SET3_OUT45_OMEGA_DEG_S, SET3_OUT45_PRE_MM, SET3_OUT45_POST_MM);
+  check_turn(&TURNS_SET3[5], SET3_OUT135_OMEGA_DEG_S, SET3_OUT135_PRE_MM, SET3_OUT135_POST_MM);
+  check_turn(&TURNS_SET3[6], SET3_V90_OMEGA_DEG_S, SET3_V90_PRE_MM, SET3_V90_POST_MM);
 
   printf("[2] 遅く入ったターン（速さ k 倍、最高角速度 k 倍、角加速度 k² 倍）\n");
   check_slow_turn(&TURNS[0], BIG90_OMEGA_DEG_S, 0.5f);
   check_slow_turn(&TURNS[2], IN45_OMEGA_DEG_S, 0.4f);
   check_slow_turn(&TURNS[3], IN135_OMEGA_DEG_S, 0.6f);
-  check_slow_turn(&TURNS_1000[0], T1000_BIG90_OMEGA_DEG_S, 0.5f);
-  check_slow_turn(&TURNS_1200[0], T1200_BIG90_OMEGA_DEG_S, 0.5f);
+  /* 組 2・3 は、ゴールで止まるとき（693mm/s まで）やスタートの直後に、0.5 倍くらいまで遅く曲がる */
+  check_slow_turn(&TURNS_SET2[0], SET2_BIG90_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET2[3], SET2_IN135_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET3[0], SET3_BIG90_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET3[4], SET3_OUT45_OMEGA_DEG_S, 0.5f);
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

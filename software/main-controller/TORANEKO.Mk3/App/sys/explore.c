@@ -12,6 +12,7 @@
  * ■ 止まるところ
  *   - U ターン（止まって、後ろを向いて発進する）
  *   - 未知壁探索で計算するとき（ダイクストラは重いので、止まっているときだけ計算する。KOGUMA と同じ）
+ *   - 横壁合わせ（下の「横壁合わせ」。未知壁探索では、止まったついでに計算し直す）
  *   - 終わり（スタートに戻ったとき、片道でゴールに着いたとき）
  *
  * ■ ゴールとスタートで止まるところ
@@ -345,6 +346,12 @@ static bool stop_and_plan(int goal_x, int goal_y, int goal_width, int goal_heigh
  * （止まったまま。このあとスタートへ戻る） */
 static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_width, int goal_height)
 {
+  /* ゴールに着いたのと、ほぼ同時に時間の上限をこえたときは、止まらずにそのままスタートへ向かう
+   * （行きの run_to_target() は、着いたかを先に調べるので、着いた区画では時間を見ていない） */
+  if (time_is_up()) {
+    return EXPLORE_RESULT_DONE;
+  }
+
   /* ゴールの区画の真ん中で止まって、見に行く壁を計算する */
   if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
     return EXPLORE_RESULT_FAILSAFE;
@@ -363,6 +370,20 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
       /* 見に行く壁がなくなった：止まらずにスタートへ戻る（最短経路は、最短走行のときに計算する） */
       return EXPLORE_RESULT_DONE;
     }
+    /* 横の壁が近すぎたら、先に止まって横壁合わせをする（ほかの区間と同じく、既知区間加速より前に見る。
+     * 前は既知区間加速のあとに見ていたので、近すぎるまま速く走り出すことがあった。2026-12-14）。
+     * 道がふさがれた・道が見つからない（下の 2 つ）でも止まるが、止まったあとは横壁合わせをしないので、その前に見る。
+     * 止まったので、ついでに見に行く壁を計算し直す（ダイクストラは止まっているときだけ計算する） */
+    if (align_if_too_close()) {
+      if (failsafe_is_stopped()) {
+        return EXPLORE_RESULT_FAILSAFE;
+      }
+      if (!stop_and_plan(goal_x, goal_y, goal_width, goal_height)) {
+        return EXPLORE_RESULT_FAILSAFE;
+      }
+      continue;
+    }
+
     if (result == UNKNOWN_WALL_NO_PLAN) {
       /* ゴールへの道が見つからなかった（壁の読み間違いなど）：未知壁探索をやめる */
       stop_here();
@@ -407,9 +428,6 @@ static explore_result_t scan_unknown_walls(int goal_x, int goal_y, int goal_widt
       continue;
     }
 
-    if (align_if_too_close() && failsafe_is_stopped()) {
-      return EXPLORE_RESULT_FAILSAFE;
-    }
     move(action);
     if (failsafe_is_stopped()) {
       return EXPLORE_RESULT_FAILSAFE;
@@ -466,7 +484,7 @@ static explore_result_t finish_early(explore_result_t result)
 {
   if (result == EXPLORE_RESULT_FAILSAFE) {
     maze_map_undo_recent_cells();
-    flash_save_maze();
+    flash_save_maze();  /* 保存できなくても、フェイルセーフの表示を出すので、結果はそのまま */
   }
   if (result == EXPLORE_RESULT_NO_ROUTE) {
     maze_map_undo_recent_cells();
@@ -481,7 +499,10 @@ static explore_result_t finish_done(void)
   if (failsafe_is_stopped()) {
     return finish_early(EXPLORE_RESULT_FAILSAFE);  /* 止まる途中でぶつかった */
   }
-  flash_save_maze();  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  if (!flash_save_maze()) {
+    return EXPLORE_RESULT_SAVE_FAILED;
+  }
   return EXPLORE_RESULT_DONE;
 }
 
@@ -503,11 +524,14 @@ static explore_result_t finish_at_start(void)
     if (failsafe_is_stopped()) {
       /* 下がる途中で止まった（「うまくいった」にしない）。壁はスタート区画に着く前に見たものなので、
        * finish_early() のように最後の 5 区画を戻さず、そのまま保存する */
-      flash_save_maze();
+      flash_save_maze();  /* 保存できなくても、フェイルセーフの表示を出すので、結果はそのまま */
       return EXPLORE_RESULT_FAILSAFE;
     }
   }
-  flash_save_maze();  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  if (!flash_save_maze()) {
+    return EXPLORE_RESULT_SAVE_FAILED;
+  }
   return EXPLORE_RESULT_DONE;
 }
 

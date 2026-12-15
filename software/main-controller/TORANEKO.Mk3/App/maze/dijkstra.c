@@ -27,7 +27,7 @@
  *           区間のコスト = 表[1] + 表[2] + … + 表[k]  ≒  その区間を走る時間（単位 5ms）
  *         長い直線ほど速度が乗って 1 歩あたりが速くなることを表せる。表の k 歩目は k−1 歩目より大きくしない
  *         （大きいと「区間を途中で切って 2 つにする」ほうが安く見えて、本当の最短にならない。KOGUMA で確かめたこと）
- * (B) ターンごとの時間で数える（dijkstra_set_time_cost_diagonal()。大回り・斜めで走る最短走行。モード1 No.4・5）
+ * (B) ターンごとの時間で数える（dijkstra_set_time_cost_diagonal()。大回り・斜めで走る最短走行。モード1 No.4〜10）
  *     KOGUMA の #100（2026-10-27）を持ち込んだもの。1 回の移動を「直線 ＋ ターン 1 つ」にして、
  *     その直線とターンを本当に走る時間（単位 2ms）を足していく。ターンの種類ごとの時間の違いまで表せる。
  *     状態の向きは「この点から進む直線の向き」（縦横か斜め）。移動とホップの並び（path.c の大回り・斜めへの置き換えと同じ）：
@@ -147,12 +147,12 @@ static state_t make_state(edge_t edge, dir8_t dir)
 }
 
 /* 同じ状態か */
-static bool is_same_state(state_t a, state_t b)
+static bool is_same_state(state_t first, state_t second)
 {
-  if (a.edge.is_row != b.edge.is_row || a.edge.x != b.edge.x || a.edge.y != b.edge.y) {
+  if (first.edge.is_row != second.edge.is_row || first.edge.x != second.edge.x || first.edge.y != second.edge.y) {
     return false;
   }
-  return a.dir == b.dir;
+  return first.dir == second.dir;
 }
 
 /* スタートの状態：スタートの区画 (0,0) の北の壁を、北向きに通るところ */
@@ -669,22 +669,22 @@ static uint16_t get_first_step_cost(dir8_t dir)
   return COST_DIAGONAL;
 }
 
-/* 表 table を作る。k 歩目のコスト = （k 歩の時間 − k−1 歩までのコストの合計）。
- * 1 より小さくしない。k−1 歩目より大きくしない（先頭のコメント） */
+/* 表 table を作る。step_count 歩目のコスト = （step_count 歩の時間 − step_count−1 歩までのコストの合計）。
+ * 1 より小さくしない。step_count−1 歩目より大きくしない（先頭のコメント） */
 static void make_step_table(uint16_t table[], float step_mm, float speed_mm_s, float max_speed_mm_s, float accel_mm_s2)
 {
   int sum = 0;
   table[0] = 0;
-  for (int k = 1; k < DIJKSTRA_TABLE_LENGTH; k++) {
-    float time_s = straight_time_s(step_mm * k, speed_mm_s, speed_mm_s, max_speed_mm_s, accel_mm_s2);
+  for (int step_count = 1; step_count < DIJKSTRA_TABLE_LENGTH; step_count++) {
+    float time_s = straight_time_s(step_mm * step_count, speed_mm_s, speed_mm_s, max_speed_mm_s, accel_mm_s2);
     int step_cost = (int)(time_s * SMALL_TURN_COST_PER_SECOND + 0.5f) - sum;
     if (step_cost < 1) {
       step_cost = 1;
     }
-    if (k > 1 && step_cost > table[k - 1]) {
-      step_cost = table[k - 1];
+    if (step_count > 1 && step_cost > table[step_count - 1]) {
+      step_cost = table[step_count - 1];
     }
-    table[k] = (uint16_t)step_cost;
+    table[step_count] = (uint16_t)step_cost;
     sum = sum + step_cost;
   }
 }
@@ -820,16 +820,16 @@ static uint32_t start_move_cost(int half_count, turn_kind_t kind, bool stops_aft
   return time_to_cost(time_s, TURN_COST_PER_SECOND);
 }
 
-/* 縦横の状態から、縦横に k ホップ進んでから、ターン kind をする移動のコスト。
+/* 縦横の状態から、縦横に hops ホップ進んでから、ターン kind をする移動のコスト。
  * is_start はスタートの状態からか、stops_after_turn はターンでゴールに入って止まるか */
-static uint32_t orth_move_cost(int k, bool is_start, turn_kind_t kind, bool stops_after_turn)
+static uint32_t orth_move_cost(int hops, bool is_start, turn_kind_t kind, bool stops_after_turn)
 {
   if (is_start) {
-    /* スタートの区画の 2 半区画 + k ホップ − ターンが使う半区画 */
-    return start_move_cost(2 * k + 1, kind, stops_after_turn);
+    /* スタートの区画の 2 半区画 + hops ホップ − ターンが使う半区画 */
+    return start_move_cost(2 * hops + 1, kind, stops_after_turn);
   }
-  /* k ホップ − 前のターンと次のターンが使う半区画ずつ */
-  uint32_t cost = orth_straight_cost(2 * k - 2) + s_turn_cost[kind];
+  /* hops ホップ − 前のターンと次のターンが使う半区画ずつ */
+  uint32_t cost = orth_straight_cost(2 * hops - 2) + s_turn_cost[kind];
   if (stops_after_turn) {
     cost = cost + s_turn_stop_cost;
   }
@@ -847,10 +847,10 @@ static uint32_t orth_goal_move_cost(int hops, bool is_start)
   return orth_goal_cost(2 * hops);
 }
 
-/* 斜めの状態から、斜めに m ホップ進んでから（最後のホップはターンが使う）、ターン kind をする移動のコスト */
-static uint32_t diag_move_cost(int m, turn_kind_t kind, bool stops_after_turn)
+/* 斜めの状態から、斜めに hops ホップ進んでから（最後のホップはターンが使う）、ターン kind をする移動のコスト */
+static uint32_t diag_move_cost(int hops, turn_kind_t kind, bool stops_after_turn)
 {
-  uint32_t cost = diag_straight_cost(m - 1) + s_turn_cost[kind];
+  uint32_t cost = diag_straight_cost(hops - 1) + s_turn_cost[kind];
   if (stops_after_turn) {
     cost = cost + s_turn_stop_cost;
   }
@@ -937,9 +937,9 @@ static void expand_segments(state_t from)
  * 探す：(B) 直線 ＋ ターンで進める
  * ======================================================================== */
 
-/* (B) 縦横の状態 from から、縦横に k ホップ進んで点 node に着いたところで、side の側（+1 なら右、-1 なら左）に
+/* (B) 縦横の状態 from から、縦横に hops ホップ進んで点 node に着いたところで、side の側（+1 なら右、-1 なら左）に
  * 入りのターン（大回り 90°・180°、斜め入り 45°・135°）をする移動を調べる */
-static void try_entry_turns(state_t from, edge_t node, int k, bool is_start, int side)
+static void try_entry_turns(state_t from, edge_t node, int hops, bool is_start, int side)
 {
   uint32_t base_cost = get_cost(from);
   dir8_t first_dir = rotate_dir8(from.dir, side);  /* 45° 曲がるホップ */
@@ -949,12 +949,12 @@ static void try_entry_turns(state_t from, edge_t node, int k, bool is_start, int
   }
   if (is_goal_entry(after_first, first_dir)) {
     /* 大回り 90° でゴールに入る */
-    record_goal(base_cost + orth_move_cost(k, is_start, TURN_BIG90, true), from, from.dir, k, first_dir, DIR8_NONE,
+    record_goal(base_cost + orth_move_cost(hops, is_start, TURN_BIG90, true), from, from.dir, hops, first_dir, DIR8_NONE,
                 after_first, first_dir);
     return;
   }
-  relax(make_state(after_first, rotate_dir8(from.dir, 2 * side)), base_cost + orth_move_cost(k, is_start, TURN_BIG90, false));
-  relax(make_state(after_first, first_dir), base_cost + orth_move_cost(k, is_start, TURN_IN45, false));
+  relax(make_state(after_first, rotate_dir8(from.dir, 2 * side)), base_cost + orth_move_cost(hops, is_start, TURN_BIG90, false));
+  relax(make_state(after_first, first_dir), base_cost + orth_move_cost(hops, is_start, TURN_IN45, false));
 
   dir8_t second_dir = rotate_dir8(first_dir, 2 * side);  /* さらに 90° 曲がるホップ */
   edge_t after_second;
@@ -963,24 +963,24 @@ static void try_entry_turns(state_t from, edge_t node, int k, bool is_start, int
   }
   if (is_goal_entry(after_second, second_dir)) {
     /* 大回り 180° でゴールに入る */
-    record_goal(base_cost + orth_move_cost(k, is_start, TURN_BIG180, true), from, from.dir, k, first_dir, second_dir,
+    record_goal(base_cost + orth_move_cost(hops, is_start, TURN_BIG180, true), from, from.dir, hops, first_dir, second_dir,
                 after_second, second_dir);
     return;
   }
-  relax(make_state(after_second, reverse_dir8(from.dir)), base_cost + orth_move_cost(k, is_start, TURN_BIG180, false));
-  relax(make_state(after_second, second_dir), base_cost + orth_move_cost(k, is_start, TURN_IN135, false));
+  relax(make_state(after_second, reverse_dir8(from.dir)), base_cost + orth_move_cost(hops, is_start, TURN_BIG180, false));
+  relax(make_state(after_second, second_dir), base_cost + orth_move_cost(hops, is_start, TURN_IN135, false));
 }
 
-/* (B) 縦横の状態 from から、縦横の直線を k ホップ（スタート以外は 1 以上）進んでから入りのターンをする移動と、
+/* (B) 縦横の状態 from から、縦横の直線を hops ホップ（スタート以外は 1 以上）進んでから入りのターンをする移動と、
  * 縦横の直線のままゴールに入る移動を、全部調べる */
 static void expand_orth(state_t from)
 {
   bool is_start = is_same_state(from, start_state());
-  edge_t node = from.edge;  /* 直線を k ホップ進んだ点 */
-  for (int k = 0; k <= STRAIGHT_HOP_MAX; k++) {
-    if (k >= 1 || is_start) {
-      try_entry_turns(from, node, k, is_start, 1);
-      try_entry_turns(from, node, k, is_start, -1);
+  edge_t node = from.edge;  /* 直線を hops ホップ進んだ点 */
+  for (int hops = 0; hops <= STRAIGHT_HOP_MAX; hops++) {
+    if (hops >= 1 || is_start) {
+      try_entry_turns(from, node, hops, is_start, 1);
+      try_entry_turns(from, node, hops, is_start, -1);
     }
     edge_t next_node;
     if (!hop_forward(node, from.dir, &next_node)) {
@@ -988,7 +988,7 @@ static void expand_orth(state_t from)
     }
     if (is_goal_entry(next_node, from.dir)) {
       /* 縦横の直線のままゴールに入る */
-      record_goal(get_cost(from) + orth_goal_move_cost(k + 1, is_start), from, from.dir, k + 1, DIR8_NONE, DIR8_NONE,
+      record_goal(get_cost(from) + orth_goal_move_cost(hops + 1, is_start), from, from.dir, hops + 1, DIR8_NONE, DIR8_NONE,
                   next_node, from.dir);
       return;
     }
@@ -996,37 +996,37 @@ static void expand_orth(state_t from)
   }
 }
 
-/* (B) 斜めの状態 from から、斜めの直線を m ホップ（1 以上）進んでから、出るターン（斜め出 45°・135°、V90°）をする移動を全部調べる */
+/* (B) 斜めの状態 from から、斜めの直線を hops ホップ（1 以上）進んでから、出るターン（斜め出 45°・135°、V90°）をする移動を全部調べる */
 static void expand_diag(state_t from)
 {
   uint32_t base_cost = get_cost(from);
   edge_t node = from.edge;
-  for (int m = 1; m <= STRAIGHT_HOP_MAX; m++) {
+  for (int hops = 1; hops <= STRAIGHT_HOP_MAX; hops++) {
     edge_t next_node;
     if (!hop_forward(node, from.dir, &next_node)) {
       return;
     }
     if (is_goal_entry(next_node, from.dir)) {
       /* 斜め出 45° でゴールに入る（最後のホップがターン） */
-      record_goal(base_cost + diag_move_cost(m, TURN_OUT45, true), from, from.dir, m, DIR8_NONE, DIR8_NONE,
+      record_goal(base_cost + diag_move_cost(hops, TURN_OUT45, true), from, from.dir, hops, DIR8_NONE, DIR8_NONE,
                   next_node, from.dir);
       return;
     }
     node = next_node;
 
     /* 斜め出 45°：最後のホップがターンで、この点から縦横に進む */
-    relax(crossing_state(node, from.dir), base_cost + diag_move_cost(m, TURN_OUT45, false));
+    relax(crossing_state(node, from.dir), base_cost + diag_move_cost(hops, TURN_OUT45, false));
 
     /* 90° 向きを変えるホップ：斜め出 135° か V90° */
     dir8_t turn_dir = other_diagonal(node, from.dir);
     edge_t after_turn;
     if (hop_forward(node, turn_dir, &after_turn)) {
       if (is_goal_entry(after_turn, turn_dir)) {
-        record_goal(base_cost + diag_move_cost(m, TURN_OUT135, true), from, from.dir, m, turn_dir, DIR8_NONE,
+        record_goal(base_cost + diag_move_cost(hops, TURN_OUT135, true), from, from.dir, hops, turn_dir, DIR8_NONE,
                     after_turn, turn_dir);
       } else {
-        relax(crossing_state(after_turn, turn_dir), base_cost + diag_move_cost(m, TURN_OUT135, false));
-        relax(make_state(after_turn, turn_dir), base_cost + diag_move_cost(m, TURN_V90, false));
+        relax(crossing_state(after_turn, turn_dir), base_cost + diag_move_cost(hops, TURN_OUT135, false));
+        relax(make_state(after_turn, turn_dir), base_cost + diag_move_cost(hops, TURN_V90, false));
       }
     }
   }
@@ -1148,11 +1148,16 @@ static bool add_hops_backward(edge_t *node, dir8_t dir, int count)
  * 通った区画を（ゴール側から）道に足し、*node を移動の始まりの点にする */
 static bool add_move_backward(edge_t *node, dir8_t straight_dir, int hops, dir8_t turn_dir1, dir8_t turn_dir2)
 {
-  if (turn_dir2 != DIR8_NONE && !add_hops_backward(node, turn_dir2, 1)) {
-    return false;
+  /* ターンのホップがある移動だけ、そのホップを先に（ゴール側から）足す */
+  if (turn_dir2 != DIR8_NONE) {
+    if (!add_hops_backward(node, turn_dir2, 1)) {
+      return false;
+    }
   }
-  if (turn_dir1 != DIR8_NONE && !add_hops_backward(node, turn_dir1, 1)) {
-    return false;
+  if (turn_dir1 != DIR8_NONE) {
+    if (!add_hops_backward(node, turn_dir1, 1)) {
+      return false;
+    }
   }
   return add_hops_backward(node, straight_dir, hops);
 }
@@ -1278,31 +1283,31 @@ static bool try_back_move(state_t to, dir8_t straight_dir, dir8_t turn_dir1, dir
  * side が +1 なら右に曲がって、-1 なら左に曲がって来た場合（向きは先頭のコメントの表から計算した） */
 static bool step_back_turn(state_t to, state_t *previous)
 {
-  dir8_t f = to.dir;
+  dir8_t to_dir = to.dir;
   for (int side = 1; side >= -1; side = side - 2) {
-    if (is_orthogonal(f)) {
+    if (is_orthogonal(to_dir)) {
       /* 縦横の状態には、大回り 90°・180°、斜め出 45°・135° で来る */
-      if (try_back_move(to, rotate_dir8(f, -2 * side), rotate_dir8(f, -side), DIR8_NONE, TURN_BIG90, previous)) {
+      if (try_back_move(to, rotate_dir8(to_dir, -2 * side), rotate_dir8(to_dir, -side), DIR8_NONE, TURN_BIG90, previous)) {
         return true;
       }
-      if (try_back_move(to, reverse_dir8(f), rotate_dir8(f, -3 * side), rotate_dir8(f, -side), TURN_BIG180, previous)) {
+      if (try_back_move(to, reverse_dir8(to_dir), rotate_dir8(to_dir, -3 * side), rotate_dir8(to_dir, -side), TURN_BIG180, previous)) {
         return true;
       }
-      if (try_back_move(to, rotate_dir8(f, -side), DIR8_NONE, DIR8_NONE, TURN_OUT45, previous)) {
+      if (try_back_move(to, rotate_dir8(to_dir, -side), DIR8_NONE, DIR8_NONE, TURN_OUT45, previous)) {
         return true;
       }
-      if (try_back_move(to, rotate_dir8(f, -3 * side), rotate_dir8(f, -side), DIR8_NONE, TURN_OUT135, previous)) {
+      if (try_back_move(to, rotate_dir8(to_dir, -3 * side), rotate_dir8(to_dir, -side), DIR8_NONE, TURN_OUT135, previous)) {
         return true;
       }
     } else {
       /* 斜めの状態には、斜め入り 45°・135°、V90° で来る */
-      if (try_back_move(to, rotate_dir8(f, -side), f, DIR8_NONE, TURN_IN45, previous)) {
+      if (try_back_move(to, rotate_dir8(to_dir, -side), to_dir, DIR8_NONE, TURN_IN45, previous)) {
         return true;
       }
-      if (try_back_move(to, rotate_dir8(f, -3 * side), rotate_dir8(f, -2 * side), f, TURN_IN135, previous)) {
+      if (try_back_move(to, rotate_dir8(to_dir, -3 * side), rotate_dir8(to_dir, -2 * side), to_dir, TURN_IN135, previous)) {
         return true;
       }
-      if (try_back_move(to, rotate_dir8(f, -2 * side), f, DIR8_NONE, TURN_V90, previous)) {
+      if (try_back_move(to, rotate_dir8(to_dir, -2 * side), to_dir, DIR8_NONE, TURN_V90, previous)) {
         return true;
       }
     }

@@ -268,18 +268,35 @@ class Parser {
     this.buf = parts.pop();
     for (const line of parts) this.line(line);
   }
-  flush() { if (this.buf) { this.line(this.buf); this.buf = ""; } }
+  flush() {
+    if (this.buf) { this.line(this.buf); this.buf = ""; }
+    this.closeCut();	//ファイルの最後まで #END がなかったデータも、捨てずに一覧に出す
+  }
+  /* #END が来ないうちに次の #BEGIN か #DONE が来た(送る途中で切れた)データを、途中までで一覧に出す(2026-12-14。前は黙って捨てていた)。
+     切れたデータは、メモを付けず、自動で保存もしない(addBlock。次の走りのメモで保存されないように)。行が 1 つもなければ出さない */
+  closeCut() {
+    if (!this.cur) return;
+    const b = this.cur;
+    this.cur = null;
+    if (b.lines.length === 0) return;
+    b.cut = true;
+    b.raw = [b.head, ...b.lines].join("\n") + "\n";
+    this.onBlock(b);
+  }
   line(line) {
     this.onLine(line);
     const t = line.trim();
     if (t.startsWith("# memo:")) {
       this.memo = t.slice(7).trim();	//保存したファイルの先頭のメモ。次のデータに付ける
     } else if (t.startsWith("#BEGIN ")) {
+      this.closeCut();
       const parts = t.slice(7).trim().split(/\s+/);
       const params = {};
       for (const p of parts.slice(1)) { const k = p.indexOf("="); if (k > 0) params[p.slice(0, k)] = p.slice(k + 1); }
       this.cur = { type: parts[0], params, head: t, lines: [], time: new Date(), memo: this.memo || "" };
       this.memo = "";
+    } else if (t.startsWith("#DONE")) {
+      this.closeCut();	//ログ出力(モード7 No.1)の終わり。まだ閉じていないデータは切れている
     } else if (t.startsWith("#END")) {
       if (this.cur) { const b = this.cur; this.cur = null; b.raw = [b.head, ...b.lines, t].join("\n") + "\n"; this.onBlock(b); }
     } else if (this.cur) {
@@ -306,7 +323,7 @@ setInterval(() => {
 
 function summary(b) {
   const p = b.params;
-  if (b.type === "LOG") return `${Math.max(0, b.lines.length - 1)} 行(${fmt((b.lines.length - 1) * (+p.dt || 0.001), 2)} 秒)`;
+  if (b.type === "LOG") return `${Math.max(0, b.lines.length - 1)} 行(${fmt(Math.max(0, b.lines.length - 1) * (+p.dt || 0.001), 2)} 秒)`;
   if (b.type === "EDGE") {
     const nf = b.lines.filter((l) => l.startsWith("fall,")).length;
     return (+p.border >= 0 ? `テスト ${p.v} mm/s` : "最短走行") + ` 柱の端 ${nf}`;
@@ -338,12 +355,24 @@ function addBlock(b, source) {
   b.id = blocks.length + 1;
   b.source = source;
   if (b.memo == null) b.memo = "";
-  if (source === "serial") {
+  /* センサ値の記録・走行ログ・調整の結果は、モード7 No.1(ログ出力)のたびに、RAM に残っているものをもう一度出す。
+   * メモを書きかえたあとに No.1 をすると、前の記録が新しいメモ(違う距離・違う止まった位置)で保存され、
+   * wall_table.py や turn_fit.py がまぜてしまうので、前に届いたものと同じものには、メモを付けず、自動で保存もしない
+   * (2026-12-14。はじめはセンサ値の記録だけだった。迷路と壁制御の目標は、同じでも困らないので、今までどおり保存する) */
+  let resent = false;
+  if (source === "serial" && RESENT_CHECK_TYPES.has(b.type)) {
+    if (b.raw === lastRawByType[b.type]) {
+      resent = true;
+      b.resent = true;
+    }
+    lastRawByType[b.type] = b.raw;
+  }
+  if (source === "serial" && !resent && !b.cut) {
     const memo = $("memo").value.trim();
     if (memo) { b.memo = memo; b.raw = `# memo: ${memo}\n` + b.raw; }	//メモはファイルの先頭の行に入れる(開いたときに読める)
   }
   blocks.push(b);
-  if (source === "serial" && !STREAM_TYPES.has(b.type)) autoSave(b);
+  if (source === "serial" && !STREAM_TYPES.has(b.type) && !resent && !b.cut) autoSave(b);
   if (bulk) return;
   /* 出力(迷路 → 壁切れ → 走行ログ)は続けて届くので、少し待って最後のものだけ描く */
   clearTimeout(selectTimer);
@@ -351,6 +380,19 @@ function addBlock(b, source) {
   renderList();
 }
 let selectTimer = 0;
+const RESENT_CHECK_TYPES = new Set(["SENSOR", "LOG", "RESULT"]);	//同じものがもう一度届いたら保存しない種類
+const lastRawByType = {};	//種類ごとに、最後に届いたもの(メモを付ける前)。同じものがもう一度届いたかを見る
+/* もう一度届いた同じセンサ値の記録なら、一覧に出す断り書き。そうでなければ空 */
+function resentNote(block) {
+  let note = "";
+  if (block.resent) {
+    note = note + " ・前と同じ(保存しない)";
+  }
+  if (block.cut) {
+    note = note + " ・途中で切れている(#END がない。自動では保存しない)";
+  }
+  return note;
+}
 function renderList() {
   $("count").textContent = blocks.length;
   const list = $("list");
@@ -365,7 +407,7 @@ function renderList() {
   for (const b of [...blocks].reverse()) {
     const d = el("div", { class: "blk" + (b === selected ? " sel" : "") },
       el("div", { class: "t", text: `${typeName[b.type] || b.type}  ${timeStr(b.time)}` + (b.memo ? `  [${b.memo}]` : "") }),
-      el("div", { class: "s", text: summary(b) + (b.source !== "serial" ? `(${b.source})` : "") + (b.saved ? " ・保存済み" : "") }));
+      el("div", { class: "s", text: summary(b) + (b.source !== "serial" ? `(${b.source})` : "") + (b.saved ? " ・保存済み" : "") + resentNote(b) }));
     if (b.type === "LOG" && selected && selected.type === "LOG" && b !== selected) {
       const c = el("label", { class: "cmp" });
       const cb = el("input", { type: "checkbox" });
@@ -464,16 +506,46 @@ async function pickDir() {
     $("dirName").classList.add("on");
   } catch (e) { /* やめた */ }
 }
+/* 保存先のフォルダに同じ名前のファイルがあれば true */
+async function fileExists(name) {
+  try {
+    await dirHandle.getFileHandle(name);	//create を付けないと、ないときは失敗する
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+/* 同じ名前のファイルがあれば、名前の最後に _2、_3 … を付けて、まだない名前にする
+ * (名前は秒までなので、1 秒のうちに同じ種類・同じメモのデータが 2 つ届くと、前のファイルを上書きしていた。2026-12-14) */
+async function freeName(name) {
+  if (!(await fileExists(name))) {
+    return name;
+  }
+  const base = name.replace(/\.txt$/, "");
+  for (let i = 2; i < 100; i++) {
+    const candidate = `${base}_${i}.txt`;
+    if (!(await fileExists(candidate))) {
+      return candidate;
+    }
+  }
+  return name;
+}
 async function writeFile(name, text) {
+  name = await freeName(name);
   const fh = await dirHandle.getFileHandle(name, { create: true });
   const w = await fh.createWritable();
   await w.write(text);
   await w.close();
 }
-async function autoSave(b) {
+/* 保存は 1 つずつ順に行う(2026-12-14)。続けて 2 つ届くと、同じ名前があるかを両方が先に調べて、両方とも
+ * 「ない」と思って同じ名前に書き、前のものが消えていたため。saveQueue に、前の保存が終わってから次を始めるようにつなぐ */
+let saveQueue = Promise.resolve();
+function autoSave(b) {
   if (!dirHandle) return;
-  try { await writeFile(fileName(b), b.raw); b.saved = true; renderList(); }
-  catch (e) { addLine("[保存できませんでした: " + e.message + "]"); }
+  saveQueue = saveQueue.then(async () => {
+    try { await writeFile(fileName(b), b.raw); b.saved = true; renderList(); }
+    catch (e) { addLine("[保存できませんでした: " + e.message + "]"); }
+  });
 }
 function download(name, text) {
   const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
@@ -489,12 +561,19 @@ async function saveSession() {
 }
 
 /* ================= ファイルを開く ================= */
+/* 開いたファイルの時刻。名前が「20261208-210446_…」なら、その時刻(保存したとき)にする。そうでなければ、ファイルを変えた時刻。
+ * (2026-12-14。前はいつもファイルを変えた時刻だったので、git で取ってきたファイルは、どれも取ってきた時刻になっていた) */
+function timeOfFile(f) {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(f.name);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  return new Date(f.lastModified);
+}
 async function openFiles(files) {
   bulk = true;
   try {
     for (const f of files) {
       const text = await f.text();
-      const p = new Parser(() => {}, (b) => { b.time = new Date(f.lastModified); addBlock(b, f.name); });
+      const p = new Parser(() => {}, (b) => { b.time = timeOfFile(f); addBlock(b, f.name); });
       p.feed(text); p.flush();
       /* 古い形(#BEGIN がない)の迷路・ログも読む */
       if (!/#BEGIN /.test(text)) legacy(text, f);
@@ -507,7 +586,7 @@ async function openFiles(files) {
 }
 function legacy(text, f) {
   const lines = text.split(/\r\n|\n|\r/).map((l) => l.trim());
-  const time = new Date(f.lastModified);
+  const time = timeOfFile(f);
   const mi = lines.findIndex((l) => l.startsWith("MAZE_DUMP_BEGIN"));
   if (mi >= 0) {
     const size = +lines[mi].split(/\s+/)[1] || 16;
@@ -726,7 +805,64 @@ const LOG_GROUPS = [
   { title: "横センサの値(LPFだけ)", unit: "", cols: [["sensor_L", "左"], ["sensor_R", "右"]] },
   { title: "電圧", unit: "V", cols: [["volt_L", "左"], ["volt_R", "右"]] },
   { title: "電池", unit: "V", cols: [["batt", "電池"]] },
+  { title: "直進の加速度(滑りを見る。20ms の平均。直進の加速・減速のあいだだけ見る。3 本が重なれば滑っていない。エンコーダだけ大きければタイヤが空回り。電圧の線は、上の選択の摩擦が走ったときの吸引と合っているときだけ。「自動」は #BEGIN LOG の suction= で選ぶ)", unit: "mm/s²", cols: [["acc_enc", "エンコーダ(速さの変わり方)"], ["acc_imu", "IMU(acc_y)"], ["acc_volt", "電圧から見積もった加速度"]] },
+  { title: "ターン中の横の加速度(ターンのあいだだけ。ほかは 0。#BEGIN LOG に turn_acc=1 があるログだけ)", unit: "mm/s²", cols: [["turn_acc_enc", "エンコーダの速さ×角速度"], ["turn_acc_imu", "IMU(位置を直したもの)"]] },
 ];
+/* ターン中の横の加速度(2026-12-14 から。ターン(phase 4)の行の wall_p の列に、IMU の横の加速度 [m/s²] が入る)。
+   計算は tools/turn_speed.py と同じ。機体のまん中が速さ v・角速度 ω で曲がると、横の加速度は v×ω になる。
+   IMU のほうが小さければ、床の上ではエンコーダより遅く(小さく)回っている。
+   IMU は機体のまん中より 3.7mm 左・12.75mm 後ろにあるので、その分(−α×前後のずれ、+ω²×左右のずれ)を直す。
+   IMU の X が左右どちら向きかはわからないので、ターンごとに、エンコーダの v×ω と同じ向きになるほうを選ぶ */
+const IMU_LEFT_MM = 3.7;
+const IMU_FORWARD_MM = -12.75;
+function addTurnAccel(A) {
+  const d = A.data;
+  const ratios = [];
+  if (!d.wall_p || !d.phase || !d.v || !d.w || !d.t) return ratios;
+  const enc = new Float64Array(A.n);
+  const imu = new Float64Array(A.n);
+  const toRad = Math.PI / 180;
+  let i = 0;
+  while (i < A.n) {
+    if (d.phase[i] !== 4) { i++; continue; }
+    let j = i;
+    while (j < A.n && d.phase[j] === 4) j++;	// i 〜 j-1 行目が 1 つのターン
+    if (j - i >= 5) {
+      let sumEnc = 0, sumImu = 0, sumW2 = 0, turnedDeg = 0, sumV = d.v[i];
+      for (let k = i + 1; k < j; k++) {
+        const dt = d.t[k] - d.t[k - 1];
+        const w = d.w[k] * toRad;
+        sumEnc += d.v[k] * w * dt;
+        sumImu += d.wall_p[k] * 1000 * dt;
+        sumW2 += w * w * dt;
+        turnedDeg += d.w[k] * dt;
+        sumV += d.v[k];
+      }
+      let sign = 1;
+      if (sumImu * sumEnc < 0) sign = -1;
+      /* ターン全体で足すと、α×前後のずれ は 前後のずれ×(終わりの ω − 始めの ω) になる */
+      const changeW = (d.w[j - 1] - d.w[i]) * toRad;
+      const sumCenter = sign * sumImu - IMU_FORWARD_MM * changeW + IMU_LEFT_MM * sumW2;
+      if (sumEnc !== 0) ratios.push({ t: d.t[i], deg: turnedDeg, v: sumV / (j - i), ratio: sumCenter / sumEnc });
+      for (let k = i; k < j; k++) {
+        const w = d.w[k] * toRad;
+        /* 角加速度 α は、前後 2 行の角速度の差から出す(1 行ずつの差だと、ゆれが大きい) */
+        const k0 = Math.max(i, k - 2);
+        const k1 = Math.min(j - 1, k + 2);
+        let alpha = 0;
+        if (k1 > k0) alpha = (d.w[k1] - d.w[k0]) * toRad / (d.t[k1] - d.t[k0]);
+        enc[k] = d.v[k] * w;
+        imu[k] = sign * d.wall_p[k] * 1000 - IMU_FORWARD_MM * alpha + IMU_LEFT_MM * w * w;
+      }
+    }
+    i = j;
+  }
+  if (ratios.length === 0) return ratios;	// ターンのないログには、列を足さない
+  d.turn_acc_enc = enc;
+  d.turn_acc_imu = imu;
+  A.cols.push("turn_acc_enc", "turn_acc_imu");
+  return ratios;
+}
 const LOG_HIDDEN = new Set(["t", "x", "phase"]);	//グラフにしない列
 /* 動作の種類(motor.h の LOG_PH_*)。色は区間の帯の色の種類 */
 const PHASES = {
@@ -740,6 +876,63 @@ const PHASE_FILTERS = [
   ["turn", "ターン", (p) => p === 4 || p === 8], ["post", "後距離", (p) => p === 5 || p === 7],
 ];
 let logXMode = "t";	//横軸: t 時間 / x 走った距離
+let logFrictionChoice = "auto";	//電圧から加速度を見積もるときの摩擦の分: "auto"(ログの suction= で選ぶ) / "0.45"(吸引あり 0.15 + 0.3) / "0.15"(吸引なし)
+/* ログ b の摩擦の分 [V] を決める。「自動」なら、#BEGIN LOG の行の suction=(2026-12-14 から。吸引の電圧のいちばん大きい値)で選ぶ。
+   suction= がない古いログは、吸引ありとみなす */
+function logFrictionV(b) {
+  if (logFrictionChoice !== "auto") return +logFrictionChoice;
+  return autoFrictionV(b);
+}
+/* 「自動」のときの摩擦の分 [V](#BEGIN LOG の suction= で選ぶ) */
+function autoFrictionV(b) {
+  if (b.params.suction === undefined) return 0.45;
+  if (+b.params.suction > 0) return 0.45;
+  return 0.15;
+}
+/* 直進の加速度を 3 通りで出す(README の「やりたいこと」の「直進で滑ったのを、モーターの電圧と速さから見分ける」。2026-12-14)。
+   ・エンコーダ: 速さ v の変わり方(前後 10ms の行で、直線を当てはめた傾き)
+   ・IMU: 前後の加速度 acc_y の、前後 10ms の平均
+   ・電圧: (左右の電圧の平均 − 速さ × FF_SPEED − 摩擦) ÷ FF_ACCEL。FF_ACCEL は、2026-11-03 の加速度テストで
+     滑っていないときに 3 本が重なる値(約 0.000096。config/ctrl_gains.h は今は見積もりの 0.00007)を使う
+   滑るとタイヤだけ速く回るので、エンコーダが大きく、IMU と電圧が小さくなる。ターンのあいだは意味がない */
+const ACC_FF_SPEED_V_PER_MM_S = 0.000845;
+const ACC_FF_ACCEL_V_PER_MM_S2 = 0.000096;
+const ACC_WINDOW_S = 0.010;
+function addStraightAccel(A, frictionV) {
+  const d = A.data;
+  if (!d.t || !d.v || !d.volt_L || !d.volt_R) return;
+  const enc = new Float64Array(A.n);
+  const imu = new Float64Array(A.n);
+  const volt = new Float64Array(A.n);
+  let lo = 0, hi = 0;
+  for (let i = 0; i < A.n; i++) {
+    while (d.t[lo] < d.t[i] - ACC_WINDOW_S) lo++;
+    while (hi + 1 < A.n && d.t[hi + 1] <= d.t[i] + ACC_WINDOW_S) hi++;
+    /* lo 〜 hi 行目の、速さの直線の傾き(最小二乗)と、acc_y・電圧の平均 */
+    const n = hi - lo + 1;
+    let sumT = 0, sumV = 0, sumAy = 0, sumVolt = 0;
+    for (let k = lo; k <= hi; k++) {
+      sumT += d.t[k];
+      sumV += d.v[k];
+      if (d.acc_y) sumAy += d.acc_y[k];
+      sumVolt += (d.volt_L[k] + d.volt_R[k]) / 2;
+    }
+    const meanT = sumT / n, meanV = sumV / n;
+    let num = 0, den = 0;
+    for (let k = lo; k <= hi; k++) {
+      num += (d.t[k] - meanT) * (d.v[k] - meanV);
+      den += (d.t[k] - meanT) * (d.t[k] - meanT);
+    }
+    if (den > 0) enc[i] = num / den;
+    imu[i] = sumAy / n;
+    volt[i] = (sumVolt / n - meanV * ACC_FF_SPEED_V_PER_MM_S - frictionV) / ACC_FF_ACCEL_V_PER_MM_S2;
+  }
+  d.acc_enc = enc;
+  if (d.acc_y) d.acc_imu = imu;
+  d.acc_volt = volt;
+  A.cols.push("acc_enc", "acc_volt");
+  if (d.acc_y) A.cols.push("acc_imu");
+}
 function bandColor(kind) {
   const dark = document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
   const a = dark ? 0.16 : 0.10;
@@ -751,26 +944,49 @@ function bandColor(kind) {
 function renderLog(view, b) {
   const A = parseCSV(b);
   const B = compare ? parseCSV(compare) : null;
+  /* 直進の加速度を 3 通りで出す(どのログでも) */
+  addStraightAccel(A, logFrictionV(b));
+  if (B) addStraightAccel(B, logFrictionV(compare));
+  /* #BEGIN LOG の行に turn_acc=1 があるログ(2026-12-14 より後のファームウェア)だけ、ターン中の横の加速度を計算する */
+  let turnRatios = [];
+  if (b.params.turn_acc === "1") turnRatios = addTurnAccel(A);
+  if (B && compare.params.turn_acc === "1") addTurnAccel(B);
   const colors = [css("--s1"), css("--s2"), css("--s3")];
   const link = new LinkedX();
   const useX = logXMode === "x" && A.data.x;
   const xa = useX ? A.data.x : A.data.t;
-  const xb = B ? (useX && B.data.x ? B.data.x : B.data.t) : null;
+  /* 重ねるログに x の列がない(古い形)ときは、横軸が距離だと重ねられないので、重ねない(A の距離の軸に秒を描いていた。2026-12-14) */
+  let xb = null;
+  if (B && useX && B.data.x) xb = B.data.x;
+  if (B && !useX) xb = B.data.t;
   const card = el("div", { class: "card" });
-  card.append(el("h2", { text: `走行ログ ${timeStr(b.time)}(${A.n} 行、${b.params.div || 1} msおき)` + (B ? ` と ${timeStr(compare.time)}(破線)` : "") }));
+  card.append(el("h2", { text: `走行ログ ${timeStr(b.time)}(${A.n} 行、${b.params.div || 1} msおき)` + (B && xb ? ` と ${timeStr(compare.time)}(破線)` : "") }));
   /* 横軸の切り替え */
   const sel = el("select");
   sel.append(el("option", { value: "t", text: "横軸: 時間[s]" }), el("option", { value: "x", text: "横軸: 走った距離[mm]" }));
   sel.value = useX ? "x" : "t";
   if (!A.data.x) sel.disabled = true;
   sel.addEventListener("change", () => { logXMode = sel.value; renderView(); });
+  /* 電圧から加速度を見積もるときの摩擦の分(吸引しているかで変わる。「自動」は #BEGIN LOG の suction= で選ぶ) */
+  const fsel = el("select");
+  fsel.append(el("option", { value: "auto", text: "電圧の見積もり: 自動(ログの suction= で、摩擦 " + autoFrictionV(b) + "V)" }),
+    el("option", { value: "0.45", text: "電圧の見積もり: 吸引あり(摩擦 0.45V)" }), el("option", { value: "0.15", text: "電圧の見積もり: 吸引なし(摩擦 0.15V)" }));
+  fsel.value = logFrictionChoice;
+  fsel.addEventListener("change", () => { logFrictionChoice = fsel.value; renderView(); });
   const legend = el("span", { class: "title" });
   for (const [k, n] of [["turn", "ターン"], ["pp", "前距離・後距離"], ["stop", "止まる・壁合わせ"]]) {
     const sw = el("i", { class: "dot" }); sw.style.background = bandColor(k).replace(/[\d.]+\)$/, "0.5)"); sw.style.borderRadius = "2px";
     legend.append(el("span", { class: "key" }, sw, el("span", { text: n })));
   }
-  card.append(el("div", { class: "row" }, sel, A.data.phase ? legend : null, link.resetButton()),
+  card.append(el("div", { class: "row" }, sel, fsel, A.data.phase ? legend : null, link.resetButton()),
     el("div", { class: "note", text: "ドラッグで拡大、ダブルクリックか Esc か「拡大を元に戻す」で元に戻す。グラフを指すと、その時刻の値と動作が出る。左の一覧で別のログに印を付けると破線で重ねる。" }));
+  if (b.params.full === "1") card.append(el("div", { class: "warn", text: "ログがいっぱいで、途中までしか残っていません(full=1。走りはそのあとも続いた)。" }));
+  if (b.cut) card.append(el("div", { class: "warn", text: "送る途中で切れたログです(#END がない)。最後のほうがありません。" }));
+  if (!b.cut && b.params.n !== undefined && +b.params.n !== A.n) card.append(el("div", { class: "warn", text: `行の数が合いません(#BEGIN LOG では ${b.params.n} 行、読めたのは ${A.n} 行)。送る途中で文字が欠けた行があります。` }));
+  if (turnRatios.length > 0) {
+    const parts = turnRatios.map((r) => `t=${fmt(r.t, 3)} s ${fmt(r.deg, 0)}° ${fmt(r.v, 0)} mm/s → ${fmt(r.ratio, 3)}`);
+    card.append(el("div", { class: "note", text: "ターンごとの 床の上の速さ ÷ エンコーダの速さ(IMU の横の加速度から。1.00 なら空回りなし。tools/turn_speed.py と同じ計算): " + parts.join("、") }));
+  }
   view.append(card);
   /* 動作の区間(帯) */
   const bands = [];
@@ -799,7 +1015,7 @@ function renderLog(view, b) {
     gp.cols.forEach(([c, name], j) => {
       if (!A.data[c]) return;
       series.push({ name, color: colors[j % 3], x: xa, y: A.data[c] });
-      if (B && B.data[c]) series.push({ name: name + "(比較)", color: colors[j % 3], x: xb, y: B.data[c], dashed: true });
+      if (B && xb && B.data[c]) series.push({ name: name + "(比較)", color: colors[j % 3], x: xb, y: B.data[c], dashed: true });
     });
     new LineChart(card, gp.title, gp.unit, series, link, 150, { xName, xDigits: useX ? 1 : 3, bands, extra });
   }
@@ -1359,8 +1575,8 @@ function renderMaze(view, b) {
 }
 
 /* ================= センサの値(そのまま流れてくる行) ================= */
-/* モード4 No.0: FL = %4d // L = %4d // R = %4d //FR = %4d //BATT = %.2f//GyroZ = %.3f
- * モード3 No.4: CAL,FL,L,R,FR,FL_mm,L_mm,R_mm,FR_mm
+/* モード5 No.1(KOGUMA のモード4 No.0 と同じ形): FL = %4d // L = %4d // R = %4d //FR = %4d //BATT = %.2f//GyroZ = %.3f
+ * モード5 No.3(KOGUMA のモード3 No.4 と同じ形): CAL,FL,L,R,FR,FL_mm,L_mm,R_mm,FR_mm
  * どちらも #BEGIN で囲まないので、行ごとに読み取って、直近の値を流れるグラフにする */
 const LIVE = { type: "LIVE" };
 const LIVE_KEEP_S = 60;	//覚えておく長さ[s]
@@ -1504,9 +1720,17 @@ function renderSensor(view, b) {
   view.append(card2);
   rawCard(view, b);
 }
+/* ファイルに保存するときの中身。開いたファイルのデータは、メモの行が b.raw に入っていないので、先頭に足す
+ * (足さないと、保存し直したファイルを wall_table.py が読めない。2026-12-14) */
+function rawWithMemo(block) {
+  if (block.memo && !block.raw.startsWith("# memo:")) {
+    return `# memo: ${block.memo}\n` + block.raw;
+  }
+  return block.raw;
+}
 function rawCard(view, b) {
   const btn = el("button", { text: "ファイルに保存" });
-  btn.addEventListener("click", () => download(fileName(b), b.raw));
+  btn.addEventListener("click", () => download(fileName(b), rawWithMemo(b)));
   const pre = el("pre", { text: b.raw.length > 200000 ? b.raw.slice(0, 200000) + "\n…(長いので途中まで)" : b.raw });
   pre.style.maxHeight = "240px";
   const det = el("details", null, el("summary", { text: "元のデータ" }), pre);

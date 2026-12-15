@@ -16,6 +16,10 @@
 #   3. software/main-controller/logs/ のファイルだけを git add する（ほかのファイルは入れない）
 #   4. 新しいログがあれば、日時を名前にしてコミットする
 #   5. git push で送る
+#
+# ■ 気をつけること
+#   - git push は、今のブランチのまだ送っていないコミットを全部送る（ログのコミットだけではない）。
+#     ログ以外にも、まだ送りたくないコミットがあるときは使わない（送る前に、送るコミットの一覧を出す）
 
 # どこかで失敗したら、そこで止める（失敗したまま次へ進まない）
 set -e
@@ -23,7 +27,9 @@ set -e
 cd "$(git rev-parse --show-toplevel)"
 
 echo "== 1/3 GitHub の新しい変更を取り込む（git pull）"
-git pull
+# --no-rebase --no-edit：こちらと GitHub の両方に新しいコミットがあるときは、まぜる（マージする）。
+# 付けないと、git 2.27 からは「どうまぜるか決めて」というエラーで止まり、ログをコミットできなかった（2026-12-14）
+git pull --no-rebase --no-edit
 
 echo "== 2/3 logs/ のファイルをコミットする"
 git add software/main-controller/logs/
@@ -35,6 +41,9 @@ else
 fi
 
 echo "== 3/3 GitHub に送る（git push）"
+echo "送るコミット："
+# @{u} は、このブランチの GitHub 側（送り先）。送り先がまだないときは一覧を出せないので、エラーにしない（|| true）
+git log --oneline @{u}..HEAD || true
 git push
 
 echo "== 送れました"

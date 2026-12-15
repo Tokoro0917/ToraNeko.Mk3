@@ -40,6 +40,8 @@ typedef enum {
                              * スタートで後ろの壁へ下がる途中で止まったときは、戻さずに保存した） */
   EXPLORE_RESULT_NO_ROUTE,  /* 目的地（行きはゴール、帰りはスタート）へ行く道がなくなった（壁の読み間違いなど）、
                              * または動きすぎた。その場で止まっている。迷路は保存しない */
+  EXPLORE_RESULT_SAVE_FAILED,  /* 最後まで走ったが、迷路を Flash に保存できなかった（2026-12-15）。RAM の迷路はあるので、
+                                * 電源を切らなければ最短走行はできる。電源を切ると、前に保存した迷路に戻る */
 } explore_result_t;
 
 explore_result_t explore_run(explore_type_t type, int goal_x, int goal_y, int goal_width, int goal_height);

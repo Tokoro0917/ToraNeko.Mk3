@@ -9,6 +9,9 @@
 
 #include "maze/maze_map.h"
 
+/* いちばん大きい No.（モード1 は No.1〜10。2026-12-14 に No.11・12 をなくした） */
+#define SHORTEST_NUMBER_MAX 10
+
 /* 最短走行の結果 */
 typedef enum {
   SHORTEST_RESULT_DONE,      /* ゴールの区画のまん中で止まった（入ってきた向きを向き、位置を覚えている。shortest.c） */

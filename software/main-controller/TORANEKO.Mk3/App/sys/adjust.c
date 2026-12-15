@@ -141,7 +141,7 @@
 #define ACCEL_TEST_DISTANCE_MM     280.0f   /* 加速度テストで走る距離 [mm]（スタートから 4 区画目のまん中まで：10 + 3 × 90） */
 #define ACCEL_TEST_MAX_SPEED_MM_S  5000.0f  /* 速さの上限 [mm/s]（届かない大きさにして、三角の形で走る） */
 #define ACCEL_TEST_SUCTION_WAIT_MS 500      /* 吸引を上げてから、走り出す前に待つ時間 [ms]（ファンの回り方を落ち着かせる） */
-#define ACCEL_TEST_LOG_INTERVAL_MS 1        /* 走行ログの間隔 [ms]（4000mm/s² でも走るのは約 0.53 秒なので、1000 行に入る） */
+#define ACCEL_TEST_LOG_INTERVAL_MS 1        /* 走行ログの間隔 [ms]（1000 行 ＝ 1 秒。2000mm/s² だと、走るのが約 0.75 秒、止まってから待つのが 0.3 秒なので、最後の約 50ms は残らない） */
 
 #define PIVOT_ANGLE_DEG       180.0f   /* 回る角度 [deg]（左回り） */
 #define PIVOT_LOG_INTERVAL_MS 1        /* 走行ログの間隔 [ms]（約 0.65 秒なので、1000 行に入る） */
@@ -251,6 +251,7 @@ static void print_edge_list(void)
   if (count == 0) {
     return;
   }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);  /* すぐ前の前壁の補正の一覧で送信待ちバッファが一杯でも、文字を捨てないように待つ */
   printf("Wall edge: %d times (search applied=%d, shortest applied=%d)\r\n", count, WALL_EDGE_ENABLE, FAST_WALL_EDGE_ENABLE);
   for (int i = 0; i < count; i++) {
     const char *side = "right";
@@ -298,7 +299,8 @@ static void print_search_wait(void)
  * タイヤが滑らずに転がれば、右 − 左 = トレッド幅 × 回った角度 [rad] になる（左回りなら右が前・左が後ろに回る）。
  * なので、トレッド幅 = (右 − 左) ÷ 回った角度 [rad]。TREAD_MM（25mm）と同じくらいなら、タイヤの間隔どおりに転がっている。
  * 2026-12-08 の走行ログでは、ターン中の「左右の速さの差 ÷ 25mm」がジャイロの 1.47 倍あった。手で回しても同じなら
- * タイヤが床に触れている所の問題、25mm くらいなら、モーターで回すときだけタイヤが前後に滑っている */
+ * タイヤが床に触れている所の問題、25mm くらいなら、モーターで回すときだけタイヤが前後に滑っている。
+ * 2026-12-14：基板の配置図ではホイールのまん中どうしが約 35.9mm なので、36mm くらいになるはず（robot_params.h） */
 static void print_wheel_tread_result(void)
 {
   float turned_rad = s_result.turned_deg * DEG_TO_RAD_VALUE;
@@ -399,6 +401,14 @@ void adjust_print_last_result(void)
   print_failsafe_reason();
   uart_wait_free(RESULT_LINE_LENGTH_MAX);
   printf("#END RESULT\r\n");
+}
+
+/* 覚えている調整の動きの結果を消す。モード7 以外を走らせる前に呼ぶ（mode.c の run_selected()）。
+ * 消さないと、たとえば直進のテストのあとに探索をして、ログ出力（モード7 No.1）をしたとき、
+ * 前の直進のテストの結果が、探索のログといっしょに出てしまう（2026-12-14 のレビューで見つけた） */
+void adjust_forget_last_result(void)
+{
+  s_result.kind = RESULT_NONE;
 }
 
 /* 直進のテスト（モード6 No.1・No.6）：ゆっくり distance_mm まっすぐ走って止まり、結果を覚える（流れは先頭のコメント）。
@@ -585,8 +595,8 @@ static void show_middle_leds(bool on)
 /* モード6 No.3 吸引 ON：吸引ファンを回し、スイッチが押されるまで吸い続ける（機体は動かない）。
  * 机に置いて吸い付くか、手で持ち上げてどれくらいの力が要るかを見て、SUCTION_VOLTAGE_V を決める。
  * 2026-11-04 から、吸っているあいだ、ジャイロの角度を 0.5 秒ごとにシリアルに出す（`SUCTION_GYRO,時間[s],角度[deg]`）。
- * 機体は止まっているので、角度が変わった分は、吸引ファンの振動などでジャイロが流れた分（向きを戻す補正が、
- * ジャイロの角度を使うので、どれくらい流れるかを見る。ctrl/control.c の「向きを戻す」） */
+ * 機体は止まっているので、角度が変わった分は、吸引ファンの振動などでジャイロが流れた分（走っているあいだの向きは、
+ * ジャイロの角度で測っているので、流れた分だけ曲がって走る。どれくらい流れるかを見る。ctrl/control.c の「向きを戻す」） */
 void adjust_suction_on(void)
 {
   suction_ramp_up();  /* 0.5 秒かけて吸引を上げる（sys/suction.c） */

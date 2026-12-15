@@ -80,6 +80,12 @@ static void set_one_motor(uint32_t in1_channel, uint32_t in2_channel, float volt
  * 今の電池の電圧で割って PWM の割合を決める */
 void motor_set_voltage(float left_v, float right_v)
 {
+  /* NaN（計算できなかった値）は、どの数とくらべても false になり、上限で抑える処理をすり抜ける。
+   * NaN を整数にするのは C では決まっていない動きなので、止める（NaN は自分と等しくない数。2026-12-14） */
+  if (left_v != left_v || right_v != right_v) {
+    motor_stop();
+    return;
+  }
   float battery_v = wall_get_battery_v();
   if (battery_v < BATTERY_MIN_V) {
     motor_stop();

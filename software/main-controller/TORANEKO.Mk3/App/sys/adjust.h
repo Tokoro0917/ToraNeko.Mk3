@@ -13,6 +13,7 @@ void adjust_straight_along_wall(void);
 void adjust_uturn(void);
 void adjust_front_align(void);
 void adjust_print_last_result(void);
+void adjust_forget_last_result(void);
 void adjust_suction_on(void);
 void adjust_suction_force(void);
 void adjust_accel_test(int number);

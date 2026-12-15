@@ -2227,14 +2227,15 @@ bool failsafe_is_stopped(void)
   return s_sim_failsafe;
 }
 
-/* 迷路の保存：止まっているかを調べ、保存した回数を数えて、地図を写しておく */
-void flash_save_maze(void)
+/* 迷路の保存：止まっているかを調べ、保存した回数を数えて、地図を写しておく。いつもうまくいく（true） */
+bool flash_save_maze(void)
 {
   if (!s_sim_stopped) {
     sim_error("走っているあいだに Flash に保存した");
   }
   s_sim_save_count = s_sim_save_count + 1;
   copy_map(&s_sim_flash);
+  return true;
 }
 
 /* 全部の壁を知っているときの最短経路のコスト（未知壁探索の目標） */
@@ -2620,18 +2621,18 @@ static void test_explore_time_limit(const char *file_path)
     /* 時間の上限が、20・100・250 回目の動きのあたりで来るようにする */
     int limit_motions[3] = {20, 100, 250};
     int timed_motions[3] = {0, 0, 0};
-    for (int k = 0; k < 3; k++) {
-      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_16_MS / limit_motions[k] + 1;
+    for (int limit_index = 0; limit_index < 3; limit_index++) {
+      uint32_t ms_per_motion = EXPLORE_TIME_LIMIT_16_MS / limit_motions[limit_index] + 1;
       if (!explore_with_clock(types[i], ms_per_motion)) {
         ok = false;
       }
-      if (k == 0 && !explore_was_time_up()) {
+      if (limit_index == 0 && !explore_was_time_up()) {
         early_all_time_up = false;  /* 20 回目では、どの走り方もまだ終わらないので、時間で帰るはず */
       }
       if (explore_was_time_up() && s_sim_motion_count >= untimed_motions) {
         fewer_motions = false;
       }
-      timed_motions[k] = s_sim_motion_count;
+      timed_motions[limit_index] = s_sim_motion_count;
     }
     printf("  %s：動く回数（帰り道も入れる）は、時間なし %d 回、上限が 20・100・250 回目のあたりなら %d・%d・%d 回\n",
            explore_type_name(types[i]), untimed_motions, timed_motions[0], timed_motions[1], timed_motions[2]);
@@ -2873,7 +2874,7 @@ void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_s
 }
 
 /* ターンごとの速さ（ctrl/run.c と同じく、config/turn_params.h の *_SPEED_MM_S） */
-/* ターンの値の組（ctrl/run.c と同じ。1：800・600mm/s、2：7 つとも 1000mm/s、3：ゆるいターン 1200・きついターン 1000mm/s） */
+/* ターンの値の組（ctrl/run.c と同じ。1：800・600mm/s、2：吸引 5V で滑り始めの 8 割まで、3：吸引 7V で滑り始めの 8 割まで） */
 static int s_fast_turn_set = 1;
 void run_fast_set_turn_set(int set)
 {
@@ -2881,102 +2882,57 @@ void run_fast_set_turn_set(int set)
     s_fast_turn_set = 2;
   } else if (set == 3) {
     s_fast_turn_set = 3;
-  } else if (set == 4) {
-    s_fast_turn_set = 4;
-  } else if (set == 5) {
-    s_fast_turn_set = 5;
-  } else if (set == 6) {
-    s_fast_turn_set = 6;
   } else {
     s_fast_turn_set = 1;
   }
 }
 
-/* 組 2 のターンの速さ（config/turn_params.h の T1000_…_SPEED_MM_S） */
+/* 組 2 のターンの速さ（config/turn_params.h の SET2_…_SPEED_MM_S） */
 static float turn_speed_set2_mm_s(run_fast_turn_t turn)
 {
   if (turn == RUN_FAST_TURN_BIG90) {
-    return T1000_BIG90_SPEED_MM_S;
+    return SET2_BIG90_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_BIG180) {
-    return T1000_BIG180_SPEED_MM_S;
+    return SET2_BIG180_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_IN45) {
-    return T1000_IN45_SPEED_MM_S;
+    return SET2_IN45_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_IN135) {
-    return T1000_IN135_SPEED_MM_S;
+    return SET2_IN135_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_OUT45) {
-    return T1000_OUT45_SPEED_MM_S;
+    return SET2_OUT45_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_OUT135) {
-    return T1000_OUT135_SPEED_MM_S;
+    return SET2_OUT135_SPEED_MM_S;
   }
-  return T1000_V90_SPEED_MM_S;
+  return SET2_V90_SPEED_MM_S;
 }
 
-/* 組 3 のターンの速さ（ゆるいターンは config/turn_params.h の T1200_…_SPEED_MM_S、きついターンは組 2 と同じ） */
+/* 組 3 のターンの速さ（config/turn_params.h の SET3_…_SPEED_MM_S） */
 static float turn_speed_set3_mm_s(run_fast_turn_t turn)
 {
   if (turn == RUN_FAST_TURN_BIG90) {
-    return T1200_BIG90_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_IN45) {
-    return T1200_IN45_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_OUT45) {
-    return T1200_OUT45_SPEED_MM_S;
-  }
-  return turn_speed_set2_mm_s(turn);
-}
-
-/* 組 5 のターンの速さ（config/turn_params.h の T1300_…_SPEED_MM_S） */
-static float turn_speed_set5_mm_s(run_fast_turn_t turn)
-{
-  if (turn == RUN_FAST_TURN_BIG90) {
-    return T1300_BIG90_SPEED_MM_S;
+    return SET3_BIG90_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_BIG180) {
-    return T1300_BIG180_SPEED_MM_S;
+    return SET3_BIG180_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_IN45) {
-    return T1300_IN45_SPEED_MM_S;
+    return SET3_IN45_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_IN135) {
-    return T1300_IN135_SPEED_MM_S;
+    return SET3_IN135_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_OUT45) {
-    return T1300_OUT45_SPEED_MM_S;
+    return SET3_OUT45_SPEED_MM_S;
   }
   if (turn == RUN_FAST_TURN_OUT135) {
-    return T1300_OUT135_SPEED_MM_S;
+    return SET3_OUT135_SPEED_MM_S;
   }
-  return T1300_V90_SPEED_MM_S;
-}
-
-/* 組 6 のターンの速さ（config/turn_params.h の T1400_…_SPEED_MM_S） */
-static float turn_speed_set6_mm_s(run_fast_turn_t turn)
-{
-  if (turn == RUN_FAST_TURN_BIG90) {
-    return T1400_BIG90_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_BIG180) {
-    return T1400_BIG180_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_IN45) {
-    return T1400_IN45_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_IN135) {
-    return T1400_IN135_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_OUT45) {
-    return T1400_OUT45_SPEED_MM_S;
-  }
-  if (turn == RUN_FAST_TURN_OUT135) {
-    return T1400_OUT135_SPEED_MM_S;
-  }
-  return T1400_V90_SPEED_MM_S;
+  return SET3_V90_SPEED_MM_S;
 }
 
 float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
@@ -2986,18 +2942,6 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
   }
   if (s_fast_turn_set == 3) {
     return turn_speed_set3_mm_s(turn);
-  }
-  if (s_fast_turn_set == 5) {
-    return turn_speed_set5_mm_s(turn);
-  }
-  if (s_fast_turn_set == 6) {
-    return turn_speed_set6_mm_s(turn);
-  }
-  if (s_fast_turn_set == 4) {
-    /* 組 4：ゆるいターンは組 2、きついターンは組 1（ctrl/run.c と同じ） */
-    if (turn == RUN_FAST_TURN_BIG90 || turn == RUN_FAST_TURN_IN45 || turn == RUN_FAST_TURN_OUT45) {
-      return turn_speed_set2_mm_s(turn);
-    }
   }
   if (turn == RUN_FAST_TURN_BIG90) {
     return BIG90_SPEED_MM_S;
@@ -3209,10 +3153,10 @@ static bool run_shortest_and_check(int number)
   return s_fast_error_count == 0;
 }
 
-/* ランダムな迷路（ゴールが 2×2 のもの）と、壁のない迷路で、No.4〜7 を走らせる */
+/* ランダムな迷路（ゴールが 2×2 のもの）と、壁のない迷路で、No.4〜10 を走らせる */
 static void test_shortest_diagonal(int maze_count)
 {
-  printf("[10] 最短走行の大回り・斜め（No.4〜12）：ランダムな迷路 %d 個\n", maze_count);
+  printf("[10] 最短走行の大回り・斜め（No.4〜10）：ランダムな迷路 %d 個\n", maze_count);
   int tried = 0;
   int fail_count = 0;
   s_fast_slow_turn_count = 0;
@@ -3246,12 +3190,6 @@ static void test_shortest_diagonal(int maze_count)
     if (!run_shortest_and_check(10)) {
       fail_count = fail_count + 1;
     }
-    if (!run_shortest_and_check(11)) {
-      fail_count = fail_count + 1;
-    }
-    if (!run_shortest_and_check(12)) {
-      fail_count = fail_count + 1;
-    }
     if (s_fast_turn_set != 1) {
       fast_error("走り終わったのに、ターンの組が 1 に戻っていない");
       fail_count = fail_count + 1;
@@ -3260,7 +3198,7 @@ static void test_shortest_diagonal(int maze_count)
   printf("  走らせた迷路 %d 個、うまくいかなかった走行 %d 回\n", tried, fail_count);
   printf("  そのターンの速さで曲がったターン %d 回、遅く曲がったターン %d 回（スタートの直後・ターンが続くとき・ゴールで止まるとき）\n",
          s_fast_full_turn_count, s_fast_slow_turn_count);
-  check(tried > 0 && fail_count == 0, "No.4〜12 で、ターンが迷路の形どおりに始まり、速さに無理がなく、ゴールの区画で止まる。走り終わると組 1 に戻る");
+  check(tried > 0 && fail_count == 0, "No.4〜10 で、ターンが迷路の形どおりに始まり、速さに無理がなく、ゴールの区画で止まる。走り終わると組 1 に戻る");
 
   make_open_true_maze();
   copy_true_maze_to_map();
@@ -3269,9 +3207,16 @@ static void test_shortest_diagonal(int maze_count)
   s_goal_width = 2;
   s_goal_height = 2;
   check(run_shortest_and_check(4) && run_shortest_and_check(5) && run_shortest_and_check(6) && run_shortest_and_check(7)
-        && run_shortest_and_check(8) && run_shortest_and_check(9) && run_shortest_and_check(10)
-        && run_shortest_and_check(11) && run_shortest_and_check(12),
-        "壁のない迷路で (7,7) へ、No.4〜12 が正しく走る");
+        && run_shortest_and_check(8) && run_shortest_and_check(9) && run_shortest_and_check(10),
+        "壁のない迷路で (7,7) へ、No.4〜10 が正しく走る");
+
+  /* ない No.（No.0・No.11）は、道があっても走らない（2026-12-14 に No.11・12 をなくした） */
+  s_fast_mode = true;
+  shortest_result_t result_0 = shortest_run(0, s_goal_x, s_goal_y);
+  shortest_result_t result_11 = shortest_run(SHORTEST_NUMBER_MAX + 1, s_goal_x, s_goal_y);
+  s_fast_mode = false;
+  check(result_0 == SHORTEST_RESULT_NO_ROUTE && result_11 == SHORTEST_RESULT_NO_ROUTE,
+        "ない No.（No.0・No.11）は「道がない」と同じにして走らない");
 }
 
 /* ---------------------------------------------------------------------------
