@@ -73,8 +73,9 @@
  *
  * ■ 前壁合わせ（control_set_front_align(true) のあいだ）
  * 目標の速さ・角速度を、ctrl/trajectory.c ではなく、前の壁からのずれで決める（ctrl/wall_ctrl.c）。
- *   目標の速さ   = −距離のずれ × ALIGN_SPEED_GAIN（近すぎれば下がる）
- *   目標の角速度 =  向きのずれ × ALIGN_OMEGA_GAIN（右を向いていれば左へ回す）
+ *   目標の速さ   = −距離のずれ [mm] × ALIGN_SPEED_GAIN（近すぎれば下がる）
+ *   目標の角速度 =  向きのずれ [mm] × ALIGN_OMEGA_GAIN（右を向いていれば左へ回す）
+ * （2026-12-16 から、ずれはセンサの値ではなく mm。いつ終わるかは ctrl/run.c の run_front_align() が決める）
  * あとは、いつもと同じように速さと角速度の制御で電圧を決める。
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
@@ -158,7 +159,8 @@ static volatile float s_open_loop_forward_v = 0.0f; /* そのときの、前に�
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
 
-#define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.3mm ぶん。forward_friction_ff_v） */
+#define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.1mm ぶん。forward_friction_ff_v） */
+#define ALIGN_TURN_FRICTION_MIN_DEG_S 5.0f  /* 前壁合わせで、回る摩擦の分を足す目標の角速度の下限 [deg/s]（左右の差 約 0.3mm ぶん。turn_voltage。2026-12-16） */
 
 #define WALL_FILTER_RATIO 0.05f  /* ずれのゆれを減らす割合（1 周期で新しい値に 5% 近づける。約 10ms で落ち着く） */
 
@@ -618,6 +620,12 @@ static float turn_voltage(void)
    * 2026-12-13 の見直し。logs/20261110-203956_log.txt の t=3.58〜4.06 秒で、volt_L と volt_R が逆向きに ±0.2〜0.4V 行き来していた） */
   if (trajectory_get_kind() == TRAJECTORY_PIVOT && !s_front_align) {
     feedforward_v = feedforward_v + friction_voltage(target_deg_s, FF_TURN_FRICTION_V);  /* 向き（+ か - か）だけを見る */
+  }
+  /* 前壁合わせで向きを直すときは、目標の角速度が ALIGN_TURN_FRICTION_MIN_DEG_S より大きいときだけ、回る摩擦の分を足す（2026-12-16）。
+   * 足さないと、小さい角速度では静止摩擦に負けて回らず、向きのずれが残ったまま終わっていた。0 のまわりでは足さない
+   * （+ と − で入れ替わってガタつかないように。前に進む分の ALIGN_FRICTION_MIN_SPEED_MM_S と同じ考え方） */
+  if (s_front_align && fabsf(target_deg_s) >= ALIGN_TURN_FRICTION_MIN_DEG_S) {
+    feedforward_v = feedforward_v + friction_voltage(target_deg_s, FF_TURN_FRICTION_V);
   }
   /* 吸引しながらスラロームで曲がるときは、タイヤが横にこすれる分を足す（config/ctrl_gains.h の FF_SUCTION_SLALOM_V_PER_DEG_S） */
   if (trajectory_get_kind() == TRAJECTORY_SLALOM && fan_get_voltage() > 0.0f) {

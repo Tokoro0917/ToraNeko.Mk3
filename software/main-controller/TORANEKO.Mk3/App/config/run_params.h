@@ -232,7 +232,21 @@
 
 /* ---- 前壁合わせ ---- */
 
-#define ALIGN_TIME_MS 500  /* 前壁合わせを続ける時間 [ms]（KOGUMA の Alignment_TIME と同じ 0.5 秒） */
+/* 2026-12-16 に「0.5 秒で必ず終わる」から「合ったら終わる」にした（作者の依頼。KOGUMA の Motor_Robot_Alignment() の終わり方に、
+ * ずれの大きさも足したもの。ctrl/run.c の run_front_align()）。次の 3 つがそろった状態が ALIGN_STILL_TIME_MS 続いたら終わる：
+ *   - 前の壁との距離のずれが ALIGN_DONE_DISTANCE_MM 以下
+ *   - 向きのずれ（左前と右前の距離の差のずれ）が ALIGN_DONE_ANGLE_MM 以下
+ *   - 左右のタイヤの速さが、どちらも ALIGN_STILL_SPEED_MM_S より遅い（止まっている）
+ * はじめの ALIGN_MIN_TIME_MS は終わらない（止まったまま始まるので、すぐ「止まっている」になるため）。
+ * ALIGN_TIME_MAX_MS たっても合わなければ、あきらめて終わる（その回数を数えて、モード7 No.1 の結果に出す）。
+ * ずれの幅は、前壁合わせの終わりのほうで前のセンサの距離が 0.3〜0.8mm ゆれていた（logs/20261104-214926_*・20261110-203956_*）ので、
+ * それより少し大きい 1mm にした */
+#define ALIGN_TIME_MAX_MS 1500        /* これだけたっても合わなければ終わる [ms]（それまでは 0.5 秒で必ず終わっていた） */
+#define ALIGN_MIN_TIME_MS 100         /* これより早くは終わらない [ms]（KOGUMA の Align_Min_Time と同じ） */
+#define ALIGN_STILL_TIME_MS 50        /* 合って止まっている状態がこれだけ続いたら終わる [ms]（KOGUMA の Align_Still_Time と同じ） */
+#define ALIGN_DONE_DISTANCE_MM 1.0f   /* 前の壁との距離のずれが、これ以下なら合っている [mm] */
+#define ALIGN_DONE_ANGLE_MM 1.0f      /* 左前と右前の距離の差のずれが、これ以下なら合っている [mm]（約 1〜2°） */
+#define ALIGN_STILL_SPEED_MM_S 10.0f  /* 左右のタイヤの速さが、どちらもこれより遅ければ止まっている [mm/s]（KOGUMA の Align_Still_V と同じ） */
 
 /* ---- 止まるとき ---- */
 

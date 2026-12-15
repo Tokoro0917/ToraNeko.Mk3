@@ -551,21 +551,40 @@ int wall_ctrl_get_diag_used(void)
   return 0;
 }
 
-/* 前の壁との距離のずれ（+ なら近すぎる）。左前と右前の、目標との差の平均 */
-float wall_ctrl_get_front_distance_error(void)
+/* 左前のセンサで見た、前の壁が目標より近い分 [mm]（+ なら近すぎる）。
+ * 2026-12-16 から、センサの値ではなく距離 [mm] で比べる（KOGUMA の Align_Use_mm と同じ）。区画のまん中あたりでは、
+ * 前のセンサの値は 1mm に約 20 しか変わらない（ctrl/wall_dist.c の表の 40〜46mm）ので、値の差のままだと直す力が弱かった。
+ * 目標の値も同じ表で距離に直してから引くので、会場で測った目標（モード7 No.5）の位置で、ずれは 0 になる */
+static float front_left_error_mm(void)
 {
-  float left_error = wall_ctrl_get_front_left() - front_reference_left();
-  float right_error = wall_ctrl_get_front_right() - front_reference_right();
-  return (left_error + right_error) / 2.0f;
+  int32_t reference_value = front_reference_left();  /* 表は整数の値で引くので、小数は切り捨てる */
+  float reference_mm = wall_dist_front_left_mm(reference_value);
+  return reference_mm - wall_ctrl_get_front_left_mm();
 }
 
-/* 前の壁に対する向きのずれ（+ なら左前のほうが近い）。
+/* 右前のセンサで見た、前の壁が目標より近い分 [mm]（左前と同じ） */
+static float front_right_error_mm(void)
+{
+  int32_t reference_value = front_reference_right();
+  float reference_mm = wall_dist_front_right_mm(reference_value);
+  return reference_mm - wall_ctrl_get_front_right_mm();
+}
+
+/* 前の壁との距離のずれ [mm]（+ なら近すぎる）。左前と右前の、目標との差の平均 */
+float wall_ctrl_get_front_distance_error(void)
+{
+  float left_error_mm = front_left_error_mm();
+  float right_error_mm = front_right_error_mm();
+  return (left_error_mm + right_error_mm) / 2.0f;
+}
+
+/* 前の壁に対する向きのずれ [mm]（+ なら左前のほうが近い）。
  * 機体が右を向くと、左前のセンサが壁に近づき、右前のセンサが遠ざかるので、左前の差 − 右前の差 が + になる */
 float wall_ctrl_get_front_angle_error(void)
 {
-  float left_error = wall_ctrl_get_front_left() - front_reference_left();
-  float right_error = wall_ctrl_get_front_right() - front_reference_right();
-  return left_error - right_error;
+  float left_error_mm = front_left_error_mm();
+  float right_error_mm = front_right_error_mm();
+  return left_error_mm - right_error_mm;
 }
 
 /* 前センサに手がかざされているか（左前と右前の両方が、壁よりずっと近いときの値を超えている） */

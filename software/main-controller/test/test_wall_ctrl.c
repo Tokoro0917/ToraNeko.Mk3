@@ -340,7 +340,7 @@ static void test_front_reference(void)
   reference.front_left = 3100.0f;
   reference.front_right = 3250.0f;
   wall_ctrl_set_front_reference(reference);
-  check(wall_ctrl_get_front_distance_error() > 50.0f, "目標を低くすると、家の値の位置は「近すぎる」（+）になる");
+  check(wall_ctrl_get_front_distance_error() > 2.0f, "目標を低くすると、家の値の位置は「近すぎる」（+）になる（約 3.7mm）");
   s_fake_front_left = 3100;
   s_fake_front_right = 3250;
   check(fabsf(wall_ctrl_get_front_distance_error()) < 1.0f && fabsf(wall_ctrl_get_front_angle_error()) < 1.0f,
@@ -357,7 +357,7 @@ static void test_front_reference(void)
   /* 前の壁に近づく（両方の値が上がる）と、距離のずれは + */
   s_fake_front_left = 3300;
   s_fake_front_right = 3450;
-  check(wall_ctrl_get_front_distance_error() > 100.0f, "前の壁に近づくと、距離のずれは +");
+  check(wall_ctrl_get_front_distance_error() > 1.0f, "前の壁に近づくと、距離のずれは +（約 2.4mm）");
 
   /* ほかのテストのために戻す */
   scale.front_left = 1.0f;
