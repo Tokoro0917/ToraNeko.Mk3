@@ -192,9 +192,10 @@ function compare(A, T, truth, M) {
         const leftDir = (dir + 1) % 4, rightDir = (dir + 3) % 4;
         const usedLeft = d.wall[i] === 1 || d.wall[i] === 3;
         const usedRight = d.wall[i] === 2 || d.wall[i] === 3;
-        /* センサが壁を見る点は、車軸より少し前(10mm 前後)なので、車軸の 6mm 後ろ〜22mm 前のどこかの区画に壁があればよい */
+        /* センサが壁を見る点は車軸より前(track_sim.py では 44mm 前。実機のログからは 40mm 前後)なので、
+           車軸の 6mm 後ろ〜50mm 前のどこかの区画に壁があればよい(2026-12-15 までは 22mm 前までしか見ず、壁があるのに「食いちがい」と数えていた) */
         let leftOk = false, rightOk = false;
-        for (const ahead of [-6, 10, 22]) {
+        for (const ahead of [-6, 10, 22, 36, 50]) {
           const px = truth.x_true[i] - ahead * Math.sin(hNom * toRad), py = truth.y_true[i] + ahead * Math.cos(hNom * toRad);
           const cx = Math.floor(px / 90), cy = Math.floor(py / 90);
           if (hasWall(M, cx, cy, leftDir)) leftOk = true;
