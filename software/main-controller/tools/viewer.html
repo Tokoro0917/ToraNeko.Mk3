@@ -805,6 +805,7 @@ const LOG_GROUPS = [
   { title: "横センサの値(LPFだけ)", unit: "", cols: [["sensor_L", "左"], ["sensor_R", "右"]] },
   { title: "電圧", unit: "V", cols: [["volt_L", "左"], ["volt_R", "右"]] },
   { title: "電池", unit: "V", cols: [["batt", "電池"]] },
+  { title: "位置の遅れ(目標の速さを足し合わせた距離 − 走った距離 x。+ なら目標より遅れている。制御の「位置のずれ」と同じもの。ターンは目標の距離で始まるので、入るときに遅れていると、その分だけ手前で曲がり始める)", unit: "mm", cols: [["pos_lag", "遅れ"]] },
   { title: "直進の加速度(滑りを見る。20ms の平均。直進の加速・減速のあいだだけ見る。3 本が重なれば滑っていない。エンコーダだけ大きければタイヤが空回り。電圧の線は、上の選択の摩擦が走ったときの吸引と合っているときだけ。「自動」は #BEGIN LOG の suction= で選ぶ)", unit: "mm/s²", cols: [["acc_enc", "エンコーダ(速さの変わり方)"], ["acc_imu", "IMU(acc_y)"], ["acc_volt", "電圧から見積もった加速度"]] },
   { title: "ターン中の横の加速度(ターンのあいだだけ。ほかは 0。#BEGIN LOG に turn_acc=1 があるログだけ)", unit: "mm/s²", cols: [["turn_acc_enc", "エンコーダの速さ×角速度"], ["turn_acc_imu", "IMU(位置を直したもの)"]] },
 ];
@@ -933,6 +934,32 @@ function addStraightAccel(A, frictionV) {
   A.cols.push("acc_enc", "acc_volt");
   if (d.acc_y) A.cols.push("acc_imu");
 }
+/* 位置の遅れ(README の「やりたいこと」の FF_ACCEL の確かめ。2026-12-15)。
+   制御(ctrl/control.c の forward_voltage)の「位置のずれ」は、(目標の速さ − 速さ) を毎周期足し合わせたもの。
+   走った距離 x は速さを足し合わせたものなので、遅れ = 目標の速さ v_target を足し合わせた距離 − (x − 最初の x) になる。
+   行と行のあいだは台形で足す(2ms おきのログでも、ほぼ同じになる)。
+   ログの途中で制御を始め直す(探索で止まってまた動き出す)と、制御のほうは 0 に戻るが、ここでは戻らない。
+   止まっているあいだは目標の速さが 0 なので、そのときの値のまま続く。
+   ターン(phase 4)に入るときと出るときの遅れを、ターンごとに返す */
+function addPositionLag(A) {
+  const d = A.data;
+  const turns = [];
+  if (!d.t || !d.x || !d.v_target || A.n < 2) return turns;
+  const lag = new Float64Array(A.n);
+  let targetMm = 0;
+  for (let i = 1; i < A.n; i++) {
+    targetMm += (d.v_target[i] + d.v_target[i - 1]) / 2 * (d.t[i] - d.t[i - 1]);
+    lag[i] = targetMm - (d.x[i] - d.x[0]);
+  }
+  d.pos_lag = lag;
+  A.cols.push("pos_lag");
+  if (!d.phase) return turns;
+  for (let i = 1; i < A.n; i++) {
+    if (d.phase[i] === 4 && d.phase[i - 1] !== 4) turns.push({ t: d.t[i], enter: lag[i], leave: null });
+    if (d.phase[i] !== 4 && d.phase[i - 1] === 4 && turns.length > 0) turns[turns.length - 1].leave = lag[i];
+  }
+  return turns;
+}
 function bandColor(kind) {
   const dark = document.documentElement.dataset.theme === "dark" || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
   const a = dark ? 0.16 : 0.10;
@@ -951,6 +978,9 @@ function renderLog(view, b) {
   let turnRatios = [];
   if (b.params.turn_acc === "1") turnRatios = addTurnAccel(A);
   if (B && compare.params.turn_acc === "1") addTurnAccel(B);
+  /* 位置の遅れ(どのログでも。ターンに入るときと出るときの値は、下の注に出す) */
+  const lagTurns = addPositionLag(A);
+  if (B) addPositionLag(B);
   const colors = [css("--s1"), css("--s2"), css("--s3")];
   const link = new LinkedX();
   const useX = logXMode === "x" && A.data.x;
@@ -986,6 +1016,14 @@ function renderLog(view, b) {
   if (turnRatios.length > 0) {
     const parts = turnRatios.map((r) => `t=${fmt(r.t, 3)} s ${fmt(r.deg, 0)}° ${fmt(r.v, 0)} mm/s → ${fmt(r.ratio, 3)}`);
     card.append(el("div", { class: "note", text: "ターンごとの 床の上の速さ ÷ エンコーダの速さ(IMU の横の加速度から。1.00 なら空回りなし。tools/turn_speed.py と同じ計算): " + parts.join("、") }));
+  }
+  if (lagTurns.length > 0) {
+    const parts = lagTurns.map((r) => {
+      let text = `t=${fmt(r.t, 3)} s 入る ${fmt(r.enter, 1)} mm`;
+      if (r.leave !== null) text += ` → 出る ${fmt(r.leave, 1)} mm`;
+      return text;
+    });
+    card.append(el("div", { class: "note", text: "ターンごとの位置の遅れ(+ なら目標より遅れている。入るときの遅れの分だけ、手前で曲がり始める。2026-12-08 のターンのテストでは、入るとき 3〜6 mm だった): " + parts.join("、") }));
   }
   view.append(card);
   /* 動作の区間(帯) */
