@@ -44,10 +44,14 @@ void goal_init(void)
   /* 大会の迷路の大きさ（保存したことがなければ、flash_load_contest_size() が 16 を返す） */
   s_contest_size = flash_load_contest_size();
 
-  /* ゴールが大会の迷路からはみ出すとき（16×16 なのに (15, 15) など）は、基準のゴールにする（Flash には書かない） */
+  /* ゴールが大会の迷路からはみ出すとき（16×16 なのに (15, 15) など）は、基準のゴールにして、Flash にも保存する。
+   * RAM だけ戻すと、あとで 32×32 にして電源を入れ直したときに、Flash に残っていた (15, 15) に戻ってしまうため
+   * （2026-12-15）。こうなるのは、2026-12-14 より前に保存した設定か、前に保存できなかったときだけなので、
+   * 電源を入れるたびに書くことはない。保存できなかったときも、今のゴールは基準のゴールのまま使う */
   if (!goal_fits_contest(s_goal_x, s_goal_y, s_contest_size)) {
     s_goal_x = GOAL_DEFAULT_X;
     s_goal_y = GOAL_DEFAULT_Y;
+    flash_save_goal(GOAL_DEFAULT_X, GOAL_DEFAULT_Y);
   }
 }
 

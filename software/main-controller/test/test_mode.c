@@ -766,14 +766,18 @@ static void test_goal(void)
   goal_set_contest_size(32);
   check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 1, "32×32 に戻しても、ゴールは (7, 7) のまま");
 
-  /* Flash で 16×16 なのに、ゴールが (15, 15)（はみ出す）なら、読んだときに (7, 7) にする（Flash には書かない） */
+  /* Flash で 16×16 なのに、ゴールが (15, 15)（はみ出す）なら、読んだときに (7, 7) にして、Flash にも保存する（2026-12-15） */
   reset_world();
   s_flash_has_goal = true;
   s_flash_goal_x = 15;
   s_flash_goal_y = 15;
   goal_init();
-  check(goal_get_x() == 7 && goal_get_y() == 7 && s_flash_goal_save_count == 0,
-        "16×16 ではみ出すゴールは、電源を入れたときに (7, 7) にする");
+  check(goal_get_x() == 7 && goal_get_y() == 7, "16×16 ではみ出すゴールは、電源を入れたときに (7, 7) にする");
+  check(s_flash_goal_save_count == 1 && s_flash_goal_x == 7 && s_flash_goal_y == 7, "戻したゴール (7, 7) を Flash に保存する");
+  goal_set_contest_size(32);
+  goal_init();  /* 32×32 にして、電源を入れ直す */
+  check(goal_get_x() == 7 && goal_get_y() == 7, "32×32 にして電源を入れ直しても、前の (15, 15) に戻らない");
+  check(s_flash_goal_save_count == 1, "はみ出していなければ、電源を入れたときに保存しない");
 }
 
 /* ---------------------------------------------------------------------------
