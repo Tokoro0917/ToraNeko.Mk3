@@ -1694,7 +1694,7 @@ function renderTrack(view, b, A, T, link, xa) {
     let phaseInfo = PHASES[d.phase[best]];
     if (!phaseInfo) phaseInfo = PHASES[0];	//知らない動作の番号
     showTip(e.clientX, e.clientY, [
-      el("div", { class: "n", text: `t = ${fmt(d.t[best], 3)} s、x = ${fmt(d.x[best], 1)} mm、動作: ` + phaseInfo.name }),
+      el("div", { class: "n", text: `t = ${fmt(d.t[best], 3)} s、走った距離 x = ${fmt(d.x[best], 1)} mm、動作: ` + phaseInfo.name }),
       tipRow(css("--s1"), fmt(d.side_off[best], 1) + " mm", "通路のまん中からの横のずれ(+ 左)"),
       tipRow(css("--ink-2"), fmt(d.track_gap[best], 1) + " mm", "計算した位置のずれ", true),
       tipRow(css("--s3"), fmt(d.gyro_gap[best], 2) + "°", "壁から見たジャイロのずれ"),
