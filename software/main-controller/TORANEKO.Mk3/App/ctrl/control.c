@@ -82,6 +82,15 @@
  * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだだけ、
  * 左前・右前のセンサから求めた前の壁までの距離 [mm] を入れる（どれも区画のまん中で 42mm）。
  *
+ * ■ 電圧を決めたまま進む（control_set_open_loop_forward(true, 電圧) のあいだ。モーターの定数を測るテスト。2026-12-15）
+ * 前に進む分の電圧を、目標の速さから決めずに、決めた電圧のままにする。曲がる分（角速度の制御）はふだんどおりなので、まっすぐ進む。
+ * モーターに決めた電圧をかけたときに、速さがどう変わるかを走行ログに取り、フィードフォワードの係数を求める（tools/motor_fit.py）。
+ * そのあいだは位置のずれを 0 のままにする（目標の速さで走っていないので）。目標の速さは 0 のままなので、
+ * フェイルセーフの「目標よりずっと遅い」「進んでいない」も当てはまらない（角度のずれだけ見る）。
+ * 制御に戻すときは、先に trajectory_start_stop_from_speed() で、目標の速さを今の速さに合わせてから、false にする
+ * （逆にすると、目標の速さ 0 のまま 1 周期だけ制御して、急ブレーキの電圧がかかる）。
+ * ログの phase の列は 0（そのほか）にする。
+ *
  * ■ ずれの足し合わせ
  * 「速さのずれ × 0.5ms」を足していくと、目標の位置と本当の位置のずれ [mm] になる。
  * 速さのずれだけで電圧を決めると、少し遅れたぶんを取り戻せないので、足し合わせたずれも使う（I の項）。
@@ -143,6 +152,8 @@ static volatile float s_heading_hold_omega_deg_s = 0.0f;  /* 向きを戻すた�
 static volatile int s_slow_ticks = 0;               /* 「目標よりずっと遅い」が続いた制御周期の数 */
 static volatile int s_stall_ticks = 0;              /* 「ほとんど進んでいない」が続いた制御周期の数 */
 static volatile control_failsafe_reason_t s_failsafe_reason = CONTROL_FAILSAFE_NONE;  /* 最後に止めたわけ */
+static volatile bool s_open_loop_forward = false;   /* 前に進む分の電圧を、決めた値のままにしているか（モーターの定数を測る。下の「電圧を決めたまま進む」） */
+static volatile float s_open_loop_forward_v = 0.0f; /* そのときの、前に進む分の電圧 [V] */
 
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
@@ -166,6 +177,7 @@ static void start_common(void)
   s_slow_ticks = 0;
   s_stall_ticks = 0;
   s_failsafe_reason = CONTROL_FAILSAFE_NONE;
+  s_open_loop_forward = false;  /* 前の動き（モーターの定数を測るテスト）の設定を残さない */
 }
 
 /* 制御を始める（止まっているところから）。今の向きを、まっすぐの向きにする。
@@ -369,6 +381,16 @@ void control_stop(void)
   motor_stop();
 }
 
+/* on が true なら、前に進む分の電圧を voltage_v のままにする（上の「電圧を決めたまま進む」）。false なら、ふだんの制御に戻す。
+ * モーターの定数を測るテスト（sys/adjust.c の adjust_motor_test()）だけで使う。control_start() で false に戻る */
+void control_set_open_loop_forward(bool on, float voltage_v)
+{
+  /* 先に電圧を書いてから切り替える（割り込みが、前の電圧のまま切り替わった状態を読まないように。どちらも volatile なので、
+   * 書く順番は入れかわらない） */
+  s_open_loop_forward_v = voltage_v;
+  s_open_loop_forward = on;
+}
+
 /* 制御の途中か */
 bool control_is_running(void)
 {
@@ -412,6 +434,12 @@ static float forward_friction_ff_v(float target_speed_mm_s)
 /* 前に進む分の電圧 [V] を決める */
 static float forward_voltage(void)
 {
+  if (s_open_loop_forward) {
+    /* 電圧を決めたまま進む（モーターの定数を測るテスト）。目標の速さで走っていないので、位置のずれは足さずに 0 のままにする
+     * （制御に戻したときに、0 から始めるため） */
+    s_position_error_mm = 0.0f;
+    return s_open_loop_forward_v;
+  }
   float target_mm_s = target_speed_mm_s();
   float speed_error_mm_s = target_mm_s - odometry_get_speed_mm_s();
   s_position_error_mm = s_position_error_mm + speed_error_mm_s * CTRL_PERIOD_S;
@@ -635,7 +663,9 @@ static void record_log(void)
   values.accel_y_mm_s2 = imu_get_accel_y_mps2() * 1000.0f;  /* 前後の加速度。m/s² を mm/s² に直す */
   values.wall_dist_left_mm = wall_ctrl_get_left_mm();    /* 横の壁までの距離 [mm]（区画のまん中で 42） */
   values.wall_dist_right_mm = wall_ctrl_get_right_mm();
-  if (s_front_align) {
+  if (s_open_loop_forward) {
+    values.phase = LOG_PHASE_OTHER;  /* 電圧を決めたまま進んでいる行（モーターの定数を測るテスト）。tools/motor_fit.py がこの行を使う */
+  } else if (s_front_align) {
     values.phase = LOG_PHASE_ALIGN;
     values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();    /* 前壁合わせのあいだは、dist_L の列に左前から求めた前の壁までの距離 */
     values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();  /* dist_R の列に右前から求めた前の壁までの距離 */

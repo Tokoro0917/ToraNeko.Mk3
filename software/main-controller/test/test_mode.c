@@ -573,6 +573,15 @@ void adjust_accel_test(int number)
   s_accel_test_number = number;
 }
 
+/* モーターの定数を測るテスト（モード4 No.14・15）：走らずに、呼ばれた回数と No. を覚える */
+static int s_motor_test_count = 0;
+static int s_motor_test_number = 0;
+void adjust_motor_test(int number)
+{
+  s_motor_test_count = s_motor_test_count + 1;
+  s_motor_test_number = number;
+}
+
 /* 最短走行のターン（モード3）：走らずに、呼ばれた回数と No. を覚える */
 static int s_turn_test_count = 0;
 static int s_turn_test_number = 0;
@@ -1172,9 +1181,23 @@ static void test_turn_test(void)
   mode_run_once();
   check(s_accel_test_count == 1 && s_accel_test_number == 3, "モード4 No.3 で、加速度テストが No.3 で 1 回呼ばれる");
   check(s_suction_force_count == 0, "モード4 No.3 では、吸引の力は呼ばれない（2026-11-10 にモード6 No.4 へ移した）");
+  check(s_motor_test_count == 0, "モード4 No.3 では、モーターの定数を測るテストは呼ばれない");
   check(mode_has_action(4, 1) && mode_has_action(4, 5) && mode_has_action(4, 6) && mode_has_action(4, 13)
-        && !mode_has_action(4, 14),
-        "モード4 は No.1〜13 だけ決定できる");
+        && mode_has_action(4, 14) && mode_has_action(4, 15) && !mode_has_action(4, 0),
+        "モード4 は No.1〜15 を決定できる（No.14・15 はモーターの定数を測るテスト。2026-12-15）");
+
+  /* モード4 No.15：モーターの定数を測るテストが、スタート待ちのあとに No.15 で呼ばれる。加速度テストは呼ばれない */
+  reset_world();
+  mode_init();
+  s_accel_test_count = 0;
+  s_motor_test_count = 0;
+  rotate_left_at(100, 4);    /* モード4 */
+  rotate_right_at(100, 15);  /* No.15 */
+  press_switch_at(500);
+  hand_at(1500, 500);
+  mode_run_once();
+  check(s_motor_test_count == 1 && s_motor_test_number == 15 && s_accel_test_count == 0,
+        "モード4 No.15 で、モーターの定数を測るテストが No.15 で 1 回呼ばれ、加速度テストは呼ばれない");
 
   /* 吸引の力（モード6 No.4）も、スタート待ちのあとに始まる。加速度テストは呼ばれない */
   reset_world();

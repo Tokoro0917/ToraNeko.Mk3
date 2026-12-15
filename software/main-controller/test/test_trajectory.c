@@ -14,6 +14,7 @@
  *   7. 動きと動きのあいだ（探索の計算のあいだ）に進んだ分は、次の直進から引く
  *   6. スラローム：前に進む速さは一定のまま、角速度を台形にして 90° 曲がる。曲がったあとの直進は、その速さから始まる
  *   8. 直進の途中で距離を足し引きする（壁切れ）：足した分だけ長く・短く進み、終わりの速さで終わる
+ *   11. 今の速さから止まる直進（モーターの定数を測るテスト。2026-12-15）：決めた速さから始め、決めた加速度でちょうど止まる
  */
 #include <math.h>
 #include <stdbool.h>
@@ -370,6 +371,37 @@ static void test_speed_dependent_accel(void)
         "距離が 0 以下なら、今の速さのまま（最高速で頭打ち）");
 }
 
+/* 11. 今の速さから止まる直進（2026-12-15。モーターの定数を測るテストで、電圧を決めたまま進んだあとに止める） */
+static void test_stop_from_speed(void)
+{
+  printf("[11] 今の速さから止まる直進\n");
+  trajectory_reset();  /* 前の目標の速さは 0。それでも 600mm/s から始まること */
+  trajectory_start_stop_from_speed(600.0f, 6000.0f);
+  check(fabsf(trajectory_get_speed_mm_s() - 600.0f) < 0.001f, "始めは、渡した速さ 600mm/s（前の目標の速さ 0 ではない）");
+  run_result_t result = run_until_done();
+
+  /* 止まるのに要る距離は 600² ÷ (2 × 6000) = 30mm、時間は 600 ÷ 6000 = 0.1 秒 */
+  float time_s = result.steps * CTRL_PERIOD_S;
+  printf("  かかった時間 %.4f 秒（計算 0.1 秒）、進んだ距離 %.3f mm（計算 30）\n", time_s, trajectory_get_distance_mm());
+  check(fabsf(trajectory_get_distance_mm() - 30.0f) < 0.001f, "ちょうど 30mm で止まる");
+  check(trajectory_get_speed_mm_s() == 0.0f, "止まったら速さ 0");
+  check(result.top_speed <= 600.0f + 0.001f, "600mm/s より速くしない");
+  check(fabsf(time_s - 0.1f) < 0.005f, "かかる時間が約 0.1 秒");
+  check(!result.went_negative, "速さがマイナスにならない");
+
+  /* 速さ 0（または負）を渡したら、動きを始めずに止まったまま（2026-12-15。最初は最高速 0 の直進を始めてしまい、いつまでも終わらなかった） */
+  trajectory_reset();
+  trajectory_start_stop_from_speed(0.0f, 6000.0f);
+  check(trajectory_is_done() && trajectory_get_speed_mm_s() == 0.0f, "速さ 0 なら、すぐに終わっていて、止まったまま");
+  trajectory_start_stop_from_speed(-5.0f, 6000.0f);
+  check(trajectory_is_done() && trajectory_get_speed_mm_s() == 0.0f, "負の速さでも、すぐに終わっていて、止まったまま");
+  /* とても遅い速さでも、いつかは終わる */
+  trajectory_reset();
+  trajectory_start_stop_from_speed(0.5f, 6000.0f);
+  run_result_t slow = run_until_done();
+  check(trajectory_is_done() && slow.steps < 1000, "0.5mm/s からでも、0.5 秒以内に終わる");
+}
+
 int main(void)
 {
   test_trapezoid();
@@ -383,6 +415,7 @@ int main(void)
 
   test_straight_back();
   test_speed_dependent_accel();
+  test_stop_from_speed();
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

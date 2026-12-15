@@ -109,6 +109,44 @@ void trajectory_start_straight(float distance_mm, float max_speed_mm_s, float en
   irq_enable();
 }
 
+/* 今の速さ speed_mm_s から、accel_mm_s2 で遅くして止まる直進を始める（止まるのに要る距離 (速さ²) ÷ (2 × 加速度) だけ進む）。
+ * 電圧を決めたまま進んだあと（モーターの定数を測るテスト。ctrl/control.c の「電圧を決めたまま進む」）に、
+ * 目標の速さを本当の速さに合わせてから止めるために使う。ふつうの直進と違い、前の目標の速さではなく speed_mm_s から始める */
+void trajectory_start_stop_from_speed(float speed_mm_s, float accel_mm_s2)
+{
+  if (speed_mm_s <= 0.0f) {
+    /* 止まっている（進まなかった）か、後ろへ動いている。動きを始めずに、止まったままにする
+     * （最高速 0 の直進を始めると、速くできずに進まないので、いつまでも終わらない） */
+    irq_disable();
+    s_running = false;
+    s_kind = TRAJECTORY_STRAIGHT;
+    s_direction = 1.0f;
+    s_speed = 0.0f;
+    s_accel = 0.0f;
+    s_amount = 0.0f;
+    s_overrun_mm = 0.0f;
+    irq_enable();
+    return;
+  }
+  float distance_mm = speed_mm_s * speed_mm_s / (2.0f * accel_mm_s2);
+  if (distance_mm < MIN_DISTANCE_MM) {
+    distance_mm = MIN_DISTANCE_MM;
+  }
+  irq_disable();      /* 書いているあいだは、割り込みを止める（先頭のコメントの「割り込み」） */
+  s_running = false;
+  s_kind = TRAJECTORY_STRAIGHT;
+  s_overrun_mm = 0.0f;
+  s_direction = 1.0f;
+  s_speed = speed_mm_s;
+  s_goal_amount = distance_mm;
+  s_max_speed = speed_mm_s;
+  s_end_speed = 0.0f;
+  s_accel_limit = accel_mm_s2;
+  s_amount = 0.0f;
+  s_running = true;   /* 最後に、動いているにする */
+  irq_enable();
+}
+
 /* まっすぐ後ろへ distance_mm 下がる動きを始める（止まっているところから呼ぶ）。最高速 max_speed_mm_s まで accel_mm_s2 で
  * 速くし、終わりに止まる。中身は前へ進む直進と同じで、速さ・加速度・距離を取り出すときに - が付く（先頭のコメント） */
 void trajectory_start_straight_back(float distance_mm, float max_speed_mm_s, float accel_mm_s2)

@@ -21,6 +21,7 @@ void control_turn_heading_reference(float angle_deg);
 float control_get_heading_error_45_deg(void);
 void control_set_heading_auto_reset(bool on);
 void control_set_front_align(bool on);
+void control_set_open_loop_forward(bool on, float voltage_v);
 bool control_is_running(void);
 
 /* 制御を始めてからの位置のずれ [mm] と、角度のずれ [deg]（目標の向き − ジャイロの角度）。動作確認用 */

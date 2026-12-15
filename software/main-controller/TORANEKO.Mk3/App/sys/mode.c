@@ -48,6 +48,9 @@
  *   モード3 No.10〜12 滑りを測る走行（No.10 大回り 90° を 300mm/s、No.11 大回り 90° を 500mm/s、
  *                    No.12 大回り 180° を 300mm/s。置き方は No.1・2 と同じ。tools/turn_fit.py で滑りの式を求める）
  *   モード4 No.1〜13 加速度テスト（No.1〜5 は吸引なし 2000〜4000mm/s²、No.6〜13 は吸引あり 4000〜21000mm/s²）
+ *   モード4 No.14・15 モーターの定数を測る（決めた電圧をかけたまま 150mm 進み、速さの変わり方を走行ログに取る。
+ *                    電圧は途中で 1 回上げる。No.14 は吸引なし 0.4V → 0.6V、No.15 は吸引あり 0.8V → 1.2V。
+ *                    tools/motor_fit.py で係数を出す。2026-12-15）
  *   モード5 No.1     センサ値の表示（スイッチを押すと終わる）
  *   モード5 No.2     センサ値の記録（区画のまん中で 1 秒測り、平均をモード7 No.1 で出す）
  *   モード5 No.3     壁までの距離の表示（センサの値と距離 [mm] を出し続ける。スイッチを押すと終わる）
@@ -148,6 +151,9 @@ bool mode_has_action(int mode, int number)
   if (mode == 4) {
     if (number >= 1 && number <= 13) {
       return true;  /* 加速度テスト（No.1〜5 は吸引なし、No.6〜13 は吸引あり） */
+    }
+    if (number == 14 || number == 15) {
+      return true;  /* モーターの定数を測る（No.14 は吸引なし、No.15 は吸引あり。2026-12-15） */
     }
     return false;
   }
@@ -409,8 +415,10 @@ static void run_selected(void)
     adjust_front_align();
   } else if (s_mode == 3) {
     turn_test_run(s_number);
-  } else if (s_mode == 4) {
+  } else if (s_mode == 4 && s_number <= 13) {
     adjust_accel_test(s_number);
+  } else if (s_mode == 4) {
+    adjust_motor_test(s_number);
   } else if (s_mode == 5 && s_number == 2) {
     sensor_record_run();
   } else if (s_mode == 5 && s_number >= 4 && s_number <= 6) {

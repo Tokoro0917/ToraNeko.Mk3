@@ -18,6 +18,8 @@
  *      壁を見ないで戻すとき（ターンの調整）は、補正を切っていても戻す。基準の向きを 45° 回すと、置いた向きが斜めになる
  *   8. 目標の向き：スタートを 0° として持ち続ける。ターンで回り足りなかった分は、次の直進でも角度のずれとして残り、戻す
  *   9. 45° ごとの迷路の向きからのずれ（大回り・斜めのターンで、曲がる角度を直すのに使う）
+ *   10. 電圧を決めたまま進む（モーターの定数を測るテスト。2026-12-15）：目標の速さ 0 のまま進んでも止めない。
+ *       今の速さから止まる直進に切り替えたとき、急ブレーキの電圧にならない。control_start() で元に戻る
  */
 #include <math.h>
 #include <stdbool.h>
@@ -646,6 +648,44 @@ static void test_heading_error_45(void)
   check(nearly_equal(gyro_only, 0.0f), "ジャイロだけがずれていても（目標の向きは 0°）、ずれは 0");
 }
 
+/* 10. 電圧を決めたまま進む（2026-12-15。モーターの定数を測るテスト） */
+static void test_open_loop_forward(void)
+{
+  printf("[10] 電圧を決めたまま進む\n");
+  reset();
+  control_set_open_loop_forward(true, 0.8f);
+  /* 0 から 600mm/s まで、0.3 秒かけて速くなったことにする（目標の軌道は動かしていないので、目標の速さは 0 のまま） */
+  bool always_set_voltage = true;
+  for (int i = 1; i <= 600; i++) {
+    tick(i * 1.0f);
+    if (fabsf(s_last_left_v - 0.8f) > 0.001f || fabsf(s_last_right_v - 0.8f) > 0.001f) {
+      always_set_voltage = false;
+    }
+  }
+  check(always_set_voltage, "左右とも、決めた電圧 0.8V のまま（曲がっていないので、曲がる分は 0）");
+  check(!s_failsafe, "目標の速さ 0 のまま 600mm/s で進んでも、フェイルセーフにならない");
+  check(control_get_position_error_mm() == 0.0f, "位置のずれは 0 のまま");
+
+  /* 今の速さから止まる直進に切り替える（先に目標の速さを合わせてから、制御に戻す。sys/adjust.c と同じ順番） */
+  trajectory_start_stop_from_speed(600.0f, 6000.0f);
+  control_set_open_loop_forward(false, 0.0f);
+  tick(trajectory_get_speed_mm_s());
+  printf("  切り替えた直後の電圧 %.3f V\n", s_last_left_v);
+  /* 目標どおりに止まるなら、600mm/s × FF_SPEED − 6000mm/s² × FF_ACCEL + 摩擦 くらい（約 0.06V）。
+   * 目標の速さ 0 のまま制御に戻すと、速さのずれ 600mm/s で −1.8V になる */
+  check(s_last_left_v > -0.2f && s_last_left_v < 0.3f, "切り替えた直後に、急ブレーキの電圧にならない");
+  for (int i = 0; i < 1000 && !trajectory_is_done(); i++) {
+    tick(trajectory_get_speed_mm_s());
+  }
+  check(trajectory_is_done() && !s_failsafe, "そのまま止まりきる（フェイルセーフにならない）");
+
+  /* control_start() で、電圧を決めたままの設定は消える */
+  control_set_open_loop_forward(true, 0.8f);
+  reset();
+  tick(0.0f);
+  check(fabsf(s_last_left_v) < 0.001f, "始め直すと、決めた電圧は使わない（目標の速さ 0 なので 0V）");
+}
+
 int main(void)
 {
   test_normal();
@@ -657,6 +697,7 @@ int main(void)
   test_heading_hold();
   test_target_heading();
   test_heading_error_45();
+  test_open_loop_forward();
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");
