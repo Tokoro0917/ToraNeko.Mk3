@@ -816,7 +816,7 @@ const LOG_GROUPS = [
   { title: "電圧", unit: "V", cols: [["volt_L", "左"], ["volt_R", "右"]] },
   { title: "電池", unit: "V", cols: [["batt", "電池"]] },
   { title: "通路のまん中からの横のずれ(横の壁から測った、機体が本当にいた横の位置。+ なら左に寄っている。縦横の直進で壁が見えたところだけ)", unit: "mm", cols: [["side_off", "横のずれ"]] },
-  { title: "壁から見たジャイロの角度のずれ(迷路の向き − ジャイロの角度。横の壁に沿って走っているあいだの機体の向き(迷路の向き + 横のずれの変わり方から出した、斜めを向いている角度)とジャイロの角度の差を、ジャイロのずれとみなす。壁で直し始めてから 30mm までは出ない。ターンのたびに一方へ増えるなら、ジャイロの倍率 GYRO_SCALE がずれている)", unit: "deg", cols: [["gyro_gap", "ずれ"]] },
+  { title: "壁から見たジャイロの角度のずれ(迷路の向き − ジャイロの角度。横の壁に沿って走っているあいだの機体の向き(迷路の向き + 横のずれの変わり方から出した、斜めを向いている角度)とジャイロの角度の差を、ジャイロのずれとみなす。壁で直し始めてから 50mm くらいまでは出ない(はじめの 20mm は使わず、30mm たまってから出す)。ターンのたびに一方へ増えるなら、ジャイロの倍率 GYRO_SCALE がずれている)", unit: "deg", cols: [["gyro_gap", "ずれ"]] },
   { title: "計算した位置のずれ(エンコーダとジャイロだけで計算した位置と、横の壁で直した位置の差。走るうちに増えるなら、ジャイロの角度か距離がずれている)", unit: "mm", cols: [["track_gap", "ずれ"]] },
   { title: "位置の遅れ(目標の速さを足し合わせた距離 − 走った距離 x。+ なら目標より遅れている。制御の「位置のずれ」と同じもの。ターンは目標の距離で始まるので、入るときに遅れていると、その分だけ手前で曲がり始める)", unit: "mm", cols: [["pos_lag", "遅れ"]] },
   { title: "直進の加速度(滑りを見る。20ms の平均。直進の加速・減速のあいだだけ見る。3 本が重なれば滑っていない。エンコーダだけ大きければタイヤが空回り。電圧の線は、上の選択の摩擦が走ったときの吸引と合っているときだけ。「自動」は #BEGIN LOG の suction= で選ぶ)", unit: "mm/s²", cols: [["acc_enc", "エンコーダ(速さの変わり方)"], ["acc_imu", "IMU(acc_y)"], ["acc_volt", "電圧から見積もった加速度"]] },
@@ -990,7 +990,7 @@ function addPositionLag(A) {
    ・右のセンサは、走っているとき遠く出る(実機で +2〜+12mm。日によって変わる)ので、両方の壁がある行の 左 + 右 − 84mm からログごとに見積もって引く
    ・置き直す量が 35mm より大きいときは、どの通路か決められないので置き直さない
    わかっている弱いところ：長い直線のあとでエンコーダが数 % ずれていると、曲がったあと となりの通路に置いてしまう。
-   ジャイロの倍率がずれていると、ターンのたびにずれが変わるので、斜めの直線(壁がない)のあいだにずれる。
+   (ジャイロの倍率のずれは、ログ全体から k として出し、線を 2 回作って追いかける。ただし、ずれが小さくてばらつきに負けるとき(実機では 0.5% くらい)は使わない)
    右ではなく左のセンサがずれていたときは、かえって悪くなる。 */
 const TRACK_CELL_MM = 90;
 const TRACK_HALF_CELL_MM = 45;
@@ -1002,13 +1002,22 @@ const TRACK_ANGLE_ALLOWED_DEG = 5;	//目標の向きがない古いログで、�
 const TRACK_DIST_MIN_MM = 28;	//壁の距離の表があるのは 28〜64mm。この端の値は、表の外(本当はもっと近い・遠い)かもしれないので使わない
 const TRACK_DIST_MAX_MM = 64;
 const TRACK_WALL_GAP_MM = 84;	//両方の壁があるとき、左の距離と右の距離の和(区画 90mm − 壁の厚さ 6mm)
-const TRACK_BIAS_MIN_ROWS = 10;
+const TRACK_BIAS_MIN_ROWS = 10;	//右のセンサのずれを見積もるのに使う行の数が、これより少なければ見積もらない(0 とする)
 const TRACK_SNAP_MAX_MM = 35;	//置き直す量がこれより大きいときは置き直さない(前後の位置のずれが、曲がったあとで横のずれになり、となりの通路に置いてしまうのを防ぐ)
 const TRACK_SLOPE_LONG_MM = 60;	//機体が壁に対して斜めを向いている角度を、直した行の最近 60mm ぶんの横のずれの変わり方から出す
 const TRACK_SLOPE_SHORT_MM = 30;	//30mm ぶんたまっていないときは出さない(ジャイロのずれも覚えない)
 const TRACK_WALL_EDGE_MM = 15;	//その側の壁を使い始めてから 15mm と、使い終わる前の 15mm の行は使わない(壁の端・柱を斜めに見て、距離がおかしく出るため)
 const TRACK_SLOPE_SETTLE_MM = 20;	//壁で直し始めて(ターンのあとなど)から 20mm のあいだの行は、斜めの角度を出すのに使わない(機体の向きがまだ落ち着いていない)
-const TRACK_SLOPE_MAX_DEG = 5;	//出した角度がこれより大きいときは、おかしな行が入ったとみなして使わない(壁制御で斜めを向くのは 2〜3° まで)	//右のセンサのずれを見積もるのに使う行の数が、これより少なければ見積もらない(0 とする)
+const TRACK_SCALE_MIN_ROWS = 20;	//ジャイロの倍率のずれは、ジャイロのずれを覚えた行がこれより少ないときは出さない
+const TRACK_SCALE_SPREAD_DEG = 20;	//覚えた行のジャイロの角度のばらつき(標準偏差)がこれより小さいときも出さない(同じ向きの行だけでは出せない)
+const TRACK_SCALE_MAX = 0.05;	//出した倍率のずれがこれより大きいときは、おかしいとみなして使わない(シミュレーションで試したのは 4% まで)
+const TRACK_SCALE_NOISE_RATIO = 2;	//90° 回ったときに変わる分(|k|×90°)が、当てはめた直線からのばらつき(標準偏差)のこれ倍より小さいときは使わない
+const TRACK_STEP_MIN_MM = -5;	//1 行で進んだ距離がこの範囲の外の行は、こわれた行とみなす(8ms・4m/s でも 1 行 32mm。
+const TRACK_STEP_MAX_MM = 50;	//ビューアは空の欄を 0 と読むので、x が空だと −数百 mm 進んだことになる)
+const TRACK_TURN_MAX_DEG = 45;	//1 行で角度がこれより変わった行も、こわれた行とみなす(速いターンでも 1 行 12° くらい)
+const TRACK_TARGET_MATCH_DEG = 15;	//目標の向きと、ジャイロの角度(+ 覚えたずれ)がこれより離れている行は使わない(目標の向きの欄がこわれている)
+const TRACK_LEARN_MAX_DEG = 10;	//今覚えているずれから、これより離れたジャイロのずれは覚えない(こわれた行・おかしな行)
+const TRACK_SLOPE_MAX_DEG = 5;	//出した角度がこれより大きいときは、おかしな行が入ったとみなして使わない(壁制御で斜めを向くのは 2〜3° まで)
 
 /* i 行目の、通路のまん中からの横のずれ。縦横の直進で横の壁を使っているときだけ
    { mm: + なら左に寄っている, dir: 0 北・1 西・2 南・3 東, gridDeg: 迷路の向き(90° の何倍か) }。ほかのときは null。
@@ -1023,11 +1032,14 @@ function trackSideOffset(d, i, headingFixDeg, rightBiasMm, edgeL, edgeR) {
   let heading = d.angle[i] + headingFixDeg;
   let allowedDeg = TRACK_ANGLE_ALLOWED_DEG;
   if (d.angle_target) { heading = d.angle_target[i]; allowedDeg = TRACK_TARGET_ALLOWED_DEG; }
-  if (!isFinite(heading) || !isFinite(d.angle[i])) return null;	//空の欄がある行
+  if (!isFinite(heading) || !isFinite(d.angle[i])) return null;	//読めない欄がある行
   const quarter = Math.round(heading / 90);
   if (Math.abs(heading - quarter * 90) > allowedDeg) return null;
-  let dir = quarter % 4;
-  if (dir < 0) dir = dir + 4;
+  if (Math.abs(d.angle[i] + headingFixDeg - quarter * 90) > TRACK_TARGET_MATCH_DEG) return null;	//目標の向きとジャイロの角度が合わない(欄がこわれている)
+  /* 向きの番号(0 北・1 西・2 南・3 東)。quarter は 90° の何倍か(−5 や 7 にもなる)なので、0〜3 になるまで 4 を足し引きする */
+  let dir = quarter;
+  while (dir < 0) { dir = dir + 4; }
+  while (dir >= 4) { dir = dir - 4; }
   /* 表の端(28mm・64mm)に張り付いている側は使わない */
   const leftOk = (used === 1 || used === 3) && trackDistOk(d.dist_L[i]) && edgeL[i] === 0;
   const rightOk = (used === 2 || used === 3) && trackDistOk(d.dist_R[i]) && edgeR[i] === 0;
@@ -1127,6 +1139,45 @@ function trackWallSlopeDeg(d, i, side, fixed) {
   return slopeDeg;
 }
 
+/* ジャイロの倍率のずれ k(ジャイロの角度が 1° 変わると、ジャイロのずれが何 ° 変わるか)を、ログ全体の gyro_gap から出す。
+   ジャイロの倍率がずれていると、ジャイロのずれは、ジャイロの角度に比例して変わる(例：倍率 1.02 なら、右に 90° 回るたびに約 +1.8°)。
+   そこで、壁から出したジャイロのずれ(gyroGap)を、そのときの迷路の向き(90° の何倍か)に直線で当てはめ、その傾きを k とする(trackWallSlopeDeg と同じ最小二乗法)。
+   ジャイロの角度ではなく迷路の向きを使うのは、壁制御でふらつく分(数 °)の角度と、斜めの角度の出しちがいが、いっしょに動いて傾きをまちがえるため
+   (シミュレーションの wiggle_10 で、ジャイロの角度を使うと k が +2.3% と出た。本当は 0)
+   行が少ないとき、角度のばらつきが小さいとき(1 つの向きでしか覚えていない)、出した k が大きすぎるとき、
+   直線からのばらつきに比べて k が小さいとき(ばらつきのせいで傾きが出ただけかもしれない。実機の 2026-11-21 のログで −1.2% と出て、かえって悪くなった)は 0 */
+function trackGyroScale(d, n, gyroGap) {
+  let count = 0, sumA = 0, sumG = 0, sumAA = 0, sumAG = 0;
+  for (let i = 0; i < n; i++) {
+    if (!isFinite(gyroGap[i])) continue;
+    /* 迷路の向き：ジャイロの角度 + ジャイロのずれ は、迷路の向き + 斜めの角度(5° まで)なので、90° の何倍かに丸める */
+    const gridDeg = Math.round((d.angle[i] + gyroGap[i]) / 90) * 90;
+    count = count + 1;
+    sumA = sumA + gridDeg;
+    sumG = sumG + gyroGap[i];
+    sumAA = sumAA + gridDeg * gridDeg;
+    sumAG = sumAG + gridDeg * gyroGap[i];
+  }
+  if (count < TRACK_SCALE_MIN_ROWS) return 0;
+  const meanA = sumA / count;
+  const spreadDeg = Math.sqrt(Math.max(0, sumAA / count - meanA * meanA));	//角度の標準偏差
+  if (spreadDeg < TRACK_SCALE_SPREAD_DEG) return 0;
+  const k = (count * sumAG - sumA * sumG) / (count * sumAA - sumA * sumA);
+  if (Math.abs(k) > TRACK_SCALE_MAX) return 0;
+  /* 当てはめた直線(ずれ = c + k × 迷路の向き)から、1 行ずつのずれがどのくらいばらついているか(標準偏差) */
+  const c = (sumG - k * sumA) / count;
+  let sumResidual2 = 0;
+  for (let i = 0; i < n; i++) {
+    if (!isFinite(gyroGap[i])) continue;
+    const gridDeg = Math.round((d.angle[i] + gyroGap[i]) / 90) * 90;
+    const residual = gyroGap[i] - (c + k * gridDeg);
+    sumResidual2 = sumResidual2 + residual * residual;
+  }
+  const noiseDeg = Math.sqrt(sumResidual2 / count);
+  if (Math.abs(k) * 90 < TRACK_SCALE_NOISE_RATIO * noiseDeg) return 0;
+  return k;
+}
+
 /* 計算した線と壁で直した線を作る。横のずれ(side_off)と、2 つの線の差(track_gap)の列も足す。
    使える列がないログ・探索のログ(止まるたびに角度が 0 に戻る)では null */
 function addTrack(A) {
@@ -1135,13 +1186,27 @@ function addTrack(A) {
   for (let i = 0; i < A.n; i++) {
     if (d.phase[i] === 8 || d.phase[i] === 9 || d.phase[i] === 10) return null;	//その場旋回・止まる・壁合わせがある(探索・調整の動き)
   }
-  const n = A.n;
+  /* 線は 2 回作る。1 回目で、壁から見たジャイロのずれ(gyroGap)をログ全体から集めて、ジャイロの倍率のずれ k を出し、
+     2 回目は k を使って作る(壁のない斜めの直線のあいだも、ターンで回った角度からジャイロのずれを追いかけられる) */
+  const first = trackLines(d, A.n, 0);
+  const scaleK = trackGyroScale(d, A.n, first.gyroGap);
+  const T = trackLines(d, A.n, scaleK);
+  d.side_off = T.side; d.track_gap = T.gap; d.gyro_gap = T.gyroGap; d.heading_fix = T.headingFix;
+  A.cols.push("side_off", "track_gap", "gyro_gap");
+  T.scaleK = scaleK;
+  return T;
+}
+
+/* addTrack の中身：計算した線と壁で直した線を作る。scaleK はジャイロの倍率のずれ(trackGyroScale。0 なら使わない) */
+function trackLines(d, n, scaleK) {
   const calcX = new Float64Array(n), calcY = new Float64Array(n);
   const fixX = new Float64Array(n), fixY = new Float64Array(n);
   const side = new Float64Array(n).fill(NaN);
   const gyroGap = new Float64Array(n).fill(NaN);	//壁から見たジャイロの角度のずれ(迷路の向き − ジャイロの角度)
   const gap = new Float64Array(n);
   let headingFixDeg = 0;	//覚えているジャイロのずれ。壁で直した線は、ジャイロの角度にこれを足した向きで進める
+  let headingFixAngleDeg = 0;	//headingFixDeg を最後に覚えたときのジャイロの角度
+  const headingFix = new Float64Array(n);	//その行で使ったジャイロのずれ(track_check.js でくらべる用)
   const fixed = new Uint8Array(n);	//壁で置き直した行は 1
   const bias = trackRightBias(d, n);	//右のセンサが遠く出ている分
   const edgeL = trackWallEdges(d, n, 1);	//左の壁の始まりと終わりの行
@@ -1149,15 +1214,22 @@ function addTrack(A) {
   let farRows = 0;	//通路のまん中から遠すぎて、置き直さなかった行の数
   calcX[0] = TRACK_HALF_CELL_MM; calcY[0] = TRACK_START_Y_MM;
   fixX[0] = TRACK_HALF_CELL_MM; fixY[0] = TRACK_START_Y_MM;
-  /* 空の欄(NaN)がある行は、その行では進まなかったことにして、次に読めた行で、最後に読めた行からまとめて進める
-     (NaN を足すと、そこから後ろの線が全部描けなくなるため) */
+  /* こわれた行(読めない欄がある・1 行で進んだ距離や回った角度がありえない)は、その行では進まなかったことにして、
+     次に読めた行で、最後に読めた行からまとめて進める(そのまま足すと、線が大きく飛んだり、後ろの線が全部描けなくなったりするため) */
   let lastX = d.x[0], lastAngle = d.angle[0];
   for (let i = 1; i < n; i++) {
-    if (!isFinite(d.x[i]) || !isFinite(d.angle[i]) || !isFinite(lastX) || !isFinite(lastAngle)) {
+    let broken = false;
+    if (!isFinite(d.x[i]) || !isFinite(d.angle[i])) broken = true;
+    if (isFinite(lastX) && isFinite(lastAngle)) {
+      if (d.x[i] - lastX < TRACK_STEP_MIN_MM || d.x[i] - lastX > TRACK_STEP_MAX_MM) broken = true;
+      if (Math.abs(d.angle[i] - lastAngle) > TRACK_TURN_MAX_DEG) broken = true;
+    }
+    if (broken || !isFinite(lastX) || !isFinite(lastAngle)) {
       calcX[i] = calcX[i - 1]; calcY[i] = calcY[i - 1];
       fixX[i] = fixX[i - 1]; fixY[i] = fixY[i - 1];
       gap[i] = gap[i - 1];
-      if (isFinite(d.x[i]) && isFinite(d.angle[i])) { lastX = d.x[i]; lastAngle = d.angle[i]; }	//最初の行が空だったとき
+      headingFix[i] = headingFix[i - 1];
+      if (!broken) { lastX = d.x[i]; lastAngle = d.angle[i]; }	//最初の行が読めなかったとき
       continue;
     }
     /* 最後に読めた行から進んだ距離を、2 つの行の角度の平均の向きに足す */
@@ -1167,9 +1239,12 @@ function addTrack(A) {
     const dx = -stepMm * Math.sin(rad);	//北向き(0)から左回りに rad 回った向き。左回りは西(−x)へ
     const dy = stepMm * Math.cos(rad);
     calcX[i] = calcX[i - 1] + dx; calcY[i] = calcY[i - 1] + dy;
-    const fixRad = rad + headingFixDeg * Math.PI / 180;	//壁で直した線は、ジャイロのずれを足した向きで進める
+    /* 今のジャイロのずれ：最後に覚えたずれに、そこから回った角度 × 倍率のずれ k を足す */
+    const nowFixDeg = headingFixDeg + scaleK * (d.angle[i] - headingFixAngleDeg);
+    headingFix[i] = nowFixDeg;
+    const fixRad = rad + nowFixDeg * Math.PI / 180;	//壁で直した線は、ジャイロのずれを足した向きで進める
     fixX[i] = fixX[i - 1] - stepMm * Math.sin(fixRad); fixY[i] = fixY[i - 1] + stepMm * Math.cos(fixRad);
-    const off = trackSideOffset(d, i, headingFixDeg, bias.mm, edgeL, edgeR);
+    const off = trackSideOffset(d, i, nowFixDeg, bias.mm, edgeL, edgeR);
     if (off) {
       side[i] = off.mm;
       /* 通路のまん中の線から、左へ off.mm の位置に置き直す。北向きの左は西(−x)、西向きの左は南(−y)、
@@ -1188,17 +1263,17 @@ function addTrack(A) {
         /* ジャイロのずれを覚える。機体は迷路の向きから、斜めを向いている角度だけ回っているはずなので、
            (迷路の向き + 斜めの角度) − ジャイロの角度 がジャイロのずれ。斜めの角度が出せないあいだは覚えない */
         const slopeDeg = trackWallSlopeDeg(d, i, side, fixed);
-        if (isFinite(slopeDeg)) {
-          gyroGap[i] = off.gridDeg + slopeDeg - d.angle[i];
-          headingFixDeg = headingFixDeg + TRACK_HEADING_GAIN * (gyroGap[i] - headingFixDeg);
+        const learnDeg = off.gridDeg + slopeDeg - d.angle[i];
+        if (isFinite(slopeDeg) && Math.abs(learnDeg - nowFixDeg) <= TRACK_LEARN_MAX_DEG) {
+          gyroGap[i] = learnDeg;
+          headingFixDeg = nowFixDeg + TRACK_HEADING_GAIN * (gyroGap[i] - nowFixDeg);
+          headingFixAngleDeg = d.angle[i];
         }
       }
     }
     gap[i] = Math.hypot(calcX[i] - fixX[i], calcY[i] - fixY[i]);
   }
-  d.side_off = side; d.track_gap = gap; d.gyro_gap = gyroGap;
-  A.cols.push("side_off", "track_gap", "gyro_gap");
-  return { n, calcX, calcY, fixX, fixY, fixed, biasMm: bias.mm, biasRows: bias.rows, farRows };
+  return { n, calcX, calcY, fixX, fixY, fixed, biasMm: bias.mm, biasRows: bias.rows, farRows, side, gap, gyroGap, headingFix };
 }
 
 /* 迷路(MAZE)の中身を読む。壁は 1 本ずつのビット(ROW y の x ビット目が、y 本目の横の線の x 番目の壁) */
@@ -1210,18 +1285,21 @@ function parseMaze(b) {
 }
 /* 迷路の壁と柱を描く。X(x)・Y(y) は区画の座標を画面の座標に直す関数 */
 function drawMazeWalls(g, M, X, Y) {
+  /* 色は 1 回だけ読む(css() は毎回ページの設定を読むので、壁 1 本ごとに読むと遅い。32×32 で 4000 回くらいになる) */
+  const axisColor = css("--axis");
+  const inkColor = css("--ink");
   const line = (x0, y0, x1, y1, seen, wall) => {
     if (seen && !wall) return;
     g.beginPath(); g.moveTo(X(x0), Y(y0)); g.lineTo(X(x1), Y(y1));
-    if (!seen) { g.strokeStyle = css("--axis"); g.lineWidth = 1; g.setLineDash([2, 3]); }
-    else { g.strokeStyle = css("--ink"); g.lineWidth = 3; g.setLineDash([]); }
+    if (!seen) { g.strokeStyle = axisColor; g.lineWidth = 1; g.setLineDash([2, 3]); }
+    else { g.strokeStyle = inkColor; g.lineWidth = 3; g.setLineDash([]); }
     g.stroke();
   };
   const N = M.N;
   for (let y = 0; y <= N; y++) for (let x = 0; x < N; x++) line(x, y, x + 1, y, (M.lrow[y] >>> x) & 1, (M.row[y] >>> x) & 1);
   for (let x = 0; x <= N; x++) for (let y = 0; y < N; y++) line(x, y, x, y + 1, (M.lcol[x] >>> y) & 1, (M.col[x] >>> y) & 1);
   g.setLineDash([]);
-  g.fillStyle = css("--ink");
+  g.fillStyle = inkColor;
   for (let y = 0; y <= N; y++) for (let x = 0; x <= N; x++) g.fillRect(X(x) - 1.5, Y(y) - 1.5, 3, 3);
 }
 
@@ -1254,18 +1332,20 @@ function renderTrack(view, b, A, T, link, xa) {
   const endCellX = T.fixX[last] / TRACK_CELL_MM - 0.5, endCellY = T.fixY[last] / TRACK_CELL_MM - 0.5;
   const sides = stats(Array.from(A.data.side_off));
   const gaps = stats(Array.from(A.data.track_gap));
-  let lastGyroGap = NaN;
-  for (let i = 0; i < T.n; i++) if (isFinite(A.data.gyro_gap[i])) lastGyroGap = A.data.gyro_gap[i];
+  const usedGyroFix = T.headingFix[T.n - 1];	//最後に、壁で直した線で使っていたジャイロのずれ(1 行ずつの値をならしたもの)
   /* ログがいっぱいで途中までのときは、止まった位置ではなく、ログの最後の位置 */
   let endWord = "止まった位置";
   if (b.params.full === "1") endWord = "ログの最後の位置(ログがいっぱいで、走りはそのあとも続いた)";
+  /* ジャイロの倍率のずれ(0 のときは、出せなかったか、小さくてばらつきに負けたので使わなかった) */
+  let scaleText = "ジャイロの倍率のずれ: 使わなかった(小さいか、いろいろな向きの壁がない)。";
+  if (T.scaleK !== 0) scaleText = `ジャイロの倍率のずれ: ${fmt(T.scaleK * 100, 2)}%(ジャイロで 90° 回るたびに ${fmt(T.scaleK * 90, 2)}° ずれる)として直した。`;
   let biasText = `右のセンサのずれ: 見積もらなかった(両方の壁を使った行が ${T.biasRows} 行で少ない)。`;
   if (T.biasRows >= TRACK_BIAS_MIN_ROWS) biasText = `右のセンサのずれ: 右の距離が ${fmt(T.biasMm, 1)} mm 遠く出ているとして直した(両方の壁を使った ${T.biasRows} 行の、左 + 右 − 84mm の平均)。`;
   card.append(el("div", { class: "note", text:
     `${endWord}(壁で直した線): 区画 (${fmt(endCellX, 2)}, ${fmt(endCellY, 2)})(区画のまん中なら整数)。` +
     `通路のまん中からの横のずれ: 平均 ${fmt(sides.mean, 1)} mm、いちばん左 ${fmt(sides.max, 1)} mm、いちばん右 ${fmt(sides.min, 1)} mm(${sides.n || 0} 行)。` +
     `計算した位置のずれ: いちばん大きいところで ${fmt(gaps.max, 1)} mm。` +
-    `壁から見たジャイロのずれ: 最後に壁に沿ったところで ${fmt(lastGyroGap, 2)}°。` + biasText }));
+    `壁で直した線で使ったジャイロのずれ: 最後に ${fmt(usedGyroFix, 2)}°(壁から見たずれを、少しずつならしたもの)。` + scaleText + biasText }));
   if (T.farRows > 0) card.append(el("div", { class: "warn", text: `計算した線が通路のまん中から ${TRACK_SNAP_MAX_MM}mm より遠く、どの通路か決められないので置き直さなかった行が ${T.farRows} 行ある(その行は細い線のまま)。長い直線で、前後の位置(エンコーダ)がずれたときに起きる。` }));
   const canvas = el("canvas");
   card.append(el("div", { class: "maze-wrap" }, canvas));
@@ -1273,9 +1353,10 @@ function renderTrack(view, b, A, T, link, xa) {
   /* 描く範囲：線が通った区画と、そのまわり 1 区画 */
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < T.n; i++) {
-    for (const [px, py] of [[T.calcX[i], T.calcY[i]], [T.fixX[i], T.fixY[i]]]) {
-      if (px < minX) minX = px; if (px > maxX) maxX = px; if (py < minY) minY = py; if (py > maxY) maxY = py;
-    }
+    minX = Math.min(minX, T.calcX[i], T.fixX[i]);
+    maxX = Math.max(maxX, T.calcX[i], T.fixX[i]);
+    minY = Math.min(minY, T.calcY[i], T.fixY[i]);
+    maxY = Math.max(maxY, T.calcY[i], T.fixY[i]);
   }
   /* 迷路の外に出た線(スタートの置き方がちがうログ)も切れないように、0〜N には切らない */
   const c0x = Math.floor(minX / TRACK_CELL_MM) - 1, c1x = Math.ceil(maxX / TRACK_CELL_MM) + 1;
@@ -1292,7 +1373,10 @@ function renderTrack(view, b, A, T, link, xa) {
     const size = Math.min(640, (card.clientWidth || 640) - 32);
     const cell = size / spanCells;
     const dpr = window.devicePixelRatio || 1;
-    canvas.style.width = canvas.style.height = size + "px"; canvas.width = canvas.height = size * dpr;
+    canvas.style.width = size + "px";
+    canvas.style.height = size + "px";
+    canvas.width = size * dpr;	//画面の点の細かさ(dpr)の分だけ大きく描いて、にじまないようにする
+    canvas.height = size * dpr;
     const g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
     const X = (cx) => (cx - c0x) * cell, Y = (cy) => size - (cy - c0y) * cell;	//区画の座標 → 画面
@@ -1315,21 +1399,33 @@ function renderTrack(view, b, A, T, link, xa) {
     g.stroke(); g.setLineDash([]);
     /* 壁で直した線(色の線。壁で直したところは太く)。色は 1 回だけ読む(css() は毎回ページの設定を読むので遅い) */
     const lineColor = css("--s1");
+    g.strokeStyle = lineColor;
+    g.lineCap = "round";	//1 行ずつ描くので、角を丸めないと、太い線がビーズのように切れて見える
     for (let i = 1; i < T.n; i++) {
-      g.strokeStyle = lineColor;
-      g.globalAlpha = inRange(i) ? 1 : 0.25;
-      g.lineWidth = T.fixed[i] ? 3.5 : 1.5;
-      g.beginPath(); g.moveTo(PX(T.fixX[i - 1]), PY(T.fixY[i - 1])); g.lineTo(PX(T.fixX[i]), PY(T.fixY[i])); g.stroke();
+      g.globalAlpha = 0.25;	//拡大した範囲の外は薄く
+      if (inRange(i)) g.globalAlpha = 1;
+      g.lineWidth = 1.5;
+      if (T.fixed[i]) g.lineWidth = 3.5;	//壁で直した行は太く
+      g.beginPath();
+      g.moveTo(PX(T.fixX[i - 1]), PY(T.fixY[i - 1]));
+      g.lineTo(PX(T.fixX[i]), PY(T.fixY[i]));
+      g.stroke();
     }
     g.globalAlpha = 1;
+    g.lineCap = "butt";
     /* 指している時刻の位置(グラフを指しているときは link.hover、地図を指しているときは hoverIndex) */
-    let k = hoverIndex;
-    if (k < 0 && link.hover != null && link.hover >= xa[0] && link.hover <= xa[T.n - 1]) k = indexAt(link.hover);	//重ねたログだけがある時刻では出さない
-    if (k >= 0) {
+    let row = hoverIndex;
+    if (row < 0 && link.hover != null && link.hover >= xa[0] && link.hover <= xa[T.n - 1]) row = indexAt(link.hover);	//重ねたログだけがある時刻では出さない
+    if (row >= 0) {
       g.fillStyle = css("--s2");
-      g.beginPath(); g.arc(PX(T.fixX[k]), PY(T.fixY[k]), 5, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = css("--ink-2"); g.lineWidth = 1;
-      g.beginPath(); g.arc(PX(T.calcX[k]), PY(T.calcY[k]), 5, 0, Math.PI * 2); g.stroke();
+      g.beginPath();
+      g.arc(PX(T.fixX[row]), PY(T.fixY[row]), 5, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = css("--ink-2");
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(PX(T.calcX[row]), PY(T.calcY[row]), 5, 0, Math.PI * 2);
+      g.stroke();
     }
   };
   /* 地図を指したら、いちばん近い行(壁で直した線の上)の値を出し、グラフにも縦線を出す */
@@ -1342,8 +1438,13 @@ function renderTrack(view, b, A, T, link, xa) {
       const dx = toScreen.PX(T.fixX[i]) - mx, dy = toScreen.PY(T.fixY[i]) - my;
       if (dx * dx + dy * dy < bestD) { bestD = dx * dx + dy * dy; best = i; }
     }
+    const changed = best !== hoverIndex;	//指している行が変わったときだけ、グラフと地図を描き直す(毎回だと重い)
     hoverIndex = best;
-    if (best < 0) { hideTip(); link.setHover(null); return; }
+    if (best < 0) {
+      hideTip();
+      if (changed) link.setHover(null);
+      return;
+    }
     const d = A.data;
     showTip(e.clientX, e.clientY, [
       el("div", { class: "n", text: `t = ${fmt(d.t[best], 3)} s、x = ${fmt(d.x[best], 1)} mm、動作: ` + (PHASES[d.phase[best]] || PHASES[0]).name }),
@@ -1352,7 +1453,7 @@ function renderTrack(view, b, A, T, link, xa) {
       tipRow(css("--s3"), fmt(d.gyro_gap[best], 2) + "°", "壁から見たジャイロのずれ"),
       el("div", { class: "n", text: `区画 (${fmt(T.fixX[best] / TRACK_CELL_MM - 0.5, 2)}, ${fmt(T.fixY[best] / TRACK_CELL_MM - 0.5, 2)})、角度 ${fmt(d.angle[best], 1)}°` }),
     ]);
-    link.setHover(xa[best]);
+    if (changed) link.setHover(xa[best]);
   });
   canvas.addEventListener("mouseleave", () => { hoverIndex = -1; hideTip(); link.setHover(null); });
   /* グラフを指したり拡大したりしたら(link が charts の draw() を呼ぶ)、地図も描き直す */

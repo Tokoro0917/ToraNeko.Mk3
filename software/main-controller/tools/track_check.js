@@ -200,7 +200,9 @@ function compare(A, T, truth, M) {
       }
     }
     /* ビューアが覚えているジャイロのずれ(addTrack と同じ計算を gyro_gap からやり直す) */
-    if (isFinite(d.gyro_gap[i])) headingFix = headingFix + viewer.TRACK_HEADING_GAIN * (d.gyro_gap[i] - headingFix);
+    /* ビューアが使ったずれ(heading_fix の列)があれば、それをそのまま使う(倍率のずれ k の分も入っている) */
+    if (d.heading_fix) headingFix = d.heading_fix[i];
+    else if (isFinite(d.gyro_gap[i])) headingFix = headingFix + viewer.TRACK_HEADING_GAIN * (d.gyro_gap[i] - headingFix);
     /* 本当のずれ = 正解の向き − ジャイロの角度。壁で直した行で、覚えたずれとくらべる */
     const trueGap = truth.heading_true[i] - d.angle[i];
     if (T.fixed[i]) { headingErr.push(headingFix - trueGap); lastTrueGap = trueGap; }
