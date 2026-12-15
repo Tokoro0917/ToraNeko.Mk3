@@ -551,7 +551,7 @@ static void pivot(float angle_deg)
   wait_until_done();
 }
 
-/* 前壁合わせで、今、合っていて止まっているか（config/run_params.h の ALIGN_DONE_DISTANCE_MM などのコメント） */
+/* 前壁合わせで、今、前の壁との距離と向きが合っているか（config/run_params.h の ALIGN_DONE_DISTANCE_MM などのコメント） */
 static bool is_front_aligned(void)
 {
   if (fabsf(wall_ctrl_get_front_distance_error()) > ALIGN_DONE_DISTANCE_MM) {
@@ -560,10 +560,19 @@ static bool is_front_aligned(void)
   if (fabsf(wall_ctrl_get_front_angle_error()) > ALIGN_DONE_ANGLE_MM) {
     return false;
   }
-  if (fabsf(odometry_get_left_speed_mm_s()) >= ALIGN_STILL_SPEED_MM_S) {
+  return true;
+}
+
+/* 前壁合わせで、合っている状態が続き始めたときの位置（start_distance_mm）と向き（start_angle_deg）から、
+ * 動いていないか（前後に ALIGN_STILL_MOVE_MM、向きに ALIGN_STILL_ANGLE_DEG より動いていなければ true） */
+static bool has_stayed_still(float start_distance_mm, float start_angle_deg)
+{
+  float moved_mm = odometry_get_distance_mm() - start_distance_mm;
+  float turned_deg = imu_get_angle_deg() - start_angle_deg;
+  if (fabsf(moved_mm) > ALIGN_STILL_MOVE_MM) {
     return false;
   }
-  if (fabsf(odometry_get_right_speed_mm_s()) >= ALIGN_STILL_SPEED_MM_S) {
+  if (fabsf(turned_deg) > ALIGN_STILL_ANGLE_DEG) {
     return false;
   }
   return true;
@@ -572,7 +581,8 @@ static bool is_front_aligned(void)
 /* 前の壁で、位置と向きを、合うまで直す（止まっているときに呼ぶ。2026-12-16 に「0.5 秒で必ず終わる」から変えた）。
  * 流れ：
  *   1. 前壁合わせを始める（目標の速さ・角速度は、割り込みの中で ctrl/control.c が前の壁から決める）
- *   2. 1ms ごとに「合っていて止まっているか」を見る。その状態が ALIGN_STILL_TIME_MS 続いたら終わる
+ *   2. 1ms ごとに「合っているか」を見る。合っている状態が、動かないまま ALIGN_STILL_TIME_MS 続いたら終わる
+ *      （合っている状態が続き始めたときの位置と向きを覚えておき、そこから動いたら、そこから数え直す）
  *      （ただし、始めてから ALIGN_MIN_TIME_MS たつまでは終わらない）
  *   3. ALIGN_TIME_MAX_MS たっても合わなければ、あきらめて終わる（合わなかった回数を数える）
  * 合ったら true を返す */
@@ -584,7 +594,9 @@ bool run_front_align(void)
   control_set_front_align(true);
   uint32_t start_ms = timebase_get_ms();
   uint32_t aligned_since_ms = start_ms;  /* 「合っていて止まっている」が続き始めた時刻 */
-  bool was_aligned = false;              /* 1 つ前に見たとき、合っていて止まっていたか */
+  float aligned_since_mm = 0.0f;         /* そのときの走った距離 [mm] */
+  float aligned_since_deg = 0.0f;        /* そのときの向き [deg] */
+  bool was_aligned = false;              /* 1 つ前に見たとき、合っていたか */
   bool is_done = false;
   while (true) {
     if (failsafe_is_stopped()) {
@@ -596,8 +608,11 @@ bool run_front_align(void)
       break;  /* 上限まで続けても合わなかった */
     }
     if (is_front_aligned()) {
-      if (!was_aligned) {
-        aligned_since_ms = now_ms;  /* ここから続き始めた */
+      /* 合い始めたとき、または合ったまま動いてしまったときは、今の時刻・位置・向きから数え直す */
+      if (!was_aligned || !has_stayed_still(aligned_since_mm, aligned_since_deg)) {
+        aligned_since_ms = now_ms;
+        aligned_since_mm = odometry_get_distance_mm();
+        aligned_since_deg = imu_get_angle_deg();
         was_aligned = true;
       }
       uint32_t aligned_ms = now_ms - aligned_since_ms;

@@ -1,0 +1,3 @@
+#BEGIN RESULT
+Front align: 1 times, not aligned 1, longest 1500 ms, worst distance 0.0 mm, worst angle 0.0 mm
+#END RESULT
