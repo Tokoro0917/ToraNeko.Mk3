@@ -118,8 +118,14 @@
 /* 大回り 180° の左右の幅に足す分 [mm]。大回り 180° は、前距離・後距離では前後しか動かず、左右の幅（ふつうは 90mm）は
  * 最高角速度だけで決まる。なので、実機で幅がずれたら、ここに足す分を入れ、test_turn --calc で、
  * 幅が「90mm + この値」になる最高角速度を計算し直して、BIG180_OMEGA_DEG_S に貼る。
- * 2026-11-04：600mm/s で走らせたら、8mm くらい内側を走った（幅 82mm）。98mm で計算する */
-#define BIG180_WIDTH_ADJUST_MM 8.0f
+ * 2026-11-04：600mm/s で走らせたら、8mm くらい内側を走った（幅 82mm）。98mm で計算する
+ * 2026-12-15：98mm で計算した形でも、600mm/s で 4mm・300mm/s で 5mm 内側に止まった（幅 86mm・85mm。
+ *   logs/20261215-223958_*・224152_*）。計算の幅の約 0.87 倍しか回っていないので、90 ÷ 0.87 ≒ 103mm で計算する（+8 → +13）。
+ *   速さによらず同じくらい内側に入るので、滑り（横向きの加速度で増える）ではなく、曲がるときはいつもこのくらい小さく回ると考えて、
+ *   幅で直す。最高角速度は tools/turn_shape.py の solve_shape で計算した（この PC では test_turn を実行できないため。
+ *   98mm で 712.6 と出て --calc の 712.4 とほぼ同じなので、103mm の 676.0 から同じだけ引いて 675.8 にした）
+ *   組 2・3 の幅に足す分は、最高角速度を 98mm で計算してあるので、8.0 のままにした（下の SET2_・SET3_BIG180_WIDTH_ADJUST_MM） */
+#define BIG180_WIDTH_ADJUST_MM 13.0f
 /* 斜め出 45° の、前距離・後距離の短いほうの長さ [mm]（ほかのターンと同じ 3mm。test/test_turn.c の TURN_MARGIN_MM）。
  * 短くするほど、最高角速度が下がって大きく回る（旋回半径が大きくなる。いちばん大きく回れるのは 0.5mm）。
  * 2026-11-04 に一度 0.5mm（最高角速度 511.2deg/s）にしたが、作者が 3mm（562.1deg/s）に戻し、前距離・後距離に足す分で合わせた */
@@ -150,9 +156,10 @@
 #define BIG90_OMEGA_DEG_S 587.2f
 #define BIG90_PRE_MM 3.0f
 #define BIG90_POST_MM 3.2f
-/* 大回り 180°（600mm/s、角加速度 14400deg/s²。横向きの加速度はいちばん大きいとき 7461mm/s²）。
- * 幅 98mm（90 + BIG180_WIDTH_ADJUST_MM）で計算（2026-11-04 に 781.0 から変えた） */
-#define BIG180_OMEGA_DEG_S 712.4f
+/* 大回り 180°（600mm/s、角加速度 14400deg/s²。横向きの加速度はいちばん大きいとき 7077mm/s²）。
+ * 幅 103mm（90 + BIG180_WIDTH_ADJUST_MM）で計算（2026-11-04 に 781.0 → 712.4〈幅 98mm〉、
+ * 2026-12-15 に 712.4 → 675.8〈幅 103mm〉。BIG180_WIDTH_ADJUST_MM のコメント） */
+#define BIG180_OMEGA_DEG_S 675.8f
 #define BIG180_PRE_MM 3.0f
 #define BIG180_POST_MM 3.0f
 /* 斜め入り 45°（800mm/s、角加速度 25600deg/s²。横向きの加速度はいちばん大きいとき 7915mm/s²） */
@@ -215,7 +222,7 @@
 #define SET2_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
 #define SET2_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
 #define SET2_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
-#define SET2_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 と同じ） */
+#define SET2_BIG180_WIDTH_ADJUST_MM 8.0f  /* 大回り 180° の幅に足す分（SET2_BIG180_OMEGA_DEG_S は 98mm で計算したので 8.0。組 1 は 2026-12-15 に 13.0 にした） */
 #define SET2_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */
@@ -293,7 +300,7 @@
 #define SET3_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
 #define SET3_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
 #define SET3_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
-#define SET3_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 と同じ） */
+#define SET3_BIG180_WIDTH_ADJUST_MM 8.0f  /* 大回り 180° の幅に足す分（SET3_BIG180_OMEGA_DEG_S は 98mm で計算したので 8.0。組 1 は 2026-12-15 に 13.0 にした） */
 #define SET3_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */

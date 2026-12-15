@@ -1,0 +1,6 @@
+# memo: 5,0
+#BEGIN FRONTREF set=1
+sensor,raw,home
+FL,3351.7,3289
+FR,3332.1,3304
+#END FRONTREF
