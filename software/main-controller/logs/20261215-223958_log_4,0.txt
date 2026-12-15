@@ -1,4 +1,4 @@
-# memo: x=4 y=0
+# memo: x=-4 y=0
 #BEGIN LOG dt=0.001 n=867 div=1 full=0 turn_acc=1 suction=5.0
 t,x,v,v_target,w,w_target,angle,sensor_L,sensor_R,dist_L,dist_R,wall,wall_err,wall_p,wall_d,wall_out,volt_L,volt_R,batt,phase,acc_y,angle_target,v_L,v_R
 0.000,0.0,-2,4,-18.3,0.0,0.0,1324,771,45.0,49.1,3,-69.2,-6.92,0.00,-6.92,1.2,1.3,7.21,1,11490,0.0,-6,1
