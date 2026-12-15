@@ -893,10 +893,10 @@ function autoFrictionV(b) {
    ・エンコーダ: 速さ v の変わり方(前後 10ms の行で、直線を当てはめた傾き)
    ・IMU: 前後の加速度 acc_y の、前後 10ms の平均
    ・電圧: (左右の電圧の平均 − 速さ × FF_SPEED − 摩擦) ÷ FF_ACCEL。FF_ACCEL は、2026-11-03 の加速度テストで
-     滑っていないときに 3 本が重なる値(約 0.000096。config/ctrl_gains.h は今は見積もりの 0.00007)を使う
+     滑っていないときに 3 本が重なる値(約 0.0001。2026-12-15 から config/ctrl_gains.h の FF_ACCEL_V_PER_MM_S2 も同じ)を使う
    滑るとタイヤだけ速く回るので、エンコーダが大きく、IMU と電圧が小さくなる。ターンのあいだは意味がない */
 const ACC_FF_SPEED_V_PER_MM_S = 0.000845;
-const ACC_FF_ACCEL_V_PER_MM_S2 = 0.000096;
+const ACC_FF_ACCEL_V_PER_MM_S2 = 0.0001;
 const ACC_WINDOW_S = 0.010;
 function addStraightAccel(A, frictionV) {
   const d = A.data;

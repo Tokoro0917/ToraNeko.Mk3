@@ -8,8 +8,9 @@
  *        フィードフォワード：目標の速さ × FF_SPEED + 目標の加速度 × FF_ACCEL（+ 摩擦の分）
  *        フィードバック    ：速さのずれ × SPEED_KP + 位置のずれ × SPEED_KI
  *   3. 向きの分の電圧を決める（直進のときは目標の角速度 0、その場旋回・スラロームのときは ctrl/trajectory.c の目標の角速度）
- *        フィードフォワード：目標の角速度・角加速度を、タイヤ 1 つの速さ・加速度に直して、2 と同じ係数をかける
- *                            （角速度 [rad/s] × トレッド幅の半分 = タイヤ 1 つの速さ [mm/s]）
+ *        フィードフォワード：目標の角速度を、タイヤ 1 つの速さに直して、2 と同じ係数（FF_SPEED）をかける
+ *                            （角速度 [rad/s] × トレッド幅の半分 = タイヤ 1 つの速さ [mm/s]）。
+ *                            目標の角加速度には FF_TURN_ACCEL をかける（回りにくさは、まっすぐ進むときとは別なので）
  *        フィードバック    ：角速度のずれ × OMEGA_KP + 角度のずれ × ANGLE_KI
  *        角度のずれ ＝ 目標の向き − ジャイロの角度（下の「目標の向き」）
  *      横の壁に沿って走る補正が入っているときは、直進中の目標の角速度に、横の壁からのずれで決めた分を足す
@@ -581,11 +582,11 @@ static float turn_voltage(void)
   s_angle_error_deg = s_target_heading_deg - imu_get_angle_deg();
   float omega_error_deg_s = omega_with_correction_deg_s - imu_get_gyro_z_dps();
 
-  /* 目標の角速度・角加速度で回るときの、タイヤ 1 つの速さ [mm/s]・加速度 [mm/s²] */
+  /* 目標の角速度で回るときの、タイヤ 1 つの速さ [mm/s]。角加速度の分は、角加速度にそのまま係数をかける
+   * （config/ctrl_gains.h の FF_TURN_ACCEL_V_PER_DEG_S2。2026-12-15 から） */
   float wheel_speed_mm_s = target_deg_s * DEG_TO_RAD * (TREAD_MM / 2.0f);
-  float wheel_accel_mm_s2 = target_alpha_deg_s2() * DEG_TO_RAD * (TREAD_MM / 2.0f);
   float feedforward_v = wheel_speed_mm_s * FF_SPEED_V_PER_MM_S
-                      + wheel_accel_mm_s2 * FF_ACCEL_V_PER_MM_S2;
+                      + target_alpha_deg_s2() * FF_TURN_ACCEL_V_PER_DEG_S2;
   /* 摩擦の分は、その場旋回のときだけ足す（左右のタイヤが逆に回り、床をこするので摩擦が大きい）。
    * スラロームでは左右とも前に回っていて、摩擦の分は前に進む分（forward_voltage）に入っている */
   /* 前壁合わせのあいだは足さない（目標の動きは止まっていて、trajectory_get_kind() は前の動き〈その場旋回など〉のまま残っているため。
