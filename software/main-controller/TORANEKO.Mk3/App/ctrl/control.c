@@ -79,7 +79,7 @@
  * あとは、いつもと同じように速さと角速度の制御で電圧を決める。
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
- * ALIGN_DISTANCE_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
+ * 前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
  * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだだけ、
  * 左前・右前のセンサから求めた前の壁までの距離 [mm] を入れる（どれも区画のまん中で 42mm）。
  *
@@ -318,14 +318,15 @@ static float limit_value(float value, float limit)
   return value;
 }
 
-/* 前壁合わせで、合わせ始めた位置から ALIGN_DISTANCE_LIMIT_MM より先へ動く向きなら、目標の速さを 0 にする */
+/* 前壁合わせで、合わせ始めた位置から前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より先へ動く向きなら、
+ * 目標の速さを 0 にする */
 static float limit_align_distance(float speed_mm_s)
 {
   float moved_mm = odometry_get_distance_mm() - s_align_start_mm;
-  if (moved_mm >= ALIGN_DISTANCE_LIMIT_MM && speed_mm_s > 0.0f) {
+  if (moved_mm >= ALIGN_FORWARD_LIMIT_MM && speed_mm_s > 0.0f) {
     return 0.0f;
   }
-  if (moved_mm <= -ALIGN_DISTANCE_LIMIT_MM && speed_mm_s < 0.0f) {
+  if (moved_mm <= -ALIGN_BACKWARD_LIMIT_MM && speed_mm_s < 0.0f) {
     return 0.0f;
   }
   return speed_mm_s;
