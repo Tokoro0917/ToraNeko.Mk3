@@ -216,23 +216,30 @@
 #define SET2_V90_SPEED_MM_S     850.0f
 #define SET2_V90_ALPHA_DEG_S2     28900.0f
 
-/* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 の値と同じにしてある。
- * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる */
-#define SET2_BIG90_PRE_ADJUST_MM  BIG90_PRE_ADJUST_MM
-#define SET2_BIG90_POST_ADJUST_MM BIG90_POST_ADJUST_MM
-#define SET2_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
-#define SET2_BIG180_POST_ADJUST_MM BIG180_POST_ADJUST_MM
-#define SET2_IN45_PRE_ADJUST_MM  IN45_PRE_ADJUST_MM
-#define SET2_IN45_POST_ADJUST_MM IN45_POST_ADJUST_MM
-#define SET2_IN135_PRE_ADJUST_MM  IN135_PRE_ADJUST_MM
-#define SET2_IN135_POST_ADJUST_MM IN135_POST_ADJUST_MM
-#define SET2_OUT45_PRE_ADJUST_MM  OUT45_PRE_ADJUST_MM
-#define SET2_OUT45_POST_ADJUST_MM OUT45_POST_ADJUST_MM
-#define SET2_OUT135_PRE_ADJUST_MM  OUT135_PRE_ADJUST_MM
-#define SET2_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
-#define SET2_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
-#define SET2_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
-#define SET2_BIG180_WIDTH_ADJUST_MM 8.0f  /* 大回り 180° の幅に足す分（SET2_BIG180_OMEGA_DEG_S は 98mm で計算したので 8.0。組 1 は 2026-12-15 に 3.0 にした） */
+/* 実機で足す前距離・後距離 [mm]。
+ * ■ 2026-12-15：組 1 を実機で合わせ終わった結果から、計算で出した（作者の依頼。まだ実機で確かめていない）。
+ *   組 2 のターンは、組 1 と同じ形を速く曲がるだけ（角加速度は速さの 2 乗に比べて同じ）。滑りがなければ、組 1 と同じ足す分でよい。
+ *   速くなると滑りが増えるので、その分だけを滑りの式（tools/turn_fit.py。組 1 のモード3 の 5 本
+ *   〈logs/20261215-223804_*・223958_*・224152_*・224931_*・225017_*〉で求めた係数 c −0.25mm、d +1.23mm、s +0.22%。ずれ 1.6mm）で計算して足した：
+ *     組 2 の足す分 ＝ 組 1 で実機で合わせた足す分 ＋（式で出した組 2 の速さの足す分 − 式で出した組 1 の速さの足す分）
+ *   足した分（前距離・後距離）：大回り 90° +0.7・+2.3、大回り 180° −1.1（前距離だけ）、斜め入り 45°・斜め出 45° −0.2・+1.4、
+ *   斜め入り 135°・斜め出 135° +1.5・+2.4、V90° +0.4・+1.2。大回り 180° の幅は、式で組 1 より 2.0mm 狭くなるので、幅に足す分を 3 + 2 = 5mm にした。
+ *   式は 800mm/s までのデータで求めたので、1150mm/s では外れるかもしれない。モード3（TURN_TEST_TURN_SET を 2 にする）で確かめる */
+#define SET2_BIG90_PRE_ADJUST_MM   2.5f
+#define SET2_BIG90_POST_ADJUST_MM  6.6f
+#define SET2_BIG180_PRE_ADJUST_MM  18.9f
+#define SET2_BIG180_POST_ADJUST_MM 20.0f
+#define SET2_IN45_PRE_ADJUST_MM    -0.2f
+#define SET2_IN45_POST_ADJUST_MM   3.9f
+#define SET2_IN135_PRE_ADJUST_MM   8.6f
+#define SET2_IN135_POST_ADJUST_MM  10.5f
+#define SET2_OUT45_PRE_ADJUST_MM   -0.2f
+#define SET2_OUT45_POST_ADJUST_MM  3.9f
+#define SET2_OUT135_PRE_ADJUST_MM  9.6f
+#define SET2_OUT135_POST_ADJUST_MM 9.5f
+#define SET2_V90_PRE_ADJUST_MM     2.3f
+#define SET2_V90_POST_ADJUST_MM    2.7f
+#define SET2_BIG180_WIDTH_ADJUST_MM 5.0f  /* 大回り 180° の幅に足す分（組 1 の 3mm に、速くなって狭くなる分 2mm を足した。上のコメント） */
 #define SET2_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */
@@ -241,8 +248,10 @@
 #define SET2_BIG90_OMEGA_DEG_S 841.9f
 #define SET2_BIG90_PRE_MM 3.0f
 #define SET2_BIG90_POST_MM 3.4f
-/* 大回り 180°（900mm/s、角加速度 32400deg/s²。横向きの加速度はいちばん大きいとき 16784mm/s²） */
-#define SET2_BIG180_OMEGA_DEG_S 1068.5f
+/* 大回り 180°（900mm/s、角加速度 32400deg/s²。横向きの加速度はいちばん大きいとき 17352mm/s²）。
+ * 2026-12-15 に幅 98mm の 1068.5 から、幅 95mm（90 + SET2_BIG180_WIDTH_ADJUST_MM）の 1104.7 にした
+ * （tools/turn_shape.py の solve_shape で 1105.1。98mm では 1068.9 で --calc より 0.4 大きいので、0.4 引いた） */
+#define SET2_BIG180_OMEGA_DEG_S 1104.7f
 #define SET2_BIG180_PRE_MM 3.0f
 #define SET2_BIG180_POST_MM 3.0f
 /* 斜め入り 45°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16236mm/s²） */
@@ -295,7 +304,8 @@
 #define SET3_V90_ALPHA_DEG_S2     36100.0f
 
 /* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 の値と同じにしてある。
- * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる */
+ * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる。
+ * （組 2 は 2026-12-15 に、組 1 の結果から計算した値にした。組 3 もいずれ同じやり方で計算できる） */
 #define SET3_BIG90_PRE_ADJUST_MM  BIG90_PRE_ADJUST_MM
 #define SET3_BIG90_POST_ADJUST_MM BIG90_POST_ADJUST_MM
 #define SET3_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
@@ -357,8 +367,9 @@
 #define TURN_HEADING_FIX_LIMIT_DEG 5.0f
 
 /* モード3（ターンの調整。sys/turn_test.c）で走らせる組（1〜3 のどれか）。2026-11-10 に、組 2 を合わせるため 2 にした。
- * 2026-12-08 に、組 1 を合わせ直すため 1 にした。ほかの組を走らせたいときは、その番号にして書き込み直す */
-#define TURN_TEST_TURN_SET 1
+ * 2026-12-08 に、組 1 を合わせ直すため 1 にした。2026-12-15 に、組 1 を合わせ終わり、組 2 を確かめるため 2 にした。
+ * ほかの組を走らせたいときは、その番号にして書き込み直す */
+#define TURN_TEST_TURN_SET 2
 
 /* モード3（ターンの調整）で吸う電圧は、2026-12-14 から、走らせる組を使う最短走行の No. の電圧
  * （config/run_params.h の SHORTEST*_SUCTION_V）を自動で使う（sys/turn_test.c の suction_v_of_set()）。
