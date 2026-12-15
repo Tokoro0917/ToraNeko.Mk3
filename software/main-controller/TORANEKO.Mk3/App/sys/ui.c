@@ -403,3 +403,23 @@ void ui_stop_for_low_battery(void)
     ui_wait_ms(FAILSAFE_BLINK_MS);
   }
 }
+
+/* IMU（ジャイロ）が見つからないとき（MODES.md の 2-1・3）。外側の 4 個（LED1・2・6・7）と真ん中の 3 個（LED3・4・5）を
+ * FAILSAFE_BLINK_MS ごとに入れ替えて点け続ける（電池が少ないとき・フェイルセーフと見分けるため）。
+ * ジャイロがないと、まっすぐ走れず、曲がる角度もわからないので、何もできないようにするため、戻らない */
+void ui_stop_for_imu_error(void)
+{
+  bool outer_lit = true;
+  while (true) {
+    ui_all_off();
+    if (outer_lit) {
+      set_outer_leds(true);
+    } else {
+      led_set(3, true);
+      led_set(4, true);
+      led_set(5, true);
+    }
+    outer_lit = !outer_lit;
+    ui_wait_ms(FAILSAFE_BLINK_MS);
+  }
+}

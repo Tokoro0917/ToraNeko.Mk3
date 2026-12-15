@@ -3,6 +3,7 @@
  * App 全体の入口。main.c から app_init() と app_loop() が呼ばれる
  *
  * 起動したら、センサやモーターを使えるようにしてから、モードを選んで走らせる（sys/mode.c）。
+ * IMU が見つからないとき・電池が少ないときは、知らせて止まる（電源を入れ直すまで何もできない）。
  * 操作の仕方は MODES.md。
  */
 #include "app.h"
@@ -41,6 +42,24 @@ static void check_battery(void)
   }
 }
 
+/* IMU（ジャイロ）が見つかるかを調べ、見つからなければ、知らせて止まる（戻らない）。
+ * 1 回目で見つからなくても、読み間違いのこともあるので、もう 1 回だけ読み直してから決める */
+static void check_imu(void)
+{
+  bool imu_found = imu_init();
+  if (!imu_found) {
+    printf("IMU NG: WHO_AM_I=0x%02X (expected 0x6B). Retry\r\n", imu_get_who_am_i());
+    imu_found = imu_init();
+  }
+  if (imu_found) {
+    printf("IMU OK (LSM6DSR)\r\n");
+    return;
+  }
+  printf("IMU NG: WHO_AM_I=0x%02X (expected 0x6B). Check the IMU\r\n", imu_get_who_am_i());
+  motor_stop();
+  ui_stop_for_imu_error();
+}
+
 /* 起動時に 1 回だけ呼ばれる。周辺機能を使えるようにして、制御周期の割り込みを始める */
 void app_init(void)
 {
@@ -53,11 +72,7 @@ void app_init(void)
   odometry_init();
   motor_init();
   fan_init();
-  if (imu_init()) {
-    printf("IMU OK (LSM6DSR)\r\n");
-  } else {
-    printf("IMU NG: WHO_AM_I=0x%02X (expected 0x6B)\r\n", imu_get_who_am_i());
-  }
+  check_imu();
   scheduler_start();  /* ここから、制御周期ごとにエンコーダ・IMU・壁センサを読む。ジャイロのゼロ点は最初の 0.5 秒で測る */
   check_battery();
   mode_init();

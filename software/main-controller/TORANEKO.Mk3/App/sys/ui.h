@@ -46,5 +46,6 @@ void ui_wait_ms(uint32_t wait_ms);
 bool ui_wait_start(int mode, int number);
 void ui_wait_failsafe_reset(void);
 void ui_stop_for_low_battery(void);
+void ui_stop_for_imu_error(void);
 
 #endif /* SYS_UI_H */
