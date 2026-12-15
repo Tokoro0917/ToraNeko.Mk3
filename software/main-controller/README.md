@@ -154,6 +154,7 @@ software/main-controller/
     │
     ├── App/                      ── 自作コードはすべてここ。「（予定）」はまだないファイル、「（.h だけ）」は使う関数の形だけを先に決めたもの
     │   ├── app.c / app.h         app_init()、app_loop()。全体の入口
+    │   ├── flash_size_check.ld   プログラムが Flash の保存場所（0x08040000 から）に重なったら、リンクを失敗させる（2026-12-15）
     │   │
     │   ├── config/               機体の定数
     │   │   ├── robot_params.h    制御周期、電池の下限、タイヤ径、トレッド幅

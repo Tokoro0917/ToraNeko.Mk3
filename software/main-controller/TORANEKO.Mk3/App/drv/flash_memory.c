@@ -12,7 +12,7 @@
 
 #include "stm32f4xx_hal.h"
 
-#define GOAL_AREA_ADDRESS 0x08040000  /* セクタ6 の先頭の番地 */
+#define GOAL_AREA_ADDRESS 0x08040000  /* セクタ6 の先頭の番地（変えるときは、App/flash_size_check.ld の番地も同じにする） */
 #define MAZE_AREA_ADDRESS 0x08060000  /* セクタ7 の先頭の番地 */
 
 /* 保存場所 area の先頭の番地 */
