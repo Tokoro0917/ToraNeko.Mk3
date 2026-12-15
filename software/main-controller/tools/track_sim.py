@@ -106,7 +106,14 @@ DEFAULTS = {
     "dist_noise_mm": 0.5,     # 横の距離のゆれ [mm]
     "dist_bias_L_mm": 0.0,    # 左の距離が、本当より遠く出る分 [mm](センサの感度のずれ)
     "dist_bias_R_mm": 0.0,    # 右の距離が、本当より遠く出る分 [mm](実機は右が約 6mm 遠く出る：目標値 1460・815 は 42.5・48.1mm)
-    "sensor_ahead_mm": 10.0,  # 横のセンサが壁を見る点の、車軸からの前の距離 [mm]
+    # 横のセンサ(2026-12-15 に実機のログに合わせた。前は sensor_ahead_mm = 10 で、壁を使い始める・やめる行が
+    # 境目の 7〜19mm 手前に出ていたが、実機では 30〜50mm 手前。横のセンサは斜め前を見ているため)
+    "sensor_ahead_mm": 44.0,  # 横のセンサが距離を測る点の、車軸からの前の距離 [mm](実機で、壁の終わりの距離が 64mm になるのは境目の約 41mm 手前)
+    "lead_on_L_mm": 35.0,     # 壁を使い始めるのは、車軸からこれだけ前の点が壁に当たったとき [mm](左。実機で境目の 38mm 手前)
+    "lead_on_R_mm": 31.0,     # 同じく右(実機で境目の 34mm 手前)
+    "lead_off_L_mm": 45.0,    # 壁を使わなくなるのは、車軸からこれだけ前の点が壁から外れたとき [mm](左。実機で境目の 42mm 手前)
+    "lead_off_R_mm": 51.0,    # 同じく右(実機で境目の 47mm 手前)
+    "edge_jitter_mm": 3.0,    # 上の 4 つの、柱(壁の端)ごとのばらつき [mm](実機の、同じ側・同じ向きの変わり目のばらつき 4〜6mm に合わせた)
     "sin_amp_mm": 3.0,        # 通路のまん中からのずれ(なみ)の大きさ [mm]。+ が左
     "sin_len_mm": 600.0,      # なみの長さ [mm]
     "slow_amp_mm": 0.0,       # ゆっくりしたずれ(長さ 3000mm のなみ)の大きさ [mm]
@@ -610,14 +617,36 @@ def sensor_value(table, dist_mm):
     return 150
 
 
-def wall_used(hwall, vwall, size, x, y, h, p, side, use_mm, bias_mm):
+def wall_used(hwall, vwall, size, x, y, h, p, side, use_mm, bias_mm, jitter):
     """横の壁を補正に使うか(実機の ctrl/wall_ctrl.c をまねる)：
-    壁を見る点で距離が use_mm より近く、12mm 先でも近い(壁の終わりを手前で見分ける)、6mm 手前でも近い(値が上がりきってから)。
+    車軸から lead_on 前の点・距離を測る点・lead_off 前の点の 3 つで、距離が use_mm より近いときだけ使う。
+    実機の光は広がっていて、値が下がり始めたところで壁の終わりとみなす(壁の終わりの見分け)ので、使わなくなるのは早く(lead_off)、
+    値が 7 割まで上がってから使うので、使い始めるのは遅い(lead_on)。
+    jitter は、その柱(壁の端)でのばらつき(edge_jitter で決める)。
     実機はセンサの値で決めるので、感度のずれ bias_mm を足した距離でくらべる"""
-    for ahead in [p["sensor_ahead_mm"] - 6.0, p["sensor_ahead_mm"], p["sensor_ahead_mm"] + 12.0]:
+    if side > 0:
+        lead_on = p["lead_on_L_mm"]
+        lead_off = p["lead_off_L_mm"]
+    else:
+        lead_on = p["lead_on_R_mm"]
+        lead_off = p["lead_off_R_mm"]
+    for ahead in [lead_on + jitter, p["sensor_ahead_mm"], lead_off + jitter]:
         if side_ray(hwall, vwall, size, x, y, h, ahead, side) + bias_mm >= use_mm:
             return False
     return True
+
+
+def edge_jitter(jitters, jitter_rng, p, x, y, h, side):
+    """横のセンサが見ている柱(壁の端)ごとのばらつき [mm]。距離を測る点から横へ半区画の、いちばん近い柱で決め、
+    同じ柱では同じ値を使う(行ごとに変えると、壁を使う・使わないが行ごとに入れかわってしまう)"""
+    dx, dy = direction(h)
+    nx, ny = left_normal(h)
+    px = x + p["sensor_ahead_mm"] * dx + side * HALF_MM * nx
+    py = y + p["sensor_ahead_mm"] * dy + side * HALF_MM * ny
+    key = (int(round(px / CELL_MM)), int(round(py / CELL_MM)))
+    if key not in jitters:
+        jitters[key] = jitter_rng.gauss(0.0, p["edge_jitter_mm"])
+    return jitters[key]
 
 
 def make_rows(samples, hwall, vwall, p, rng):
@@ -626,6 +655,8 @@ def make_rows(samples, hwall, vwall, p, rng):
     t_end = samples[-1]["t"]
     rows = []
     truth = []
+    jitters = {}                                 # 柱ごとのばらつき(edge_jitter)
+    jitter_rng = random.Random(p["seed"] + 1000)  # ほかの乱数の順番を変えないように、別に作る
     k = 0
     gyro_walk = 0.0
     h0 = samples[0]["ht"]
@@ -681,9 +712,11 @@ def make_rows(samples, hwall, vwall, p, rng):
             dist_l = clamp(ray_l + rng.gauss(0, p["dist_noise_mm"]), DIST_MIN_MM, DIST_MAX_MM)
             dist_r = clamp(ray_r + rng.gauss(0, p["dist_noise_mm"]), DIST_MIN_MM, DIST_MAX_MM)
             wall = 0
-            if wall_used(hwall, vwall, size, x, y, h, p, 1, LEFT_USE_MM, p["dist_bias_L_mm"]):
+            jitter_l = edge_jitter(jitters, jitter_rng, p, x, y, h, 1)
+            jitter_r = edge_jitter(jitters, jitter_rng, p, x, y, h, -1)
+            if wall_used(hwall, vwall, size, x, y, h, p, 1, LEFT_USE_MM, p["dist_bias_L_mm"], jitter_l):
                 wall = wall + 1
-            if wall_used(hwall, vwall, size, x, y, h, p, -1, RIGHT_USE_MM, p["dist_bias_R_mm"]):
+            if wall_used(hwall, vwall, size, x, y, h, p, -1, RIGHT_USE_MM, p["dist_bias_R_mm"], jitter_r):
                 wall = wall + 2
             sensor_l = sensor_value(LEFT_TABLE, ray_l)
             sensor_r = sensor_value(RIGHT_TABLE, ray_r)

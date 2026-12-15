@@ -17,6 +17,7 @@
  *   ・直した行の割合：縦横の直進(phase 1)で横の壁を使った行のうち、壁で直した行(fixed)の割合
  *   ・横のずれ(直した行)：壁で直した線と正解の、通路に直角な向きの差 [mm] の RMS と最大
  *   ・位置のずれ：計算した線(calc)・壁で直した線(fix)と正解の距離の最大と、最後の行での値 [mm]
+ *   ・前後のずれ：縦横の直進(phase 1)の行で、壁で直した線と正解の、進む向きの差 [mm] の RMS と最大(+ なら線が前にある)
  *   ・通路の取りちがえ：直した行で、横のずれが 30mm を超えたことがあるか(となりの通路に置き直した)
  *   ・ジャイロのずれ：ビューアが覚えたずれ(gyro_gap から同じ計算で出す)と、本当のずれ(正解の向き − angle)の差 [deg]
  *   ・迷路の壁：直した行で、ログが「壁を使った」と言っている側に、迷路のファイル(parseMaze で読んだもの)の壁があるか
@@ -155,6 +156,7 @@ function compare(A, T, truth, M) {
   const toRad = Math.PI / 180;
   let wallRows = 0, fixedRows = 0, wallMismatch = 0;
   const latFixed = [], latFixedCalc = [], latPhase1 = [];
+  const alongPhase1 = [];	//縦横の直進の行の、進む向きのずれ(前後のずれ)
   let maxCalc = 0, maxFix = 0;
   let wrongCorridorAt = null;
   let headingFix = 0;
@@ -173,6 +175,9 @@ function compare(A, T, truth, M) {
     const orth = Math.abs(hNom - Math.round(hNom / 90) * 90) < 0.01;
     if (d.phase[i] === 1 && orth) {
       latPhase1.push(latFix);
+      /* 進む向き(北向きなら北)の成分 */
+      const aheadX = -Math.sin(hNom * toRad), aheadY = Math.cos(hNom * toRad);
+      alongPhase1.push(errFixX * aheadX + errFixY * aheadY);
       if (d.wall[i] > 0) wallRows++;
     }
     if (T.fixed[i]) {
@@ -214,6 +219,7 @@ function compare(A, T, truth, M) {
     latRms: rms(latFixed), latMax: maxAbs(latFixed),
     calcLatRms: rms(latFixedCalc),
     p1Rms: rms(latPhase1), p1Max: maxAbs(latPhase1),
+    alongRms: rms(alongPhase1), alongMax: maxAbs(alongPhase1),
     maxCalc, maxFix,
     endCalc: Math.hypot(T.calcX[last] - truth.x_true[last], T.calcY[last] - truth.y_true[last]),
     endFix: Math.hypot(T.fixX[last] - truth.x_true[last], T.fixY[last] - truth.y_true[last]),
@@ -236,9 +242,17 @@ function checkLog(logPath, results) {
   for (const b of blocks) {
     if (b.type !== "LOG") continue;
     let A, T;
+    /* 同じ時刻の迷路があれば addTrack に渡す(今の viewer.html は使わない。2026-12-15 に、壁の切れ目で前後の位置を直す案を、迷路で確かめながら試したときのもの。
+       その案は、実機では直す場面がほとんどなかったので入れていない) */
+    let maze = null;
+    const mazeFile = findMaze(logPath);
+    if (mazeFile) {
+      const mazeBlock = readBlocks(mazeFile).find((x) => x.type === "MAZE");
+      if (mazeBlock) maze = viewer.parseMaze(mazeBlock);
+    }
     try {
       A = viewer.parseCSV(b);
-      T = viewer.addTrack(A);
+      T = viewer.addTrack(A, maze);
     } catch (e) {
       results.push({ name, memo: b.memo, error: "例外: " + e.stack.split("\n").slice(0, 2).join(" ") });
       continue;
@@ -278,12 +292,12 @@ function checkLog(logPath, results) {
 function printResults(results) {
   const withTruth = results.filter((r) => r.cmp);
   if (withTruth.length) {
-    console.log("| 場面 | 行 | 直した行/壁を使った行 | 横のずれ(直した行) RMS / 最大 [mm] | 横のずれ(phase1 全部) RMS / 最大 | 位置のずれ 最大 calc / fix [mm] | 最後の位置のずれ calc / fix [mm] | 通路の取りちがえ | ジャイロのずれの覚えちがい 最後 / RMS [deg](本当のずれ) | 壁の食いちがい |");
-    console.log("|---|---|---|---|---|---|---|---|---|---|");
+    console.log("| 場面 | 行 | 直した行/壁を使った行 | 横のずれ(直した行) RMS / 最大 [mm] | 横のずれ(phase1 全部) RMS / 最大 | 前後のずれ(phase1 全部) RMS / 最大 [mm] | 位置のずれ 最大 calc / fix [mm] | 最後の位置のずれ calc / fix [mm] | 通路の取りちがえ | ジャイロのずれの覚えちがい 最後 / RMS [deg](本当のずれ) | 壁の食いちがい |");
+    console.log("|---|---|---|---|---|---|---|---|---|---|---|");
     for (const r of withTruth) {
       const c = r.cmp;
       const wrong = c.wrongCorridorAt === null ? "なし" : `あり(t=${c.wrongCorridorAt.toFixed(2)}s)`;
-      console.log(`| ${(r.memo || r.name).replace(/^sim-/, "")} | ${r.n}${r.full === "1" ? "(full)" : ""} | ${c.fixedRows}/${c.wallRows} (${f1(100 * c.coverage)}%) | ${f1(c.latRms)} / ${f1(c.latMax)} | ${f1(c.p1Rms)} / ${f1(c.p1Max)} | ${f1(c.maxCalc)} / ${f1(c.maxFix)} | ${f1(c.endCalc)} / ${f1(c.endFix)} | ${wrong} | ${f2(c.headingErrEnd)} / ${f2(c.headingErrRms)} (${f2(c.trueGyroGapEnd)}) | ${r.maze ? c.wallMismatch : "迷路なし"} |`);
+      console.log(`| ${(r.memo || r.name).replace(/^sim-/, "")} | ${r.n}${r.full === "1" ? "(full)" : ""} | ${c.fixedRows}/${c.wallRows} (${f1(100 * c.coverage)}%) | ${f1(c.latRms)} / ${f1(c.latMax)} | ${f1(c.p1Rms)} / ${f1(c.p1Max)} | ${f1(c.alongRms)} / ${f1(c.alongMax)} | ${f1(c.maxCalc)} / ${f1(c.maxFix)} | ${f1(c.endCalc)} / ${f1(c.endFix)} | ${wrong} | ${f2(c.headingErrEnd)} / ${f2(c.headingErrRms)} (${f2(c.trueGyroGapEnd)}) | ${r.maze ? c.wallMismatch : "迷路なし"} |`);
     }
   }
   const others = results.filter((r) => !r.cmp);
@@ -302,13 +316,13 @@ function printSideBySide(names, resultsList) {
   console.log("A = " + names[0] + "\nB = " + names[1] + "\n");
   const a = resultsList[0], b = resultsList[1];
   const pair = (x, y) => (x === y ? x : `${x} → ${y}`);
-  console.log("| 場面 | 直した行/壁を使った行 A → B | 横のずれ(直した行) RMS/最大 A → B | 横のずれ(phase1 全部) 最大 A → B | 位置のずれ 最大 fix A → B | 最後の位置のずれ fix A → B | 通路の取りちがえ A / B | ジャイロの覚えちがい RMS A → B | 右のずれの見積もり B [mm] |");
-  console.log("|---|---|---|---|---|---|---|---|---|");
+  console.log("| 場面 | 直した行/壁を使った行 A → B | 横のずれ(直した行) RMS/最大 A → B | 横のずれ(phase1 全部) 最大 A → B | 前後のずれ(phase1 全部) RMS/最大 A → B | 位置のずれ 最大 fix A → B | 最後の位置のずれ fix A → B | 通路の取りちがえ A / B | ジャイロの覚えちがい RMS A → B | 右のずれの見積もり B [mm] |");
+  console.log("|---|---|---|---|---|---|---|---|---|---|");
   for (let i = 0; i < a.length; i++) {
     if (!a[i].cmp || !b[i].cmp) continue;
     const ca = a[i].cmp, cb = b[i].cmp;
     const wrong = (c) => (c.wrongCorridorAt === null ? "なし" : `あり(${c.wrongCorridorAt.toFixed(2)}s)`);
-    console.log(`| ${(a[i].memo || a[i].name).replace(/^sim-/, "")} | ${pair(`${ca.fixedRows}/${ca.wallRows}`, `${cb.fixedRows}/${cb.wallRows}`)} | ${pair(`${f1(ca.latRms)}/${f1(ca.latMax)}`, `${f1(cb.latRms)}/${f1(cb.latMax)}`)} | ${pair(f1(ca.p1Max), f1(cb.p1Max))} | ${pair(f1(ca.maxFix), f1(cb.maxFix))} | ${pair(f1(ca.endFix), f1(cb.endFix))} | ${wrong(ca)} / ${wrong(cb)} | ${pair(f2(ca.headingErrRms), f2(cb.headingErrRms))} | ${f1(b[i].biasMm)} (${b[i].biasRows ?? "-"} 行) |`);
+    console.log(`| ${(a[i].memo || a[i].name).replace(/^sim-/, "")} | ${pair(`${ca.fixedRows}/${ca.wallRows}`, `${cb.fixedRows}/${cb.wallRows}`)} | ${pair(`${f1(ca.latRms)}/${f1(ca.latMax)}`, `${f1(cb.latRms)}/${f1(cb.latMax)}`)} | ${pair(f1(ca.p1Max), f1(cb.p1Max))} | ${pair(`${f1(ca.alongRms)}/${f1(ca.alongMax)}`, `${f1(cb.alongRms)}/${f1(cb.alongMax)}`)} | ${pair(f1(ca.maxFix), f1(cb.maxFix))} | ${pair(f1(ca.endFix), f1(cb.endFix))} | ${wrong(ca)} / ${wrong(cb)} | ${pair(f2(ca.headingErrRms), f2(cb.headingErrRms))} | ${f1(b[i].biasMm)} (${b[i].biasRows ?? "-"} 行) |`);
   }
   console.log("\n正解のないログ(A → B):");
   for (let i = 0; i < a.length; i++) {
