@@ -6,7 +6,8 @@
  *   1. 左タイヤでモード、右タイヤで No. を選ぶ。スイッチで決定する
  *   2. スタート待ち（前センサに手をかざして離すと、1 秒後に始まる。スイッチで 1 に戻る）。
  *      センサ値の表示（モード5 No.1）と壁までの距離の表示（No.3）は、前センサの値を見たいので、スタート待ちをせずにすぐ始める。
- *      会場ごとの合わせと元に戻す（モード7 No.2〜4）も、スタート待ちをしない
+ *      モード7（出力と設定）も、どの No. もスタート待ちをしない（動かないので。会場で手をかざす手間を減らすため、
+ *      2026-12-15 にログ出力・大会の迷路の大きさ・ゴールの位置・迷路呼び出しもやめた。前から No.2〜4 はしていなかった）
  *   3. 選んだモードを走らせる。終わったら、同じモード・No. のまま 1 に戻る
  *      （最後まで走れたら「うまくいった」、フェイルセーフならスイッチで解除するまで待ち、道がなくなったら「できなかった」を出す）
  *   1 に戻るときは、どの道からでも（スタート待ちで取り消したとき、センサ値の表示を終えたとき、走り終わったとき、
@@ -63,6 +64,7 @@
  *   モード6 No.6     長い直進（16 区画 1360mm を、横の壁に沿う補正を入れて走って止まる。タイヤの直径を合わせる。2026-11-21）
  *   モード6 No.7     ジャイロの倍率を測る（手で 10 回転させて、スイッチを押す。2026-12-07）。
  *                    回したあいだの左右のタイヤの距離と、そこから求めたトレッド幅も出す（2026-12-08）
+ *   （モード7 は、どの No. も決定するとすぐ始まる。スタート待ちをしない。2026-12-15）
  *   モード7 No.1     ログ出力（迷路と走行ログを PC へ出す。調整の結果は、最後に走らせた動きが調整の動きのときだけ出る。2026-12-14）
  *   モード7 No.2     倍率合わせ（区画の境目で測って、感度の倍率を Flash に保存する。置いた位置がずれないように、
  *                    スタート待ちをせず、決定してから 2 秒後に測る）
@@ -309,8 +311,14 @@ static void input_goal(void)
    * （2×2 のゴールが、大会の迷路からはみ出さないように。前は 16×16 でも 30 まで入れられ、0 から 1 段戻すと 30 になった。2026-12-14） */
   int value_max_x = goal_get_contest_size() - GOAL_WIDTH;
   int value_max_y = goal_get_contest_size() - GOAL_HEIGHT;
+  bool first_time = true;
   while (true) {
-    ui_blink_all(1);  /* x の入力 */
+    /* x の入力の合図（1 回の点滅）。最初は、決定の合図（select_mode() の 1 回の点滅）が、そのまま x の入力の合図になるので
+     * 点滅させない（モード7 はスタート待ちをしないので、続けて点滅させると 2 回に見え、y の入力の合図と同じになるため。2026-12-15） */
+    if (!first_time) {
+      ui_blink_all(1);  /* 使えない位置を入れて、x の入力に戻ったとき */
+    }
+    first_time = false;
     int goal_x = input_goal_value(start_value(goal_get_x(), value_max_x), value_max_x);
     ui_blink_all(2);  /* y の入力 */
     int goal_y = input_goal_value(start_value(goal_get_y(), value_max_y), value_max_y);
@@ -332,7 +340,8 @@ static void input_goal(void)
  * 右タイヤを前に回すと 32、後ろに回すと 16 になる。32 なら LED2、16 なら LED3 が点く。スイッチで決める */
 static void input_contest_size(void)
 {
-  ui_blink_all(1);
+  /* 決定の合図（select_mode() の 1 回の点滅）のすぐあとに、大きさの入力になる（ここでも点滅させると 2 回に見えるので、
+   * 点滅させない。モード7 はスタート待ちをしないため。2026-12-15） */
   int contest_size = goal_get_contest_size();
   ui_forget_tire_rotation();
   while (true) {
@@ -369,10 +378,17 @@ static void load_maze(void)
   }
 }
 
-/* 出力と設定（No.1 ログ出力、No.13 大会の迷路の大きさ、No.14 ゴールの位置、No.15 迷路呼び出し。No.2〜4 はスタート待ちをしないので mode_run_once() で呼ぶ） */
+/* 出力と設定（モード7。No.1 ログ出力、No.2 倍率合わせ、No.3 壁制御の目標、No.4 元に戻す、No.13 大会の迷路の大きさ、
+ * No.14 ゴールの位置、No.15 迷路呼び出し）。どれもスタート待ちをせずに、mode_run_once() から呼ぶ */
 static void run_setting(int number)
 {
-  if (number == 1) {
+  if (number == 2) {
+    venue_measure_scale_run();  /* 置いた位置がずれないように、手をかざさない（決定して 2 秒後に測る） */
+  } else if (number == 3) {
+    venue_measure_reference_run();  /* 同じ */
+  } else if (number == 4) {
+    venue_reset_run();
+  } else if (number == 1) {
     adjust_print_last_result();  /* 最後に走らせた調整の動きの結果（走ったときはケーブルを挿していないので、ここで出す） */
     sensor_record_print();       /* 最後に測ったセンサ値の記録（モード5 No.2） */
     venue_print();               /* 今の会場ごとの感度の倍率と、壁制御の目標（モード7 No.2・3） */
@@ -396,10 +412,9 @@ static void run_selected(void)
 {
   /* 前に走らせた調整の動きの結果を消す（2026-12-14）。消さないと、ログ出力（モード7 No.1）で、
    * あとで走らせた動き（探索・ターンのテストなど）の走行ログといっしょに、前の結果が出てしまう。
-   * 結果を出す動き（直進のテストなど）は、走り終わったときに結果を入れ直す。モード7 は走らない（ログ出力もここ）ので消さない */
-  if (s_mode != 7) {
-    adjust_forget_last_result();
-  }
+   * 結果を出す動き（直進のテストなど）は、走り終わったときに結果を入れ直す。
+   * モード7（ログ出力など）は、ここを通らない（mode_run_once() から直接呼ぶ）ので消えない */
+  adjust_forget_last_result();
 
   if (s_mode == 0) {
     run_explore(s_number);
@@ -437,8 +452,6 @@ static void run_selected(void)
     adjust_straight_long();
   } else if (s_mode == 6 && s_number == 7) {
     adjust_gyro_scale();
-  } else if (s_mode == 7) {
-    run_setting(s_number);
   }
 }
 
@@ -455,12 +468,8 @@ void mode_run_once(void)
     sensor_view_run();  /* スタート待ちをしない */
   } else if (s_mode == 5 && s_number == 3) {
     sensor_view_distance_run();  /* スタート待ちをしない（前センサの値を見たいので） */
-  } else if (s_mode == 7 && s_number == 2) {
-    venue_measure_scale_run();  /* スタート待ちをしない（手をかざすと、置いた位置がずれやすい） */
-  } else if (s_mode == 7 && s_number == 3) {
-    venue_measure_reference_run();  /* 同じ */
-  } else if (s_mode == 7 && s_number == 4) {
-    venue_reset_run();  /* スタート待ちをしない（動かないので） */
+  } else if (s_mode == 7) {
+    run_setting(s_number);  /* 出力と設定は、どの No. もスタート待ちをしない（動かないので。2026-12-15） */
   } else if (ui_wait_start(s_mode, s_number)) {
     run_selected();
   }
