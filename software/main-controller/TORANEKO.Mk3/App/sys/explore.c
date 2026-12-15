@@ -484,7 +484,7 @@ static explore_result_t finish_early(explore_result_t result)
 {
   if (result == EXPLORE_RESULT_FAILSAFE) {
     maze_map_undo_recent_cells();
-    flash_save_maze();
+    flash_save_maze();  /* 保存できなくても、フェイルセーフの表示を出すので、結果はそのまま */
   }
   if (result == EXPLORE_RESULT_NO_ROUTE) {
     maze_map_undo_recent_cells();
@@ -499,7 +499,10 @@ static explore_result_t finish_done(void)
   if (failsafe_is_stopped()) {
     return finish_early(EXPLORE_RESULT_FAILSAFE);  /* 止まる途中でぶつかった */
   }
-  flash_save_maze();  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  if (!flash_save_maze()) {
+    return EXPLORE_RESULT_SAVE_FAILED;
+  }
   return EXPLORE_RESULT_DONE;
 }
 
@@ -521,11 +524,14 @@ static explore_result_t finish_at_start(void)
     if (failsafe_is_stopped()) {
       /* 下がる途中で止まった（「うまくいった」にしない）。壁はスタート区画に着く前に見たものなので、
        * finish_early() のように最後の 5 区画を戻さず、そのまま保存する */
-      flash_save_maze();
+      flash_save_maze();  /* 保存できなくても、フェイルセーフの表示を出すので、結果はそのまま */
       return EXPLORE_RESULT_FAILSAFE;
     }
   }
-  flash_save_maze();  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  /* 止まったあとはモーターの出力が 0 なので、CPU が止まっても動かない（run.h） */
+  if (!flash_save_maze()) {
+    return EXPLORE_RESULT_SAVE_FAILED;
+  }
   return EXPLORE_RESULT_DONE;
 }
 

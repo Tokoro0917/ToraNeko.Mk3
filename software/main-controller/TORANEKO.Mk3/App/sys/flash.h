@@ -2,7 +2,7 @@
  * flash.h
  * 迷路とゴールの位置、会場ごとの感度の倍率と壁制御の目標、大会の迷路の大きさを Flash に保存する・読み込む（決めたことは MODES.md の 5、書く形は flash.c の先頭）
  *
- *   flash_save_maze()   今の迷路（maze_map）を保存する
+ *   flash_save_maze()   今の迷路（maze_map）を保存する。消す・書くのが全部うまくいったら true（2026-12-15）
  *   flash_load_maze()   保存した迷路を、今の迷路（maze_map）に戻す。保存した迷路がない・壊れているときは false
  *   flash_save_goal()   ゴールの位置（左下の区画）を保存する
  *   flash_load_goal()   保存したゴールの位置を goal_x、goal_y に入れる。保存したことがない・壊れているときは false
@@ -32,7 +32,7 @@
 
 #include "ctrl/wall_ctrl.h"
 
-void flash_save_maze(void);
+bool flash_save_maze(void);
 bool flash_load_maze(void);
 bool flash_save_goal(int goal_x, int goal_y);
 bool flash_load_goal(int *goal_x, int *goal_y);

@@ -2227,14 +2227,15 @@ bool failsafe_is_stopped(void)
   return s_sim_failsafe;
 }
 
-/* 迷路の保存：止まっているかを調べ、保存した回数を数えて、地図を写しておく */
-void flash_save_maze(void)
+/* 迷路の保存：止まっているかを調べ、保存した回数を数えて、地図を写しておく。いつもうまくいく（true） */
+bool flash_save_maze(void)
 {
   if (!s_sim_stopped) {
     sim_error("走っているあいだに Flash に保存した");
   }
   s_sim_save_count = s_sim_save_count + 1;
   copy_map(&s_sim_flash);
+  return true;
 }
 
 /* 全部の壁を知っているときの最短経路のコスト（未知壁探索の目標） */

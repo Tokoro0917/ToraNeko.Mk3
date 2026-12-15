@@ -722,6 +722,14 @@ static void test_contest_size(void)
   check(!flash_save_contest_size(32), "消すのに失敗したら、大会の大きさの保存も false を返す");
   s_erase_fails = false;
   check(flash_save_contest_size(32), "消せれば、保存は true を返す");
+
+  /* 迷路の保存も、消すのに失敗したら false を返す（探索が「できなかった」を出す。2026-12-15） */
+  reset_flash();
+  make_random_maze();
+  s_erase_fails = true;
+  check(!flash_save_maze(), "消すのに失敗したら、迷路の保存は false を返す");
+  s_erase_fails = false;
+  check(flash_save_maze(), "消せれば、迷路の保存は true を返す");
 }
 
 /* ---------------------------------------------------------------------------

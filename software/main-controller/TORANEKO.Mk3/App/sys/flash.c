@@ -178,8 +178,9 @@ static void write_cell(int x, int y)
 }
 
 /* 今の迷路（maze_map）を保存する。消してから書くので、前に保存した迷路は消える。
+ * 消す・書くのが全部うまくいったら true、失敗したら false（2026-12-15。呼ぶ側〈sys/explore.c〉が「できなかった」を出す）。
  * 消しているあいだ（約 1〜2 秒）は CPU が止まるので、モーターを止めているときだけ呼ぶ */
-void flash_save_maze(void)
+bool flash_save_maze(void)
 {
   show_saving(true);
   start_writing(FLASH_AREA_MAZE);
@@ -190,8 +191,9 @@ void flash_save_maze(void)
       write_cell(x, y);
     }
   }
-  finish_writing();
+  bool ok = finish_writing();
   show_saving(false);
+  return ok;
 }
 
 /* 保存した迷路が使えるか（目印、大きさ、確かめの数が合うか）を調べる。読むだけで、迷路は変えない */

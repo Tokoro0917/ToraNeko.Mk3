@@ -1004,6 +1004,20 @@ static void test_no_route(void)
   check_leds_at(s_explore_time_ms + 40, "1100011", "外側の 4 個が点く");
   check_leds_at(s_explore_time_ms + 120, "0000000", "速く点滅する（消えたところ）");
   check(s_failsafe_clear_count == 0, "フェイルセーフの解除はしない");
+
+  printf("[5] 探索で迷路を Flash に保存できなかったとき（2026-12-15）\n");
+  reset_world();
+  mode_init();
+  s_explore_result = EXPLORE_RESULT_SAVE_FAILED;
+
+  rotate_right_at(100, 1);
+  press_switch_at(500);
+  hand_at(1500, 500);
+  mode_run_once();
+
+  check_leds_at(s_explore_time_ms + 40, "1100011", "「できなかった」：外側の 4 個が点く");
+  check_leds_at(s_explore_time_ms + 120, "0000000", "速く点滅する（消えたところ）");
+  check(s_failsafe_clear_count == 0, "フェイルセーフの解除はしない");
 }
 
 /* 最短走行（モード1）は、スタート待ちのあとに、選んだ No. と今のゴールで走る */
