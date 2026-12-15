@@ -76,6 +76,7 @@
  *   目標の速さ   = −距離のずれ [mm] × ALIGN_SPEED_GAIN（近すぎれば下がる）
  *   目標の角速度 =  向きのずれ [mm] × ALIGN_OMEGA_GAIN（右を向いていれば左へ回す）
  * （2026-12-16 から、ずれはセンサの値ではなく mm。いつ終わるかは ctrl/run.c の run_front_align() が決める）
+ * 目標は、ずれから求めた値へ一気には変えず、ALIGN_ACCEL_MM_S2・ALIGN_ALPHA_DEG_S2 の分ずつ近づける（2026-12-16。動きが荒かったため）。
  * あとは、いつもと同じように速さと角速度の制御で電圧を決める。
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
@@ -303,6 +304,8 @@ void control_set_front_align(bool on)
 {
   /* 割り込みが使う前に、始めた位置を書いておく（そのあとで「合わせている」にする） */
   s_align_start_mm = odometry_get_distance_mm();
+  s_align_speed_mm_s = 0.0f;   /* 止まっているところから、少しずつ目標を上げる（update_align_target()） */
+  s_align_omega_deg_s = 0.0f;
   s_front_align = on;
 }
 
@@ -332,14 +335,29 @@ static float limit_align_distance(float speed_mm_s)
   return speed_mm_s;
 }
 
-/* 前壁合わせの、目標の速さと角速度を、前の壁からのずれで決める */
+/* current を goal へ近づける。1 回に動かすのは max_step まで（目標を少しずつ変えるのに使う） */
+static float move_toward(float current, float goal, float max_step)
+{
+  if (goal > current + max_step) {
+    return current + max_step;
+  }
+  if (goal < current - max_step) {
+    return current - max_step;
+  }
+  return goal;
+}
+
+/* 前壁合わせの、目標の速さと角速度を、前の壁からのずれで決める。
+ * ずれから求めた値へ、1 周期に ALIGN_ACCEL_MM_S2・ALIGN_ALPHA_DEG_S2 の分だけ近づける（急に変えると、動きが荒くなるため） */
 static void update_align_target(void)
 {
   float speed_mm_s = -wall_ctrl_get_front_distance_error() * ALIGN_SPEED_GAIN;
   float omega_deg_s = wall_ctrl_get_front_angle_error() * ALIGN_OMEGA_GAIN;
   speed_mm_s = limit_value(speed_mm_s, ALIGN_SPEED_LIMIT_MM_S);
-  s_align_speed_mm_s = limit_align_distance(speed_mm_s);
-  s_align_omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
+  speed_mm_s = limit_align_distance(speed_mm_s);
+  omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
+  s_align_speed_mm_s = move_toward(s_align_speed_mm_s, speed_mm_s, ALIGN_ACCEL_MM_S2 * CTRL_PERIOD_S);
+  s_align_omega_deg_s = move_toward(s_align_omega_deg_s, omega_deg_s, ALIGN_ALPHA_DEG_S2 * CTRL_PERIOD_S);
 }
 
 /* 今の目標の速さ [mm/s]（前壁合わせのあいだは、前の壁で決めた値） */
