@@ -441,9 +441,10 @@ void sensor_view_run(void)
   s_sensor_view_time_ms = s_now_ms;
 }
 
-/* 会場で合わせるもの（モード7 No.3〜5。sys/venue.c）：測らずに、呼ばれた回数を覚える */
+/* 会場で合わせるもの（モード7 No.2〜5。sys/venue.c）：測らずに、呼ばれた回数を覚える */
 static int s_scale_measure_count = 0;
 static int s_reference_measure_count = 0;
+static int s_front_reference_measure_count = 0;
 static int s_venue_reset_count = 0;
 static int s_venue_print_count = 0;
 void venue_init(void)
@@ -460,6 +461,10 @@ void venue_measure_reference_run(void)
 void venue_reset_run(void)
 {
   s_venue_reset_count = s_venue_reset_count + 1;
+}
+void venue_measure_front_reference_run(void)
+{
+  s_front_reference_measure_count = s_front_reference_measure_count + 1;
 }
 void venue_print(void)
 {
@@ -908,17 +913,18 @@ static void test_wrap(void)
   mode_init();
 
   rotate_left_at(100, -1);    /* モード7 */
-  rotate_right_at(100, 5);    /* No.5 */
-  press_switch_at(500);       /* モード7・No.5 は何もない：決定しない（2026-11-11 にモード7 を並べ直したので、No.7 から変えた） */
-  rotate_right_at(1000, -6);  /* No.5 - 6 = -1 → 一周して No.15（迷路呼び出し） */
+  rotate_right_at(100, 6);    /* No.6 */
+  press_switch_at(500);       /* モード7・No.6 は何もない：決定しない（2026-11-11 にモード7 を並べ直したので No.7 から No.5 に、
+                               * 2026-12-15 に No.5 に前壁合わせの目標を足したので No.6 に変えた） */
+  rotate_right_at(1000, -7);  /* No.6 - 7 = -1 → 一周して No.15（迷路呼び出し） */
   press_switch_at(1500);
   hand_at(2500, 500);
   mode_run_once();
 
-  check_leds_at(300, "0111101", "モード7・No.5 は LED2〜5 と LED7 が点く");
+  check_leds_at(300, "0111110", "モード7・No.6 は LED2〜6 が点く");
   check_leds_at(1200, "1111111", "モード7・No.15 は全部点く");
   check(mode_get_mode() == 7 && mode_get_number() == 15, "モード7・No.15 になる");
-  check(s_flash_maze_load_count == 1, "迷路呼び出しが 1 回だけ呼ばれる（No.5 では決定しない）");
+  check(s_flash_maze_load_count == 1, "迷路呼び出しが 1 回だけ呼ばれる（No.6 では決定しない）");
 }
 
 /* 前センサの手は、3 回続けて（0.03 秒）読んだときだけ「かざした」とみなす。短く触れただけでは始まらない */
@@ -1154,9 +1160,21 @@ static void test_turn_test(void)
   mode_run_once();
   check(s_venue_reset_count == 1 && s_scale_measure_count == 1 && s_reference_measure_count == 1,
         "モード7 No.4 で、元に戻すが 1 回呼ばれる（測るほうは呼ばれない）");
-  check(mode_has_action(7, 1) && mode_has_action(7, 4) && !mode_has_action(7, 5) && !mode_has_action(7, 12)
+
+  /* 前壁合わせの目標（モード7 No.5。2026-12-15）も、スタート待ちをせずにすぐ始まる */
+  reset_world();
+  mode_init();
+  s_front_reference_measure_count = 0;
+  rotate_left_at(100, 7);    /* モード7 */
+  rotate_right_at(100, 5);   /* No.5 */
+  press_switch_at(500);      /* 決定（手はかざさない） */
+  mode_run_once();
+  check(s_front_reference_measure_count == 1 && s_reference_measure_count == 1 && s_scale_measure_count == 1
+        && s_venue_reset_count == 1,
+        "モード7 No.5 で、前壁合わせの目標が、手をかざさなくても 1 回呼ばれる（ほかは呼ばれない）");
+  check(mode_has_action(7, 1) && mode_has_action(7, 5) && !mode_has_action(7, 6) && !mode_has_action(7, 12)
         && mode_has_action(7, 13) && mode_has_action(7, 14) && mode_has_action(7, 15),
-        "モード7 は No.1〜4 と No.13〜15 だけ決定できる（No.13 の大会の大きさは 2026-12-14 に足した）");
+        "モード7 は No.1〜5 と No.13〜15 だけ決定できる（No.13 は 2026-12-14、No.5 は 2026-12-15 に足した）");
 
   /* 吸引 ON（モード6 No.3）も、スタート待ちのあとに始まる */
   reset_world();
