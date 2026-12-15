@@ -8,8 +8,9 @@
  *        フィードフォワード：目標の速さ × FF_SPEED + 目標の加速度 × FF_ACCEL（+ 摩擦の分）
  *        フィードバック    ：速さのずれ × SPEED_KP + 位置のずれ × SPEED_KI
  *   3. 向きの分の電圧を決める（直進のときは目標の角速度 0、その場旋回・スラロームのときは ctrl/trajectory.c の目標の角速度）
- *        フィードフォワード：目標の角速度・角加速度を、タイヤ 1 つの速さ・加速度に直して、2 と同じ係数をかける
- *                            （角速度 [rad/s] × トレッド幅の半分 = タイヤ 1 つの速さ [mm/s]）
+ *        フィードフォワード：目標の角速度 × FF_TURN + 目標の角加速度 × FF_TURN_ACCEL（その場旋回では + 摩擦の分）
+ *                            （2026-12-14 までは、トレッド幅 25mm でタイヤ 1 つの速さ・加速度に直して、2 と同じ係数をかけていた。
+ *                            トレッド幅と FF_ACCEL を直してもターンが変わらないように、同じ値を config/ctrl_gains.h に分けた）
  *        フィードバック    ：角速度のずれ × OMEGA_KP + 角度のずれ × ANGLE_KI
  *        角度のずれ ＝ 目標の向き − ジャイロの角度（下の「目標の向き」）
  *      横の壁に沿って走る補正が入っているときは、直進中の目標の角速度に、横の壁からのずれで決めた分を足す
@@ -107,8 +108,6 @@
 #include "drv/wall.h"
 #include "sys/failsafe.h"
 #include "sys/log.h"
-
-#define DEG_TO_RAD (3.14159265f / 180.0f)  /* 度をラジアンに直すときにかける数 */
 
 /* 割り込みの中で書き換える（volatile の理由は sys/scheduler.c の先頭のコメント） */
 static volatile bool s_running = false;
@@ -581,17 +580,16 @@ static float turn_voltage(void)
   s_angle_error_deg = s_target_heading_deg - imu_get_angle_deg();
   float omega_error_deg_s = omega_with_correction_deg_s - imu_get_gyro_z_dps();
 
-  /* 目標の角速度・角加速度で回るときの、タイヤ 1 つの速さ [mm/s]・加速度 [mm/s²] */
-  float wheel_speed_mm_s = target_deg_s * DEG_TO_RAD * (TREAD_MM / 2.0f);
-  float wheel_accel_mm_s2 = target_alpha_deg_s2() * DEG_TO_RAD * (TREAD_MM / 2.0f);
-  float feedforward_v = wheel_speed_mm_s * FF_SPEED_V_PER_MM_S
-                      + wheel_accel_mm_s2 * FF_ACCEL_V_PER_MM_S2;
+  /* 目標の角速度・角加速度に、そのまま係数をかける（config/ctrl_gains.h の FF_TURN_V_PER_DEG_S・FF_TURN_ACCEL_V_PER_DEG_S2。
+   * 2026-12-14 までの「トレッド幅 25mm でタイヤの速さ・加速度に直して FF_SPEED・FF_ACCEL をかける」と同じ値） */
+  float feedforward_v = target_deg_s * FF_TURN_V_PER_DEG_S
+                      + target_alpha_deg_s2() * FF_TURN_ACCEL_V_PER_DEG_S2;
   /* 摩擦の分は、その場旋回のときだけ足す（左右のタイヤが逆に回り、床をこするので摩擦が大きい）。
    * スラロームでは左右とも前に回っていて、摩擦の分は前に進む分（forward_voltage）に入っている */
   /* 前壁合わせのあいだは足さない（目標の動きは止まっていて、trajectory_get_kind() は前の動き〈その場旋回など〉のまま残っているため。
    * 2026-12-13 の見直し。logs/20261110-203956_log.txt の t=3.58〜4.06 秒で、volt_L と volt_R が逆向きに ±0.2〜0.4V 行き来していた） */
   if (trajectory_get_kind() == TRAJECTORY_PIVOT && !s_front_align) {
-    feedforward_v = feedforward_v + friction_voltage(wheel_speed_mm_s, FF_TURN_FRICTION_V);
+    feedforward_v = feedforward_v + friction_voltage(target_deg_s, FF_TURN_FRICTION_V);  /* 向き（+ か - か）だけを見る */
   }
   /* 吸引しながらスラロームで曲がるときは、タイヤが横にこすれる分を足す（config/ctrl_gains.h の FF_SUCTION_SLALOM_V_PER_DEG_S） */
   if (trajectory_get_kind() == TRAJECTORY_SLALOM && fan_get_voltage() > 0.0f) {

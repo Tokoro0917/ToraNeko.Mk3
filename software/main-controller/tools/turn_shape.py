@@ -8,9 +8,6 @@ ToraNeko のハーフの迷路と、ToraNeko で測った値に作り直した�
 ■ 使い方(software/main-controller で)
     python3 tools/turn_shape.py                 今の組 1〜3 を調べ、ターンごとのいちばん速い速さを出す
     python3 tools/turn_shape.py --use 0.6       滑り始めの 6 割まで(滑りを気にしない目安)で調べる
-    python3 tools/turn_shape.py --ff-accel 0.000096   FF_ACCEL_V_PER_MM_S2 を測り直した値にして調べる
-    python3 tools/turn_shape.py --tread 36       トレッド幅を 36mm にして調べる(配置図のホイールの位置からは約 35.9mm。
-                                                  robot_params.h の TREAD_MM のコメント。外側の電圧が約 15% 上がる)
     python3 tools/turn_shape.py --alpha-scale 2  角加速度を今の決まりの 2 倍にした形で調べる(曲がり始めが短くなり、
                                                 最高角速度と横の加速度が下がる。そのぶん曲がり始めの電圧が増える)
 
@@ -29,7 +26,7 @@ ToraNeko のハーフの迷路と、ToraNeko で測った値に作り直した�
       (README.md「機体の速さと電流の見込み」。吸引の力は 2026-11-10 に測った 5V 130g、6V 150g、7V 170g。
        大会〈2026-11-22〉で、きついターンを滑り始めの見込みの 96〜105% で走ったら、大回り 180° で外に約 14mm ふくらんだ)
   (2) 電圧が足りるか: 曲がり始めの終わり(角加速度も角速度もいちばん大きい所)で、外側のモーターにかける電圧
-        = タイヤの速さ × FF_SPEED_V_PER_MM_S + タイヤの加速度 × FF_ACCEL_V_PER_MM_S2
+        = 前に進む速さ × FF_SPEED_V_PER_MM_S + 角速度 × FF_TURN_V_PER_DEG_S + 角加速度 × FF_TURN_ACCEL_V_PER_DEG_S2
           + 摩擦の分(FF_FRICTION_V + FF_SUCTION_FRICTION_V)+ 角速度 × FF_SUCTION_SLALOM_V_PER_DEG_S
       (ctrl/control.c の向きの分のフィードフォワードと同じ式)が、ACCEL_LIMIT_VOLTAGE_V(4.8V。上限 6.0V の 8 割)に収まるか
   電流は、(電圧 − 逆起電力)÷ モーターの抵抗 4.6Ω(README.md の見積もり)で出す。MP6551 の 5A には遠い。
@@ -48,9 +45,9 @@ BIG180_WIDTH_MM = 90.0 + 8.0    # 90 + BIG180_WIDTH_ADJUST_MM
 BIG180_STRAIGHT_MM = 3.0        # BIG180_PRE_MM・BIG180_POST_MM
 
 # ---- 機体の値(config/robot_params.h、config/ctrl_gains.h、drv/motor.c) ----
-TREAD_MM = 25.0                 # 配置図のホイールの位置からは約 35.9mm(robot_params.h のコメント。測ってから直す)
 FF_SPEED_V_PER_MM_S = 0.000845
-FF_ACCEL_V_PER_MM_S2 = 0.00007            # 見積もりの値(ログからは約 0.000096。README.md「やりたいこと」)
+FF_TURN_V_PER_DEG_S = 0.00018435          # ターンの角速度の分(2026-12-15 に ctrl_gains.h に分けた。トレッド幅 25mm で計算していた値と同じ)
+FF_TURN_ACCEL_V_PER_DEG_S2 = 0.000015272  # ターンの角加速度の分(同じく、25mm と FF_ACCEL 0.00007 で計算していた値と同じ)
 FF_FRICTION_V = 0.15
 FF_SUCTION_FRICTION_V = 0.3
 FF_SUCTION_SLALOM_V_PER_DEG_S = 0.000175
@@ -168,22 +165,20 @@ def solve_shape(angle_deg, left_mm, fwd_mm, speed_mm_s, alpha_deg_s2):
     return high, pre, post
 
 
-def outer_motor(speed_mm_s, omega_deg_s, alpha_deg_s2, suction_v, ff_accel):
+def outer_motor(speed_mm_s, omega_deg_s, alpha_deg_s2, suction_v):
     """曲がり始めの終わりで、外側のモーターにかける電圧 [V] と、流れる電流 [A]"""
-    wheel_speed_mm_s = speed_mm_s + omega_deg_s * D2R * TREAD_MM / 2
-    wheel_accel_mm_s2 = alpha_deg_s2 * D2R * TREAD_MM / 2
     friction_v = FF_FRICTION_V
     slalom_v = 0.0
     if suction_v > 0:
         friction_v = friction_v + FF_SUCTION_FRICTION_V
         slalom_v = omega_deg_s * FF_SUCTION_SLALOM_V_PER_DEG_S
-    back_emf_v = wheel_speed_mm_s * FF_SPEED_V_PER_MM_S
-    voltage_v = back_emf_v + wheel_accel_mm_s2 * ff_accel + friction_v + slalom_v
+    back_emf_v = speed_mm_s * FF_SPEED_V_PER_MM_S + omega_deg_s * FF_TURN_V_PER_DEG_S
+    voltage_v = back_emf_v + alpha_deg_s2 * FF_TURN_ACCEL_V_PER_DEG_S2 + friction_v + slalom_v
     current_a = (voltage_v - back_emf_v) / MOTOR_R_OHM
     return voltage_v, current_a
 
 
-def check(turn, speed_mm_s, suction_v, use, ff_accel, alpha_scale):
+def check(turn, speed_mm_s, suction_v, use, alpha_scale):
     """速さ speed_mm_s で曲がるときの形と、決まりに収まるか。形が作れなければ None"""
     name, angle_deg, left_mm, fwd_mm = turn
     alpha = alpha_same_shape(speed_mm_s) * alpha_scale
@@ -193,7 +188,7 @@ def check(turn, speed_mm_s, suction_v, use, ff_accel, alpha_scale):
     omega, pre, post = shape
     lateral = speed_mm_s * omega * D2R
     slip = slip_accel(suction_v)
-    voltage, current = outer_motor(speed_mm_s, omega, alpha, suction_v, ff_accel)
+    voltage, current = outer_motor(speed_mm_s, omega, alpha, suction_v)
     result = 'OK'
     if lateral > slip * use:
         result = '× 滑る'
@@ -206,12 +201,12 @@ def check(turn, speed_mm_s, suction_v, use, ff_accel, alpha_scale):
                 slip_percent=lateral / slip * 100, voltage=voltage, current=current, result=result)
 
 
-def max_speed(turn, suction_v, use, ff_accel, alpha_scale):
+def max_speed(turn, suction_v, use, alpha_scale):
     """決まりに収まって曲がれるいちばん速い速さ [mm/s](25mm/s 刻み)と、そのときの形"""
     speed = 300.0
     last = None
     while speed < 4000.0:
-        row = check(turn, speed, suction_v, use, ff_accel, alpha_scale)
+        row = check(turn, speed, suction_v, use, alpha_scale)
         if row is None or row['result'] != 'OK':
             break
         last = (speed, row)
@@ -235,14 +230,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--use', type=float, default=0.8, help='滑り始める加速度のうち、使ってよい割合(0.8 = 上限の目安、0.6 = 気にしない目安)')
     parser.add_argument('--alpha-scale', type=float, default=1.0, help='角加速度を、今の決まりの何倍にするか')
-    parser.add_argument('--ff-accel', type=float, default=FF_ACCEL_V_PER_MM_S2, help='FF_ACCEL_V_PER_MM_S2 [V/(mm/s²)]')
-    parser.add_argument('--tread', type=float, default=TREAD_MM, help='トレッド幅 [mm](外側のタイヤの速さ・加速度に使う)')
     args = parser.parse_args()
-    TREAD_MM = args.tread  # outer_motor() が使う値を、--tread で置きかえる(ここはファイルの一番外なので、そのまま置きかわる)
 
     print(f'使ってよい横の加速度: 滑り始めの {args.use * 100:.0f}%(吸引 5V で {slip_accel(5.0) * args.use:.0f}、'
           f'7V で {slip_accel(7.0) * args.use:.0f} mm/s²)。外側の電圧は {ACCEL_LIMIT_VOLTAGE_V}V まで。'
-          f'FF_ACCEL_V_PER_MM_S2 = {args.ff_accel}、角加速度は今の決まりの {args.alpha_scale} 倍、トレッド幅 {TREAD_MM}mm')
+          f'角加速度は今の決まりの {args.alpha_scale} 倍')
 
     for set_name, speeds, suction_v in SETS:
         print()
@@ -251,14 +243,14 @@ if __name__ == '__main__':
         for i in range(len(TURNS)):
             turn = TURNS[i]
             speed = speeds[i]
-            print_row(turn[0], speed, check(turn, speed, suction_v, args.use, args.ff_accel, args.alpha_scale))
+            print_row(turn[0], speed, check(turn, speed, suction_v, args.use, args.alpha_scale))
 
     for suction_v in (5.0, 7.0):
         print()
         print(f'■ ターンごとの、曲がれるいちばん速い速さ(吸引 {suction_v:.0f}V、滑り始めの {args.use * 100:.0f}% まで)')
         print(HEAD)
         for turn in TURNS:
-            found = max_speed(turn, suction_v, args.use, args.ff_accel, args.alpha_scale)
+            found = max_speed(turn, suction_v, args.use, args.alpha_scale)
             if found is None:
                 print(f'{turn[0]} | 300mm/s でも収まらない')
                 continue
