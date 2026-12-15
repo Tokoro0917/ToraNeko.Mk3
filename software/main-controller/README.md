@@ -9,6 +9,7 @@ KOGUMA.MkIIl のコード（[../reference/koguma-mkiil/](../reference/koguma-mki
 - [CUBEMX_SETUP.md](CUBEMX_SETUP.md): CubeMX（`.ioc`）の設定値（ステップ0）
 - [KOGUMA_PORTING.md](KOGUMA_PORTING.md): KOGUMA のコードの棚卸し（使っている機能・使っていない機能）と、移植する／しないの判断
 - [MODES.md](MODES.md): 機体の操作（選ぶ・決める・スタート）、LED の表し方、モードの割り当て、迷路・ゴールの保存
+- [CONTEST.md](CONTEST.md): **大会の日の手順**（持ち物、会場での倍率合わせ・壁制御の目標・大きさ・ゴール、本番、困ったとき、帰ったら）
 - 下の「モード一覧」：今のファームウェアで選べるモードと No. の早見表
 
 ## モード一覧（今のファームウェアで選べるもの）
@@ -117,6 +118,7 @@ software/main-controller/
 ├── CUBEMX_SETUP.md               .ioc の設定値
 ├── KOGUMA_PORTING.md             KOGUMA コードの棚卸しと移植判断
 ├── MODES.md                      機体の操作、LED の表し方、モードの割り当て、迷路・ゴールの保存
+├── CONTEST.md                    大会の日の手順（上から順にやればよいもの。2026-12-15）
 ├── tools/viewer.html             ビューア：機体の出力をグラフ・表・迷路にし、logs/ に保存する（KOGUMA のビューアを写して直したもの）
 ├── tools/wall_table.py           logs/ のセンサ値の記録から、壁までの距離の表（ctrl/wall_dist.c）に貼る行を作る
 ├── tools/turn_fit.py             モード3 の走行ログと止まった位置のずれから、ターンの滑りの式を求め、前距離・後距離に足す分を出す
