@@ -137,3 +137,8 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 # printf で小数（%f）を出せるようにする（走行ログの出力に使う。KOGUMA_PORTING.md の B6）。
 # nano.specs（小さい printf）は、そのままだと %f を出さないので、小数を出す部分をリンクに入れさせる。Flash が約 13KB 増える（測った値：28.6KB → 42.1KB）
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -u _printf_float)
+
+# プログラムが、Flash の後ろのほうの迷路・ゴールの保存場所（0x08040000 から）に重なったら、リンクを失敗させる
+# （中身と、なぜ要るかは App/flash_size_check.ld の先頭のコメント。2026-12-15）
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/App/flash_size_check.ld)
+set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/App/flash_size_check.ld)

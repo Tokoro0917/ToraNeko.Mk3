@@ -87,11 +87,18 @@ COEFF_TEXT = {
 # 走行ログを読む
 # ======================================================================
 
+NEEDED_COLUMNS = ("t", "x", "v", "w", "angle")  # 走行ログから使う列
+
+
 def read_log(path):
-    """走行ログのファイルを読み、メモと、1 行ずつの値（t, x, v, w, angle）のリストを返す"""
+    """走行ログのファイルを読み、メモと、1 行ずつの値（t, x, v, w, angle）のリストと、使えないわけを返す。
+    使えないわけは、使えるときは空の文字列。
+    列の数が見出しと合わない行（送っている途中で切れた行など）は飛ばし、その数を返す（2026-12-15。
+    前は、そういう行があると止まったり、ずれた列の値を黙って使ったりしていた）"""
     memo = ""
     rows = []
     columns = None
+    skipped = 0
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.startswith("# memo:"):
             memo = line[len("# memo:"):].strip()
@@ -99,16 +106,27 @@ def read_log(path):
         if line.startswith("#"):
             continue
         if line.startswith("t,"):
+            if columns is not None:
+                # 見出しが 2 回目：走行ログが 2 つ以上入っていると、2 つの走りの行がつながってしまう
+                return memo, [], 0, "走行ログが 2 つ以上入っている（1 つずつのファイルにする）"
             columns = line.split(",")
+            for name in NEEDED_COLUMNS:
+                if name not in columns:
+                    return memo, [], 0, f"見出しに {name} の列がない（走行ログではないか、形が違う）"
             continue
         if columns is None or line.strip() == "":
             continue
         values = line.split(",")
+        if len(values) != len(columns):
+            skipped = skipped + 1
+            continue
         row = {}
-        for name in ("t", "x", "v", "w", "angle"):
+        for name in NEEDED_COLUMNS:
             row[name] = float(values[columns.index(name)])
         rows.append(row)
-    return memo, rows
+    if columns is None:
+        return memo, [], 0, "見出しの行（t,x,v,…）がない"
+    return memo, rows, skipped, ""
 
 
 def read_measured_offset(memo):
@@ -368,7 +386,12 @@ def load_runs(paths):
     runs = []
     print("■ 読んだ走行ログ")
     for path in paths:
-        memo, rows = read_log(path)
+        memo, rows, skipped, problem = read_log(path)
+        if problem != "":
+            print(f"  {path}: {problem}ので使わない")
+            continue
+        if skipped > 0:
+            print(f"  {path}: 列の数が見出しと合わない行が {skipped} 行あったので、その行は飛ばした")
         measured_offset = read_measured_offset(memo)
         if measured_offset is None:
             print(f"  {path}: メモに x=… y=… がないので使わない（メモ: {memo!r}）")

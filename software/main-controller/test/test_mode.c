@@ -441,9 +441,10 @@ void sensor_view_run(void)
   s_sensor_view_time_ms = s_now_ms;
 }
 
-/* 会場で合わせるもの（モード7 No.3〜5。sys/venue.c）：測らずに、呼ばれた回数を覚える */
+/* 会場で合わせるもの（モード7 No.2〜5。sys/venue.c）：測らずに、呼ばれた回数を覚える */
 static int s_scale_measure_count = 0;
 static int s_reference_measure_count = 0;
+static int s_front_reference_measure_count = 0;
 static int s_venue_reset_count = 0;
 static int s_venue_print_count = 0;
 void venue_init(void)
@@ -460,6 +461,10 @@ void venue_measure_reference_run(void)
 void venue_reset_run(void)
 {
   s_venue_reset_count = s_venue_reset_count + 1;
+}
+void venue_measure_front_reference_run(void)
+{
+  s_front_reference_measure_count = s_front_reference_measure_count + 1;
 }
 void venue_print(void)
 {
@@ -571,6 +576,15 @@ void adjust_accel_test(int number)
 {
   s_accel_test_count = s_accel_test_count + 1;
   s_accel_test_number = number;
+}
+
+/* モーターの定数を測るテスト（モード4 No.14・15）：走らずに、呼ばれた回数と No. を覚える */
+static int s_motor_test_count = 0;
+static int s_motor_test_number = 0;
+void adjust_motor_test(int number)
+{
+  s_motor_test_count = s_motor_test_count + 1;
+  s_motor_test_number = number;
 }
 
 /* 最短走行のターン（モード3）：走らずに、呼ばれた回数と No. を覚える */
@@ -899,17 +913,18 @@ static void test_wrap(void)
   mode_init();
 
   rotate_left_at(100, -1);    /* モード7 */
-  rotate_right_at(100, 5);    /* No.5 */
-  press_switch_at(500);       /* モード7・No.5 は何もない：決定しない（2026-11-11 にモード7 を並べ直したので、No.7 から変えた） */
-  rotate_right_at(1000, -6);  /* No.5 - 6 = -1 → 一周して No.15（迷路呼び出し） */
+  rotate_right_at(100, 6);    /* No.6 */
+  press_switch_at(500);       /* モード7・No.6 は何もない：決定しない（2026-11-11 にモード7 を並べ直したので No.7 から No.5 に、
+                               * 2026-12-15 に No.5 に前壁合わせの目標を足したので No.6 に変えた） */
+  rotate_right_at(1000, -7);  /* No.6 - 7 = -1 → 一周して No.15（迷路呼び出し） */
   press_switch_at(1500);
   hand_at(2500, 500);
   mode_run_once();
 
-  check_leds_at(300, "0111101", "モード7・No.5 は LED2〜5 と LED7 が点く");
+  check_leds_at(300, "0111110", "モード7・No.6 は LED2〜6 が点く");
   check_leds_at(1200, "1111111", "モード7・No.15 は全部点く");
   check(mode_get_mode() == 7 && mode_get_number() == 15, "モード7・No.15 になる");
-  check(s_flash_maze_load_count == 1, "迷路呼び出しが 1 回だけ呼ばれる（No.5 では決定しない）");
+  check(s_flash_maze_load_count == 1, "迷路呼び出しが 1 回だけ呼ばれる（No.6 では決定しない）");
 }
 
 /* 前センサの手は、3 回続けて（0.03 秒）読んだときだけ「かざした」とみなす。短く触れただけでは始まらない */
@@ -1145,9 +1160,21 @@ static void test_turn_test(void)
   mode_run_once();
   check(s_venue_reset_count == 1 && s_scale_measure_count == 1 && s_reference_measure_count == 1,
         "モード7 No.4 で、元に戻すが 1 回呼ばれる（測るほうは呼ばれない）");
-  check(mode_has_action(7, 1) && mode_has_action(7, 4) && !mode_has_action(7, 5) && !mode_has_action(7, 12)
+
+  /* 前壁合わせの目標（モード7 No.5。2026-12-15）も、スタート待ちをせずにすぐ始まる */
+  reset_world();
+  mode_init();
+  s_front_reference_measure_count = 0;
+  rotate_left_at(100, 7);    /* モード7 */
+  rotate_right_at(100, 5);   /* No.5 */
+  press_switch_at(500);      /* 決定（手はかざさない） */
+  mode_run_once();
+  check(s_front_reference_measure_count == 1 && s_reference_measure_count == 1 && s_scale_measure_count == 1
+        && s_venue_reset_count == 1,
+        "モード7 No.5 で、前壁合わせの目標が、手をかざさなくても 1 回呼ばれる（ほかは呼ばれない）");
+  check(mode_has_action(7, 1) && mode_has_action(7, 5) && !mode_has_action(7, 6) && !mode_has_action(7, 12)
         && mode_has_action(7, 13) && mode_has_action(7, 14) && mode_has_action(7, 15),
-        "モード7 は No.1〜4 と No.13〜15 だけ決定できる（No.13 の大会の大きさは 2026-12-14 に足した）");
+        "モード7 は No.1〜5 と No.13〜15 だけ決定できる（No.13 は 2026-12-14、No.5 は 2026-12-15 に足した）");
 
   /* 吸引 ON（モード6 No.3）も、スタート待ちのあとに始まる */
   reset_world();
@@ -1172,9 +1199,23 @@ static void test_turn_test(void)
   mode_run_once();
   check(s_accel_test_count == 1 && s_accel_test_number == 3, "モード4 No.3 で、加速度テストが No.3 で 1 回呼ばれる");
   check(s_suction_force_count == 0, "モード4 No.3 では、吸引の力は呼ばれない（2026-11-10 にモード6 No.4 へ移した）");
+  check(s_motor_test_count == 0, "モード4 No.3 では、モーターの定数を測るテストは呼ばれない");
   check(mode_has_action(4, 1) && mode_has_action(4, 5) && mode_has_action(4, 6) && mode_has_action(4, 13)
-        && !mode_has_action(4, 14),
-        "モード4 は No.1〜13 だけ決定できる");
+        && mode_has_action(4, 14) && mode_has_action(4, 15) && !mode_has_action(4, 0),
+        "モード4 は No.1〜15 を決定できる（No.14・15 はモーターの定数を測るテスト。2026-12-15）");
+
+  /* モード4 No.15：モーターの定数を測るテストが、スタート待ちのあとに No.15 で呼ばれる。加速度テストは呼ばれない */
+  reset_world();
+  mode_init();
+  s_accel_test_count = 0;
+  s_motor_test_count = 0;
+  rotate_left_at(100, 4);    /* モード4 */
+  rotate_right_at(100, 15);  /* No.15 */
+  press_switch_at(500);
+  hand_at(1500, 500);
+  mode_run_once();
+  check(s_motor_test_count == 1 && s_motor_test_number == 15 && s_accel_test_count == 0,
+        "モード4 No.15 で、モーターの定数を測るテストが No.15 で 1 回呼ばれ、加速度テストは呼ばれない");
 
   /* 吸引の力（モード6 No.4）も、スタート待ちのあとに始まる。加速度テストは呼ばれない */
   reset_world();
@@ -1368,14 +1409,15 @@ static void test_goal_input(void)
 
   rotate_left_at(100, -1);    /* モード7 */
   rotate_right_at(100, -2);   /* No.14 */
-  press_switch_at(1000);      /* 決定 */
-  hand_at(2000, 500);         /* スタート：3530 ms ごろから x の入力 */
+  press_switch_at(1000);      /* 決定：手をかざさなくても、すぐに x の入力になる（モード7 はスタート待ちをしない。2026-12-15） */
   rotate_right_at(5000, 13);  /* x = 7 + 13 = 20 */
   press_switch_at(7000);      /* x を決める：y の入力へ */
   rotate_right_at(9000, -4);  /* y = 7 - 4 = 3 */
   press_switch_at(11000);     /* y を決める：保存 */
   mode_run_once();
 
+  check_leds_at(1100, "1111111", "決定の合図で 1 回点滅する");
+  check_leds_at(1450, "0000111", "決定の合図の 1 回の点滅のすぐあとに、x の入力（今の 7）になる（点滅が 2 回続かない。2026-12-15）");
   check_leds_at(6000, "0010100", "x = 20 を LED3 + LED5 で出す");
   check_leds_at(10000, "0000011", "y = 3 を LED6 + LED7 で出す");
   check_leds_at(11500, "1111111", "保存できたら、全部を 1 秒点ける");
@@ -1393,8 +1435,7 @@ static void test_contest_size_input(void)
 
   rotate_left_at(100, -1);    /* モード7 */
   rotate_right_at(100, -3);   /* No.13 */
-  press_switch_at(1000);      /* 決定 */
-  hand_at(2000, 500);         /* スタート：3530 ms ごろから大きさの入力 */
+  press_switch_at(1000);      /* 決定：手をかざさなくても、すぐに大きさの入力になる（2026-12-15） */
   rotate_right_at(5000, 1);   /* 前に回す：32×32 */
   rotate_right_at(6500, 1);   /* もう一度前に回しても 32×32 のまま（入れかわらない） */
   rotate_right_at(7000, -3);  /* 後ろに回す：16×16 */
@@ -1402,6 +1443,7 @@ static void test_contest_size_input(void)
   press_switch_at(11000);     /* 決める：保存 */
   mode_run_once();
 
+  check_leds_at(1450, "0010000", "決定の合図の 1 回の点滅のすぐあとに、大きさの入力になる（点滅が 2 回続かない。2026-12-15）");
   check_leds_at(4500, "0010000", "最初は今の大きさ（16×16）を LED3 で出す");
   check_leds_at(6000, "0100000", "32×32 は LED2 で出す");
   check_leds_at(6900, "0100000", "前に 2 回回しても 32×32 のまま");
@@ -1425,8 +1467,7 @@ static void test_goal_input_16(void)
 
   rotate_left_at(100, -1);
   rotate_right_at(100, -2);    /* No.14 */
-  press_switch_at(1000);
-  hand_at(2000, 500);          /* 3530 ms ごろから x の入力 */
+  press_switch_at(1000);       /* 決定：すぐに x の入力 */
   rotate_right_at(5000, -7);   /* x = 7 - 7 = 0 */
   rotate_right_at(6000, -1);   /* 0 から 1 段戻す：14 */
   press_switch_at(7000);       /* x を決める */
@@ -1449,7 +1490,6 @@ static void test_save_failed(void)
   rotate_left_at(100, -1);
   rotate_right_at(100, -3);   /* No.13 */
   press_switch_at(1000);
-  hand_at(2000, 500);
   rotate_right_at(5000, 1);   /* 32×32 */
   press_switch_at(7000);      /* 保存：失敗する */
   mode_run_once();
@@ -1462,8 +1502,7 @@ static void test_save_failed(void)
   mode_init();
   rotate_left_at(100, -1);
   rotate_right_at(100, -2);   /* No.14 */
-  press_switch_at(1000);
-  hand_at(2000, 500);         /* 3530 ms ごろから x の入力 */
+  press_switch_at(1000);      /* 決定：すぐに x の入力 */
   press_switch_at(5000);      /* x = 7 */
   press_switch_at(7000);      /* y = 7：保存は失敗する */
   mode_run_once();
@@ -1480,8 +1519,7 @@ static void test_goal_input_invalid(void)
 
   rotate_left_at(100, -1);
   rotate_right_at(100, -2);    /* No.14 */
-  press_switch_at(2000);
-  hand_at(4000, 500);          /* x の入力は 5830 ms ごろから */
+  press_switch_at(2000);       /* 決定：すぐに x の入力 */
   rotate_right_at(8000, -7);   /* x = 0 */
   press_switch_at(10000);
   rotate_right_at(12000, -7);  /* y = 0 */
@@ -1496,7 +1534,7 @@ static void test_goal_input_invalid(void)
   check(goal_get_x() == 8 && goal_get_y() == 7, "ゴールが (8, 7) になる");
 }
 
-/* ログ出力：モード7 No.1 を選んでスタートすると、今のゴールを渡して出力を呼ぶ */
+/* ログ出力：モード7 No.1 を選んで決定すると（手はかざさない。2026-12-15）、今のゴールを渡して出力を呼ぶ */
 static void test_output(void)
 {
   printf("[6] ログ出力\n");
@@ -1507,8 +1545,7 @@ static void test_output(void)
   mode_init();
   rotate_left_at(100, -1);   /* モード7 */
   rotate_right_at(100, 1);   /* No.1 */
-  press_switch_at(500);
-  hand_at(1500, 500);
+  press_switch_at(500);      /* 決定するとすぐ始まる（手をかざさない。2026-12-15） */
   mode_run_once();
   check(s_output_count == 1, "出力を 1 回呼ぶ");
   check(s_result_print_count == 1 && s_result_print_output_count == 0, "出力の前に、調整の動きの結果を 1 回出す");
@@ -1527,8 +1564,7 @@ static void test_load_maze(void)
   s_flash_has_maze = true;
   rotate_left_at(100, -1);    /* モード7 */
   rotate_right_at(100, -1);   /* No.15 */
-  press_switch_at(500);
-  hand_at(1500, 500);
+  press_switch_at(500);      /* 決定するとすぐ始まる（手をかざさない。2026-12-15） */
   mode_run_once();
   check(s_flash_maze_load_count == 1, "迷路呼び出しで、Flash の迷路を 1 回読む");
   check_leds_at(s_now_ms - LOADING_MS - 500, "1111111", "呼び出せたら、全部を点ける");
@@ -1538,8 +1574,7 @@ static void test_load_maze(void)
   s_flash_has_maze = false;
   rotate_left_at(100, -1);    /* モード7 */
   rotate_right_at(100, -1);   /* No.15 */
-  press_switch_at(500);
-  hand_at(1500, 500);
+  press_switch_at(500);      /* 決定するとすぐ始まる（手をかざさない。2026-12-15） */
   mode_run_once();
   check(s_flash_maze_load_count == 1, "保存した迷路がなくても、Flash を読みに行く");
   check_leds_at(s_now_ms - LOADING_MS - 160 + 40, "1100011", "保存した迷路がなければ、外側の 4 個を速く点滅させる");

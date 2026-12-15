@@ -50,13 +50,15 @@ static void check(bool ok, const char *message)
 
 static int32_t s_fake_left = 1460;   /* 左の壁のセンサの値（区画のまん中の値） */
 static int32_t s_fake_right = 815;   /* 右の壁のセンサの値（区画のまん中の値） */
+static int32_t s_fake_front_left = 0;   /* 左前のセンサの値（ふだんは 0 = 前に壁はない。前壁合わせの目標のテストだけで使う） */
+static int32_t s_fake_front_right = 0;  /* 右前のセンサの値（同じ） */
 
 int32_t wall_get_a_minus_dark(int num)
 {
   if (num == 2) {
     return s_fake_right;
   }
-  return 0;  /* 左前：前に壁はない */
+  return s_fake_front_left;  /* 左前 */
 }
 
 int32_t wall_get_b_minus_dark(int num)
@@ -64,7 +66,7 @@ int32_t wall_get_b_minus_dark(int num)
   if (num == 3) {
     return s_fake_left;
   }
-  return 0;  /* 右前：前に壁はない */
+  return s_fake_front_right;  /* 右前 */
 }
 
 /* ---------------------------------------------------------------------------
@@ -321,6 +323,52 @@ static void test_wall_reference(void)
   s_fake_right = 815;
 }
 
+/* 前壁合わせの目標（区画の中心で測った値。2026-12-15）：測った値のところで、前のずれ（距離・向き）が 0 になるか */
+static void test_front_reference(void)
+{
+  printf("[0c] 前壁合わせの目標\n");
+  /* はじめは家の値（3289・3304）。家の値の位置で、ずれは 0 */
+  s_fake_front_left = 3289;
+  s_fake_front_right = 3304;
+  check(!wall_ctrl_get_front_reference().is_set, "はじめは、会場で測った前壁合わせの目標なし");
+  check(fabsf(wall_ctrl_get_front_distance_error()) < 1.0f && fabsf(wall_ctrl_get_front_angle_error()) < 1.0f,
+        "家の値の位置で、前のずれ（距離・向き）は 0");
+
+  /* 会場で、左前 3100・右前 3250 を目標にすると、そこでずれが 0 になる */
+  front_reference_t reference;
+  reference.is_set = true;
+  reference.front_left = 3100.0f;
+  reference.front_right = 3250.0f;
+  wall_ctrl_set_front_reference(reference);
+  check(wall_ctrl_get_front_distance_error() > 50.0f, "目標を低くすると、家の値の位置は「近すぎる」（+）になる");
+  s_fake_front_left = 3100;
+  s_fake_front_right = 3250;
+  check(fabsf(wall_ctrl_get_front_distance_error()) < 1.0f && fabsf(wall_ctrl_get_front_angle_error()) < 1.0f,
+        "会場で測った目標の位置で、前のずれ（距離・向き）は 0");
+
+  /* 倍率が 1 でなくても、そのままの値が目標と同じなら、ずれは 0（目標も倍率で割って比べるため） */
+  sensor_scale_t scale = wall_ctrl_get_sensor_scale();
+  scale.front_left = 0.9f;
+  scale.front_right = 1.1f;
+  wall_ctrl_set_sensor_scale(scale);
+  check(fabsf(wall_ctrl_get_front_distance_error()) < 2.0f && fabsf(wall_ctrl_get_front_angle_error()) < 3.0f,
+        "倍率を変えても、そのままの値が目標と同じなら、前のずれは 0");
+
+  /* 前の壁に近づく（両方の値が上がる）と、距離のずれは + */
+  s_fake_front_left = 3300;
+  s_fake_front_right = 3450;
+  check(wall_ctrl_get_front_distance_error() > 100.0f, "前の壁に近づくと、距離のずれは +");
+
+  /* ほかのテストのために戻す */
+  scale.front_left = 1.0f;
+  scale.front_right = 1.0f;
+  wall_ctrl_set_sensor_scale(scale);
+  reference.is_set = false;
+  wall_ctrl_set_front_reference(reference);
+  s_fake_front_left = 0;
+  s_fake_front_right = 0;
+}
+
 int main(int argc, char *argv[])
 {
   if (argc >= 2 && strcmp(argv[1], "--replay") == 0) {
@@ -329,6 +377,7 @@ int main(int argc, char *argv[])
 
   test_sensor_scale();
   test_wall_reference();
+  test_front_reference();
 
   printf("[1] 壁の値が変わらなければ、左右とも使える\n");
   reset();

@@ -1,6 +1,6 @@
 /*
  * flash.c
- * 迷路とゴールの位置、会場ごとの感度の倍率と壁制御の目標、大会の迷路の大きさを Flash に保存する・読み込む（MODES.md の 5）
+ * 迷路とゴールの位置、会場ごとの感度の倍率と壁制御の目標・前壁合わせの目標、大会の迷路の大きさを Flash に保存する・読み込む（MODES.md の 5）
  *
  * Flash を消す・書く・読むのは drv/flash_memory.c。ここは「何をどの順番で書くか」を決める。
  * HAL を使わないので、PC のテスト（test/test_flash.c）でも、そのまま動く。
@@ -19,16 +19,19 @@
  *   [7] 壁制御の目標：左のそのままの値 × 10（測っていなければ NO_REFERENCE_NUMBER）
  *   [8] 壁制御の目標：右のそのままの値 × 10（同じ）
  *   [9] 大会の迷路の大きさ（16 か 32。2026-12-14 に足した）
- *   [10] 確かめの数
+ *   [10] 前壁合わせの目標：左前のそのままの値 × 10（測っていなければ NO_REFERENCE_NUMBER。2026-12-15 に足した）
+ *   [11] 前壁合わせの目標：右前のそのままの値 × 10（同じ）
+ *   [12] 確かめの数
  *
  * - ゴールと、感度の倍率・壁制御の目標は同じ保存場所にある（Flash の空きが、この 2 つのセクタしかないため。
  *   2026-11-10 に倍率と目標を足した）。消すときはセクタごとなので、どれか 1 つを保存するときは、ほかを先に読んでおいて、
  *   一緒に書き直す（ゴールを保存しても倍率・目標は消えず、倍率・目標を保存してもゴールは消えない）。
  *   ゴールを入れたことがなく、倍率や目標だけを保存したときは、ゴールの x・y に NO_GOAL_NUMBER を書く（読むと「ゴールなし」になる）
- * - 前の形も読める：GOAL_MARK_V3（2026-12-14 より前。大会の迷路の大きさなし：[0]〜[8] は今と同じ、[9] 確かめの数）、
+ * - 前の形も読める：GOAL_MARK_V4（2026-12-15 より前。前壁合わせの目標なし：[0]〜[9] は今と同じ、[10] 確かめの数）、
+ *   GOAL_MARK_V3（2026-12-14 より前。大会の迷路の大きさなし：[0]〜[8] は今と同じ、[9] 確かめの数）、
  *   GOAL_MARK_V2（2026-11-10 の途中。目標なし：[0]〜[6] は今と同じ、[7] 確かめの数）と、
  *   GOAL_MARK_OLD（2026-11-10 より前。[0] 目印、[1] x、[2] y、[3] 確かめの数。倍率は 1、目標なし）。
- *   前の形には大会の迷路の大きさがないので、16×16 として読む
+ *   前の形には大会の迷路の大きさがないので、16×16 として読む（GOAL_MARK_V4 より前）。前壁合わせの目標は「測っていない」として読む
  *
  * - 目印：保存したことがあるかを見分ける数。一度も保存していなければ、消したままの 0xFFFFFFFF なので目印と違う
  * - 確かめの数：それより前に書いた数を全部足したもの。書いている途中で電源が切れたときなどは、
@@ -59,9 +62,10 @@
 #define GOAL_MARK_OLD 0x474F4131  /* 2026-11-10 より前の形（ゴールだけ）の目印（"GOA1" の文字コード） */
 #define GOAL_MARK_V2 0x474F4132   /* 2026-11-10 の途中の形（ゴールと倍率）の目印（"GOA2" の文字コード） */
 #define GOAL_MARK_V3 0x474F4133   /* 2026-12-14 より前の形（ゴール、倍率、壁制御の目標）の目印（"GOA3" の文字コード） */
-#define GOAL_MARK 0x474F4134      /* 今の形（ゴール、倍率、壁制御の目標、大会の迷路の大きさ）の目印（"GOA4" の文字コード。ほかと重ならない数なら何でもよい） */
-#define NO_REFERENCE_NUMBER 0xFFFFFFFF  /* 壁制御の目標を測っていないときに書く数 */
-#define REFERENCE_UNIT 10.0f      /* 壁制御の目標は、10 倍して整数で書く（小数 1 けたまで残る） */
+#define GOAL_MARK_V4 0x474F4134   /* 2026-12-15 より前の形（ゴール、倍率、壁制御の目標、大会の迷路の大きさ）の目印（"GOA4" の文字コード） */
+#define GOAL_MARK 0x474F4135      /* 今の形（ゴール、倍率、壁制御の目標、大会の迷路の大きさ、前壁合わせの目標）の目印（"GOA5" の文字コード。ほかと重ならない数なら何でもよい） */
+#define NO_REFERENCE_NUMBER 0xFFFFFFFF  /* 壁制御の目標・前壁合わせの目標を測っていないときに書く数 */
+#define REFERENCE_UNIT 10.0f      /* 壁制御の目標・前壁合わせの目標は、10 倍して整数で書く（小数 1 けたまで残る） */
 #define NO_GOAL_NUMBER 0xFFFFFFFF /* ゴールを入れたことがないときに、ゴールの x・y に書く数（迷路の外なので、読むと使わない） */
 #define SCALE_UNIT 10000.0f       /* 感度の倍率は、10000 倍して整数で書く（1.0 なら 10000。小数 4 けたまで残る） */
 #define MAZE_MARK 0x4D5A4531  /* 迷路を保存した目印（"MZE1" の文字コード） */
@@ -268,6 +272,7 @@ typedef struct {
   sensor_scale_t scale;  /* 感度の倍率（前の形で保存したものは 1） */
   wall_reference_t reference;  /* 壁制御の目標（前の形で保存したもの・測っていないものは is_set が false） */
   uint32_t contest_size;  /* 大会の迷路の大きさ（16 か 32。前の形で保存したものは 16） */
+  front_reference_t front_reference;  /* 前壁合わせの目標（前の形で保存したもの・測っていないものは is_set が false） */
 } goal_area_t;
 
 /* 感度の倍率が全部 1（直さない）のもの */
@@ -304,14 +309,24 @@ static wall_reference_t no_reference(void)
   return reference;
 }
 
-/* 壁制御の目標（センサの値）を、保存する整数に直す（10 倍して、四捨五入する） */
+/* 前壁合わせの目標を測っていない（is_set が false）もの */
+static front_reference_t no_front_reference(void)
+{
+  front_reference_t reference;
+  reference.is_set = false;
+  reference.front_left = 0.0f;
+  reference.front_right = 0.0f;
+  return reference;
+}
+
+/* 壁制御の目標・前壁合わせの目標（センサの値）を、保存する整数に直す（10 倍して、四捨五入する） */
 static uint32_t reference_to_number(float value)
 {
   uint32_t number = value * REFERENCE_UNIT + 0.5f;
   return number;
 }
 
-/* ゴールと感度の保存場所を読む。今の形（GOAL_MARK）と前の形（GOAL_MARK_V3・GOAL_MARK_V2・GOAL_MARK_OLD）のどれも読める */
+/* ゴールと感度の保存場所を読む。今の形（GOAL_MARK）と前の形（GOAL_MARK_V4・GOAL_MARK_V3・GOAL_MARK_V2・GOAL_MARK_OLD）のどれも読める */
 static goal_area_t read_goal_area(void)
 {
   goal_area_t area;
@@ -321,17 +336,18 @@ static goal_area_t read_goal_area(void)
   area.scale = scale_of_one();
   area.reference = no_reference();
   area.contest_size = CONTEST_SIZE_DEFAULT;
+  area.front_reference = no_front_reference();
 
   start_reading(FLASH_AREA_GOAL);
   uint32_t mark = read_number();
-  if (mark == GOAL_MARK || mark == GOAL_MARK_V3 || mark == GOAL_MARK_V2) {
+  if (mark == GOAL_MARK || mark == GOAL_MARK_V4 || mark == GOAL_MARK_V3 || mark == GOAL_MARK_V2) {
     area.goal_x = read_number();
     area.goal_y = read_number();
     area.scale.front_left = number_to_scale(read_number());
     area.scale.left = number_to_scale(read_number());
     area.scale.right = number_to_scale(read_number());
     area.scale.front_right = number_to_scale(read_number());
-    if (mark == GOAL_MARK || mark == GOAL_MARK_V3) {
+    if (mark == GOAL_MARK || mark == GOAL_MARK_V4 || mark == GOAL_MARK_V3) {
       uint32_t left_number = read_number();
       uint32_t right_number = read_number();
       if (left_number != NO_REFERENCE_NUMBER && right_number != NO_REFERENCE_NUMBER) {
@@ -340,8 +356,17 @@ static goal_area_t read_goal_area(void)
         area.reference.right = right_number / REFERENCE_UNIT;
       }
     }
-    if (mark == GOAL_MARK) {
+    if (mark == GOAL_MARK || mark == GOAL_MARK_V4) {
       area.contest_size = read_number();
+    }
+    if (mark == GOAL_MARK) {
+      uint32_t front_left_number = read_number();
+      uint32_t front_right_number = read_number();
+      if (front_left_number != NO_REFERENCE_NUMBER && front_right_number != NO_REFERENCE_NUMBER) {
+        area.front_reference.is_set = true;
+        area.front_reference.front_left = front_left_number / REFERENCE_UNIT;
+        area.front_reference.front_right = front_right_number / REFERENCE_UNIT;
+      }
     }
     area.is_good = check_number_matches();
   } else if (mark == GOAL_MARK_OLD) {
@@ -356,6 +381,7 @@ static goal_area_t read_goal_area(void)
     area.scale = scale_of_one();
     area.reference = no_reference();
     area.contest_size = CONTEST_SIZE_DEFAULT;
+    area.front_reference = no_front_reference();
   }
   return area;
 }
@@ -363,7 +389,7 @@ static goal_area_t read_goal_area(void)
 /* ゴールと感度の保存場所を消して、今の形で書く。変えない値は、呼ぶ側が read_goal_area() で読んだものを渡す
  * （消すと全部なくなるので、全部を書き直す）。消す・書くのが全部うまくいったら true */
 static bool write_goal_area(uint32_t goal_x, uint32_t goal_y, sensor_scale_t scale, wall_reference_t reference,
-                            uint32_t contest_size)
+                            uint32_t contest_size, front_reference_t front_reference)
 {
   show_saving(true);
   start_writing(FLASH_AREA_GOAL);
@@ -382,6 +408,13 @@ static bool write_goal_area(uint32_t goal_x, uint32_t goal_y, sensor_scale_t sca
     write_number(NO_REFERENCE_NUMBER);
   }
   write_number(contest_size);
+  if (front_reference.is_set) {
+    write_number(reference_to_number(front_reference.front_left));
+    write_number(reference_to_number(front_reference.front_right));
+  } else {
+    write_number(NO_REFERENCE_NUMBER);
+    write_number(NO_REFERENCE_NUMBER);
+  }
   bool ok = finish_writing();
   show_saving(false);
   return ok;
@@ -392,7 +425,7 @@ static bool write_goal_area(uint32_t goal_x, uint32_t goal_y, sensor_scale_t sca
 bool flash_save_goal(int goal_x, int goal_y)
 {
   goal_area_t saved = read_goal_area();
-  return write_goal_area(goal_x, goal_y, saved.scale, saved.reference, saved.contest_size);
+  return write_goal_area(goal_x, goal_y, saved.scale, saved.reference, saved.contest_size, saved.front_reference);
 }
 
 /* 保存したゴールの位置を goal_x、goal_y に入れて true。保存したことがない・壊れているときは、
@@ -417,7 +450,7 @@ bool flash_load_goal(int *goal_x, int *goal_y)
 bool flash_save_sensor_scale(sensor_scale_t scale)
 {
   goal_area_t saved = read_goal_area();
-  return write_goal_area(saved.goal_x, saved.goal_y, scale, saved.reference, saved.contest_size);
+  return write_goal_area(saved.goal_x, saved.goal_y, scale, saved.reference, saved.contest_size, saved.front_reference);
 }
 
 /* 保存した感度の倍率。保存したことがない・壊れているときや、前の形（倍率なし）のときは、全部 1 */
@@ -432,7 +465,7 @@ sensor_scale_t flash_load_sensor_scale(void)
 bool flash_save_wall_reference(wall_reference_t reference)
 {
   goal_area_t saved = read_goal_area();
-  return write_goal_area(saved.goal_x, saved.goal_y, saved.scale, reference, saved.contest_size);
+  return write_goal_area(saved.goal_x, saved.goal_y, saved.scale, reference, saved.contest_size, saved.front_reference);
 }
 
 /* 保存した壁制御の目標。保存したことがない・壊れているときや、前の形のときは、is_set が false */
@@ -442,11 +475,26 @@ wall_reference_t flash_load_wall_reference(void)
   return saved.reference;
 }
 
-/* 感度の倍率と壁制御の目標を、一度に保存する（元に戻すとき。sys/venue.c）。保存してあるゴールは消えない */
-bool flash_save_sensor_scale_and_reference(sensor_scale_t scale, wall_reference_t reference)
+/* 前壁合わせの目標（区画の中心で測った左前・右前のそのままの値）を保存する（モード7 No.5）。保存してあるゴール・倍率・壁制御の目標は消えない。
+ * 消しているあいだ（約 1〜2 秒）は CPU が止まるので、モーターを止めているときだけ呼ぶ */
+bool flash_save_front_reference(front_reference_t front_reference)
 {
   goal_area_t saved = read_goal_area();
-  return write_goal_area(saved.goal_x, saved.goal_y, scale, reference, saved.contest_size);
+  return write_goal_area(saved.goal_x, saved.goal_y, saved.scale, saved.reference, saved.contest_size, front_reference);
+}
+
+/* 保存した前壁合わせの目標。保存したことがない・壊れているときや、前の形のときは、is_set が false */
+front_reference_t flash_load_front_reference(void)
+{
+  goal_area_t saved = read_goal_area();
+  return saved.front_reference;
+}
+
+/* 感度の倍率・壁制御の目標・前壁合わせの目標を、一度に保存する（元に戻すとき。sys/venue.c）。保存してあるゴールと大会の迷路の大きさは消えない */
+bool flash_save_venue_values(sensor_scale_t scale, wall_reference_t reference, front_reference_t front_reference)
+{
+  goal_area_t saved = read_goal_area();
+  return write_goal_area(saved.goal_x, saved.goal_y, scale, reference, saved.contest_size, front_reference);
 }
 
 /* 大会の迷路の大きさ（16 か 32）を保存する（モード7 No.13）。保存してあるゴール・倍率・目標は消えない。
@@ -454,7 +502,7 @@ bool flash_save_sensor_scale_and_reference(sensor_scale_t scale, wall_reference_
 bool flash_save_contest_size(int contest_size)
 {
   goal_area_t saved = read_goal_area();
-  return write_goal_area(saved.goal_x, saved.goal_y, saved.scale, saved.reference, contest_size);
+  return write_goal_area(saved.goal_x, saved.goal_y, saved.scale, saved.reference, contest_size, saved.front_reference);
 }
 
 /* 保存した大会の迷路の大きさ（CONTEST_SIZE_16 か CONTEST_SIZE_32）。保存したことがない・壊れているときや、

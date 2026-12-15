@@ -15,6 +15,25 @@
  *   - 速さの上限は決めず、距離の半分まで加速して、残りの半分で止まる（三角の形）。
  *     いちばん速いときの速さは √(加速度 × 280mm)（4000mm/s² で 1058mm/s、21000mm/s² で 2425mm/s）
  *
+ * ■ モード4 No.14・15 モーターの定数を測る（adjust_motor_test。2026-12-15）
+ * 止まったところから、前に進む分に決めた電圧をかけたままにして（ctrl/control.c の「電圧を決めたまま進む」）、
+ * 速さの変わり方を走行ログ（1ms ごと）に取る。曲がる分（角速度の制御）はふだんどおりなので、まっすぐ進む。
+ * ログから tools/motor_fit.py で、電圧 = 速さ × FF_SPEED + 加速度 × FF_ACCEL + 摩擦 の 3 つの係数を求める
+ * （config/ctrl_gains.h の FF_SPEED_V_PER_MM_S・FF_ACCEL_V_PER_MM_S2・FF_FRICTION_V・FF_SUCTION_FRICTION_V）。
+ *   - 置き方は加速度テストと同じ（スタート区画に、お尻を後ろの壁に付ける。4 区画まっすぐの通路）
+ *   - 電圧は途中で 1 回上げる（2 段）。No.14 は吸引なしで 0.4V → 60mm 進んだら 0.6V、
+ *     No.15 は吸引ありで 0.8V → 70mm 進んだら 1.2V。
+ *     1 つの電圧だけだと、「速さ × FF_SPEED + 加速度 × FF_ACCEL」がいつも（電圧 − 摩擦）になり、3 つの係数を分けられない
+ *     （どれも同じ割合で大きくしても、同じログになる）。電圧を 2 つにすると分けられる
+ *   - かけ始めの加速度は（電圧 − 摩擦）÷ FF_ACCEL で、いちばん大きいのは No.14 が約 2500、No.15 が約 4300mm/s²。
+ *     タイヤが滑らない加速度（吸引なし 約 3600、吸引あり 約 10000mm/s²。モード4 の加速度テストの結果）より小さくした
+ *   - 150mm 進むか、1 秒たったら、そのときの速さから制御で止める（吸引なしは 2000、吸引ありは 6000mm/s²）。
+ *     計算では、No.14 は 0.31 秒で 60mm（約 275mm/s）、0.53 秒で 150mm（約 492mm/s）。
+ *     No.15 は 0.28 秒で 70mm（約 374mm/s）、0.41 秒で 150mm（約 727mm/s）。止まるまで入れて約 195〜210mm なので、
+ *     4 区画目のまん中（280mm）より手前で止まる
+ *   - 結果：モード7 No.1 の `Motor test (suction … V): step … V then … V for … ms, … mm, speed at end … mm/s` と走行ログ
+ *     （電圧を決めたままの行は phase が 0）
+ *
  * ■ モード6 No.4 吸引の力（adjust_suction_force。2026-11-10。はじめはモード4 No.3 だった）
  * 吸引の強さを 1.0V から 1V ずつ 7.0V まで上げて、1 段 5 秒ずつ回す（機体は動かない）。
  *   - 機体を台などで固定して、はかりの皿のすぐ上（タイヤと皿のあいだに紙 1 枚が通るくらい）に浮かせて置く。
@@ -106,6 +125,7 @@
 #include "sys/adjust.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "config/robot_params.h"
@@ -150,6 +170,12 @@
 #define SLALOM_LOG_INTERVAL_MS 2       /* 走行ログの間隔 [ms]（約 1.2 秒なので、1000 行に入る） */
 #define UTURN_LOG_INTERVAL_MS  3       /* 走行ログの間隔 [ms]（約 2.5 秒なので、1000 行に入る） */
 #define ALIGN_LOG_INTERVAL_MS  1       /* 走行ログの間隔 [ms]（0.5 秒） */
+
+#define MOTOR_TEST_OPEN_DISTANCE_MM  150.0f  /* 電圧を決めたまま進む距離 [mm]（これだけ進んだら止める。先頭のコメント） */
+#define MOTOR_TEST_OPEN_MAX_MS       1000    /* 電圧を決めたまま進む時間の上限 [ms]（進まなくても、これで止める） */
+#define MOTOR_TEST_STOP_ACCEL_MM_S2  2000.0f /* 吸引なしで止めるときの加速度 [mm/s²]（滑らない 約 3600 より小さく） */
+#define MOTOR_TEST_STOP_ACCEL_SUCTION_MM_S2 6000.0f  /* 吸引ありで止めるときの加速度 [mm/s²]（滑らない 約 10000 より小さく） */
+#define MOTOR_TEST_LOG_INTERVAL_MS   1       /* 走行ログの間隔 [ms]（1000 行 ＝ 1 秒。No.14 は止まって待ち終わるまで約 1.08 秒なので、最後の約 0.08 秒は残らない。電圧を決めたままの行〈約 0.53 秒〉は全部残る） */
 /* 探索の速さ・スラローム・その場旋回・前壁合わせの値は config/run_params.h（探索と同じ値を使う） */
 
 /* 最後に走らせた動きの結果（走り終わったときはケーブルを挿していないので、覚えておいて、あとで出す） */
@@ -160,11 +186,12 @@ typedef enum {
   RESULT_SLALOM,     /* スラローム */
   RESULT_ACCEL,      /* 加速度テスト（吸引あり・なし） */
   RESULT_GYRO_SCALE, /* ジャイロの倍率（モード6 No.7） */
+  RESULT_MOTOR,      /* モーターの定数を測るテスト（モード4 No.14・15） */
 } result_kind_t;
 
 typedef struct {
   result_kind_t kind;
-  float target;             /* 目標（直進は距離 [mm]、旋回は角度 [deg]、加速度テストは加速度 [mm/s²]） */
+  float target;             /* 目標（直進は距離 [mm]、旋回は角度 [deg]、加速度テストは加速度 [mm/s²]、モーターの定数を測るテストは 1 段目の電圧 [V]） */
   float moved_mm;           /* エンコーダで測った、進んだ距離 [mm] */
   float turned_deg;         /* ジャイロで測った、回った角度 [deg] */
   float position_error_mm;  /* 終わったときの位置のずれ [mm] */
@@ -173,9 +200,13 @@ typedef struct {
   float suction_v;          /* 走ったときの吸引の電圧 [V]（加速度テストだけ。吸引なしなら 0） */
   float left_moved_mm;      /* 左のタイヤだけで進んだ距離 [mm]（ジャイロの倍率だけ。トレッド幅を見る） */
   float right_moved_mm;     /* 右のタイヤだけで進んだ距離 [mm]（同じ） */
+  float second_voltage_v;   /* 2 段目の電圧 [V]（モーターの定数を測るテストだけ） */
+  float open_loop_ms;       /* 電圧を決めたまま進んだ時間 [ms]（同じ） */
+  float open_loop_mm;       /* そのあいだに進んだ距離 [mm]（同じ） */
+  float open_loop_end_mm_s; /* 電圧を決めたまま進み終わったときの速さ [mm/s]（同じ） */
 } run_result_t;
 
-static run_result_t s_result = {RESULT_NONE, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f};
+static run_result_t s_result = {RESULT_NONE, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
 /* 今の動き（直進・スラローム）が終わるまで、休まずに待つ。止まらずに次の動きへつなぐときに使う。
  * ui_wait_ms() で 10ms ずつ待つと、そのあいだに機体が 3mm（300mm/s のとき）進んでしまい、
@@ -350,6 +381,11 @@ static void print_move_result(void)
   } else if (s_result.kind == RESULT_GYRO_SCALE) {
     print_gyro_scale_result();
     return;  /* 走っていないので、位置・角度のずれは出さない */
+  } else if (s_result.kind == RESULT_MOTOR) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    printf("Motor test (suction %.1f V): step %.2f V then %.2f V for %.0f ms, %.1f mm, speed at end %.0f mm/s, encoder %.1f mm, angle %.2f deg\r\n",
+           s_result.suction_v, s_result.target, s_result.second_voltage_v, s_result.open_loop_ms, s_result.open_loop_mm,
+           s_result.open_loop_end_mm_s, s_result.moved_mm, s_result.turned_deg);
   } else if (s_result.kind == RESULT_ACCEL) {
     uart_wait_free(RESULT_LINE_LENGTH_MAX);
     printf("Accel test (suction %.1f V): accel %.0f mm/s2, target %.1f mm, encoder %.1f mm, angle %.2f deg\r\n",
@@ -812,6 +848,119 @@ void adjust_accel_test(int number)
   /* 4. 吸引を止めて、結果を覚える（フェイルセーフで止まったときは、もう止まっている） */
   fan_stop();
   save_accel_result(accel_mm_s2, suction_v, start_distance_mm, start_angle_deg);
+  adjust_print_last_result();  /* ケーブルを挿したまま走らせたときのために、すぐにも出す */
+  signal_end();
+}
+
+/* ---------------------------------------------------------------------------
+ * モード4 No.14・15 モーターの定数を測る（2026-12-15。流れは先頭のコメント）
+ * ------------------------------------------------------------------------- */
+
+/* モーターの定数を測るテストの決まり（No. ごとに 1 つ） */
+typedef struct {
+  float first_voltage_v;   /* 1 段目の電圧 [V] */
+  float second_voltage_v;  /* 2 段目の電圧 [V] */
+  float switch_mm;         /* 2 段目に上げるまでに進む距離 [mm] */
+  bool use_suction;        /* 吸引するか */
+  float stop_accel_mm_s2;  /* 止めるときの加速度 [mm/s²] */
+} motor_test_setting_t;
+
+/* No. から、テストの決まりを返す。No.14 は吸引なし、No.15 は吸引あり。表にない No. なら、電圧が 0 のものを返す */
+static motor_test_setting_t motor_test_setting(int number)
+{
+  motor_test_setting_t setting;
+  setting.first_voltage_v = 0.0f;
+  setting.second_voltage_v = 0.0f;
+  setting.switch_mm = 0.0f;
+  setting.use_suction = false;
+  setting.stop_accel_mm_s2 = MOTOR_TEST_STOP_ACCEL_MM_S2;
+  if (number == 14) {
+    setting.first_voltage_v = 0.4f;
+    setting.second_voltage_v = 0.6f;
+    setting.switch_mm = 60.0f;
+  }
+  if (number == 15) {
+    setting.first_voltage_v = 0.8f;
+    setting.second_voltage_v = 1.2f;
+    setting.switch_mm = 70.0f;
+    setting.use_suction = true;
+    setting.stop_accel_mm_s2 = MOTOR_TEST_STOP_ACCEL_SUCTION_MM_S2;
+  }
+  return setting;
+}
+
+/* 電圧を決めたまま進むのを、やめるか次の段に進むときか（distance_mm 進んだ、時間の上限になった、フェイルセーフで止まった） */
+static bool motor_test_step_is_over(float start_distance_mm, float distance_mm, uint32_t start_ms)
+{
+  if (failsafe_is_stopped()) {
+    return true;
+  }
+  if (odometry_get_distance_mm() - start_distance_mm >= distance_mm) {
+    return true;
+  }
+  if (timebase_get_ms() - start_ms >= MOTOR_TEST_OPEN_MAX_MS) {
+    return true;
+  }
+  return false;
+}
+
+/* モード4 No.14・15 モーターの定数を測る：決めた電圧（途中で 1 回上げる）をかけたまま 150mm 進み、そこから制御で止める
+ * （流れは先頭のコメント） */
+void adjust_motor_test(int number)
+{
+  motor_test_setting_t setting = motor_test_setting(number);
+  if (setting.first_voltage_v <= 0.0f) {
+    return;  /* 表にない No.（mode.c で選べないようにしてあるので、ふつうは来ない） */
+  }
+
+  /* 1. 吸引を上げて、少し待つ（吸引なしの No.14 では、何もしない） */
+  if (setting.use_suction) {
+    suction_ramp_up();  /* 0.5 秒かけて吸引を上げる（sys/suction.c） */
+    ui_wait_ms(ACCEL_TEST_SUCTION_WAIT_MS);
+  }
+  float suction_v = fan_get_voltage();
+
+  /* 2. 走るときと同じ状態で、ジャイロのゼロ点を測り直す */
+  imu_remeasure_offset();
+  float start_distance_mm = odometry_get_distance_mm();
+  float start_angle_deg = imu_get_angle_deg();
+
+  /* 3. 電圧を決めたまま進む（横の壁に沿う補正は入れない）。1 段目で switch_mm 進んだら 2 段目に上げ、
+   *    150mm 進んだらやめる。休まずに待つ（10ms ずつ待つと、700mm/s では 7mm 進んでしまうので） */
+  log_start(MOTOR_TEST_LOG_INTERVAL_MS);
+  control_set_wall_control(false);
+  control_start();
+  uint32_t start_ms = timebase_get_ms();
+  control_set_open_loop_forward(true, setting.first_voltage_v);
+  while (!motor_test_step_is_over(start_distance_mm, setting.switch_mm, start_ms)) {
+  }
+  control_set_open_loop_forward(true, setting.second_voltage_v);
+  while (!motor_test_step_is_over(start_distance_mm, MOTOR_TEST_OPEN_DISTANCE_MM, start_ms)) {
+  }
+  s_result.open_loop_ms = timebase_get_ms() - start_ms;
+  s_result.open_loop_mm = odometry_get_distance_mm() - start_distance_mm;
+  s_result.open_loop_end_mm_s = odometry_get_speed_mm_s();
+
+  /* 4. 今の速さから、制御で止める。先に目標の速さを今の速さに合わせてから、制御に戻す
+   *    （ctrl/control.c の「電圧を決めたまま進む」。逆にすると、目標の速さ 0 で急ブレーキがかかる） */
+  if (!failsafe_is_stopped()) {
+    trajectory_start_stop_from_speed(s_result.open_loop_end_mm_s, setting.stop_accel_mm_s2);
+    control_set_open_loop_forward(false, 0.0f);
+    wait_until_done();
+  }
+  settle_and_stop();
+
+  /* 5. 吸引を止めて、結果を覚える（open_loop_* は上で入れた） */
+  fan_stop();
+  s_result.kind = RESULT_MOTOR;
+  s_result.target = setting.first_voltage_v;
+  s_result.second_voltage_v = setting.second_voltage_v;
+  s_result.moved_mm = odometry_get_distance_mm() - start_distance_mm;
+  s_result.turned_deg = imu_get_angle_deg() - start_angle_deg;
+  s_result.position_error_mm = control_get_position_error_mm();
+  s_result.angle_error_deg = control_get_angle_error_deg();
+  s_result.failsafe = failsafe_is_stopped();
+  s_result.suction_v = suction_v;
   adjust_print_last_result();  /* ケーブルを挿したまま走らせたときのために、すぐにも出す */
   signal_end();
 }

@@ -99,6 +99,25 @@ typedef struct {
 void wall_ctrl_set_wall_reference(wall_reference_t reference);
 wall_reference_t wall_ctrl_get_wall_reference(void);
 
+/* 家の迷路で、区画の中心にいるときの左前・右前のセンサの値（倍率 1）。前壁合わせの目標で、会場で測っていない
+ * （下の front_reference_t の is_set が false の）ときに使う。2026-11-02 に 3 枚とも壁ありの区画のまん中で測った
+ * 左前 3334・右前 3392 を、2026-11-21 の大会の会場で作者が 3289・3304 に直した（そのときはビルドし直していた） */
+#define WALL_HOME_CENTER_FRONT_LEFT  3289
+#define WALL_HOME_CENTER_FRONT_RIGHT 3304
+
+/* 前壁合わせの目標（区画の中心にいるときの、左前・右前のセンサの値。2026-12-15 に、会場で測れるようにした）。
+ * 会場で、前・左・右に壁がある区画の中心に置いて測った「そのままの値（倍率で割る前）」を入れる
+ * （モード7 No.5。sys/venue.c が Flash から読んで入れる）。考え方は上の wall_reference_t と同じ。
+ * is_set が false のあいだは、家の迷路の値（WALL_HOME_CENTER_FRONT_LEFT・RIGHT）を使う */
+typedef struct {
+  bool is_set;        /* 会場で測った値が入っているか */
+  float front_left;   /* 左前のセンサの、そのままの値 */
+  float front_right;  /* 右前のセンサの、そのままの値 */
+} front_reference_t;
+
+void wall_ctrl_set_front_reference(front_reference_t reference);
+front_reference_t wall_ctrl_get_front_reference(void);
+
 /* 4 つの壁センサの値を、壁までの距離 [mm] に直したもの（ctrl/wall_dist.c。区画のまん中で 42mm） */
 float wall_ctrl_get_front_left_mm(void);
 float wall_ctrl_get_left_mm(void);
