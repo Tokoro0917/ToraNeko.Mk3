@@ -21,4 +21,12 @@ float side_edge_get_distance_mm(bool is_left);
 bool side_edge_is_pillar(bool is_left);
 float side_edge_get_boundary_mm(bool is_left);
 
+/* 端どうしの間隔（1 本の直進で、同じ側・同じ種類の端が、本当は 90mm ごとにあることから、走った距離の倍率を見る。2026-12-16）
+ *   reset_spacing           ：記録を消す（探索・最短走行を始めるとき）
+ *   spacing_count           ：数えた間隔の数
+ *   spacing_average_mm      ：1 区画あたりの間隔の平均 [mm]。90 より大きければ、走った距離を多く数えている */
+void side_edge_reset_spacing(void);
+int side_edge_get_spacing_count(void);
+float side_edge_get_spacing_average_mm(void);
+
 #endif /* CTRL_SIDE_EDGE_H */
