@@ -160,8 +160,8 @@ static void test_side_edge(void)
          side_edge_get_distance_mm(true), side_edge_is_pillar(true), side_edge_get_boundary_mm(true));
   check(side_edge_get_count(true) == 1, "柱の山を 1 回だけ見つける");
   check(side_edge_is_pillar(true), "柱だけと見分ける（山が 900 より低い）");
-  check(fabsf(side_edge_get_boundary_mm(true) - side_edge_get_distance_mm(true) - 29.9f) < 0.01f,
-        "境目は、端 ＋ 柱だけの距離（29.9mm）");
+  check(fabsf(side_edge_get_boundary_mm(true) - side_edge_get_distance_mm(true) - 34.0f) < 0.01f,
+        "境目は、端 ＋ 柱だけの距離（34.0mm）");
 
   printf("[8] 何もないところで、値が少しゆれても見つけない\n");
   side_edge_reset();

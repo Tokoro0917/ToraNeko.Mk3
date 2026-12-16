@@ -120,12 +120,16 @@ software/main-controller/
 ├── KOGUMA_PORTING.md             KOGUMA コードの棚卸しと移植判断
 ├── MODES.md                      機体の操作、LED の表し方、モードの割り当て、迷路・ゴールの保存
 ├── CONTEST.md                    大会の日の手順（上から順にやればよいもの。2026-12-15）
-├── tools/viewer.html             ビューア：機体の出力をグラフ・表・迷路にし、logs/ に保存する（KOGUMA のビューアを写して直したもの）
+├── tools/viewer.html             ビューア：機体の出力をグラフ・表・迷路にし、logs/ に保存する（KOGUMA のビューアを写して直したもの）。
+│                                 最短走行の走行ログは、迷路の上に走った線（エンコーダとジャイロで計算した線と、横の壁で直した線）も出す（2026-12-15）
 ├── tools/wall_table.py           logs/ のセンサ値の記録から、壁までの距離の表（ctrl/wall_dist.c）に貼る行を作る
 ├── tools/turn_fit.py             モード3 の走行ログと止まった位置のずれから、ターンの滑りの式を求め、前距離・後距離に足す分を出す
 ├── tools/turn_shape.py           ターンの組ごとに、滑らずに曲がれるか・電圧が足りるかを計算し、ターンごとのいちばん速い速さを出す（2026-12-14）
 ├── tools/turn_speed.py           ターン中の走行ログの IMU の横の加速度から、床の上の速さ ÷ エンコーダの速さを出す（2026-12-14）
 ├── tools/motor_fit.py            モード4 No.14・15 の走行ログから、前に進む分のフィードフォワードの係数（FF_SPEED・FF_ACCEL・摩擦）を求める（2026-12-15）
+├── tools/track_sim.py            ビューアの「迷路の上の走った線」を確かめるための、仮想の最短走行（正解つき）を作る（2026-12-15）
+├── tools/track_sim_real.py       実機の迷路（logs/ の _maze.txt）の上で、その最短経路を走る仮想の最短走行を作る（track_sim.py を使う。2026-12-15）
+├── tools/track_check.js          track_sim.py が作った走行をビューアと同じ計算に通し、正解とくらべた表を出す（2026-12-15）
 ├── tools/vscode/                VS Code の設定のひな形（tasks.json：■ を押さずに Ctrl+Shift+B で書き込む）
 ├── logs/                         実機の出力を残すフォルダ（残し方は logs/README.md）
 │
