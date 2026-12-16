@@ -23,12 +23,22 @@
  * 直進でないとき（ターン・その場旋回）は、覚えた値を捨てる（回るとセンサが壁をなめて、端でない変化が出る）。
  * 覚え直してから EDGE_MIN_FILLED mm 進むまでは見つけないので、ターンのすぐあとも見ない。
  *
+ * ■ 端どうしの間隔で、走った距離の倍率を見る（2026-12-16）
+ * 柱・壁の終わりは、本当は 90mm ごとにある。1 本の直進のあいだに、同じ側・同じ種類（柱どうし、壁の終わりどうし）の端を
+ * 続けて見つけたら、その間隔を区画の数（1〜3）で割り、1 区画あたり何 mm と数えたかを足しておく（record_spacing()）。
+ * 90mm より長く数えていれば、タイヤの直径（config/robot_params.h の TIRE_DIAMETER_MM）が大きすぎる。
+ * モード7 No.1 で、平均と、そこから求めたタイヤの直径の目安を出す（sys/adjust.c）。距離の倍率を直すのではなく、出すだけ。
+ * 2026-11 のログでは、直径 15.05mm のときに 1 区画を 92.4mm と数えていて、それで直径が 2.7% 大きかったとわかった。
+ * 柱の位置がずれている迷路もあるので、1 回の値ではなく、たくさん集めた平均で見る。
+ *
  * ■ 割り込みと、メインの処理
  * side_edge_update() は制御周期の割り込みから、side_edge_get_*() はメインの処理（ctrl/run.c）から呼ぶ。
  * 見つけた端の記録（数・距離・種類）は、割り込みが書く。メインの処理は、数を読んでから距離・種類を読み、
  * もう一度数を読んで、変わっていなければ使う（ctrl/run.c。読んでいるあいだに書き換わっていないかを確かめるため）。
  */
 #include "ctrl/side_edge.h"
+
+#include <math.h>
 
 /* ---- 値（2026-11-04。モード5 No.4〜6 の 6 回のログを、PC で、このファイルと同じ計算に読ませて決めた。
  *      test/test_wall_ctrl.c の --replay） ---- */
@@ -51,9 +61,20 @@
  * 14.65mm に直した。config/robot_params.h）。前の値は、その多く数えた距離のまま求めていたので、直径を直したあと、
  * 壁の終わりの壁切れが毎回 −5mm くらい（2026-11-21 より前は ±0）ずれていた（logs/ の result の edge の行。23 回の平均 −5.3mm）。
  * そこで、6 回のログの x を 14.65 ÷ 15.05 倍してから、test/test_wall_ctrl の --replay で求め直した。
- * 前は柱の y=180 と y=270 で 2mm 違っていたが、直すと同じになった（直径のずれで、遠い境目ほど多く数えていたため） */
-#define EDGE_WALL_END_TO_BOUNDARY_MM 37.7f
+ * 前は柱の y=180 と y=270 で 2mm 違っていたが、直すと同じになった（直径のずれで、遠い境目ほど多く数えていたため）
+ * ■ 2026-12-16 に、壁の終わりだけ 37.7 → 40.5mm にした
+ * 12 月のログで、ターンを挟まずにスタートからまっすぐ進んで y=180 の境目の壁の終わりを見ると、左右とも 40.5mm くらいだった
+ *   左：logs/20261215-223958・224152・224931・225017・234325（モード3、300〜1000mm/s）で 39.7〜40.6mm（--replay）
+ *   右：logs/20261208-201745・20261216-003912 の result の edge 1（探索の最初の直進）で、どちらも 40.6mm
+ * 37.7mm との違い（2.8mm）のわけは、まだわかっていない（柱は変わっていない）。モード5 No.4 を走らせたら、もう一度確かめる */
+#define EDGE_WALL_END_TO_BOUNDARY_MM 40.5f
 #define EDGE_PILLAR_TO_BOUNDARY_MM   34.0f
+
+/* 端どうしの間隔（先頭のコメントの「■ 端どうしの間隔」） */
+#define SPACING_CELL_MM    90.0f  /* 端は、本当はこの間隔で並んでいる [mm]（1 区画） */
+#define SPACING_WINDOW_MM  6.0f   /* 1 区画あたりの間隔が 90mm からこれより離れていたら、読み違いとして数えない [mm]
+                                     （直径が 3% 違っても 2.7mm なので、6mm あれば足りる） */
+#define SPACING_MAX_CELLS  3      /* 何区画はなれた端どうしまで数えるか（遠いほど、そのあいだに向きなどが変わりやすい） */
 
 /* 片側（左か右）のセンサの、覚えた値と、見つけた端の記録 */
 typedef struct {
@@ -66,12 +87,19 @@ typedef struct {
   volatile int count;                  /* 見つけた数 */
   volatile float edge_distance_mm;     /* いちばん新しい端の、走った距離 */
   volatile bool edge_is_pillar;        /* いちばん新しい端が、柱だけか */
+  bool has_previous_edge;              /* この直進で、前に端を見つけたか（間隔を測るため。ターンで false に戻す） */
+  float previous_edge_mm;              /* その端の、走った距離 */
+  bool previous_edge_is_pillar;        /* その端が、柱だけか */
 } side_t;
 
 static side_t s_left;
 static side_t s_right;
 static float s_last_sample_mm = 0.0f;  /* 最後に値を覚えたときの、走った距離 */
 static bool s_have_sample = false;     /* まだ 1 回も覚えていなければ false */
+/* 端どうしの間隔の記録。割り込み（side_edge_update()）が書き、メインの処理（モード7 No.1 の出力）が読む。
+ * 読むのは走り終わって制御を止めたあとなので、読んでいるあいだに書き換わることはない */
+static volatile int s_spacing_count = 0;         /* 数えた間隔の数 */
+static volatile float s_spacing_sum_mm = 0.0f;   /* 1 区画あたりの間隔の合計 [mm]（平均を出すため） */
 
 /* 片側の覚えた値を捨てる（見つけた端の記録は残す） */
 static void clear_history(side_t *side)
@@ -80,6 +108,27 @@ static void clear_history(side_t *side)
   side->next_index = 0;
   side->filled = 0;
   side->armed = true;
+  side->has_previous_edge = false;  /* ターンをはさんだ端どうしは、間隔を測らない */
+}
+
+/* 見つけた端（走った距離 edge_mm、柱だけなら is_pillar が true）と、この直進で前に見つけた端との間隔を数える。
+ * 同じ種類で、1〜SPACING_MAX_CELLS 区画はなれていて、1 区画あたりが 90mm に近いときだけ足す（先頭のコメント） */
+static void record_spacing(side_t *side, float edge_mm, bool is_pillar)
+{
+  if (side->has_previous_edge && side->previous_edge_is_pillar == is_pillar) {
+    float spacing_mm = edge_mm - side->previous_edge_mm;
+    int cells = (int)roundf(spacing_mm / SPACING_CELL_MM);  /* 何区画はなれているか（いちばん近い整数） */
+    if (cells >= 1 && cells <= SPACING_MAX_CELLS) {
+      float per_cell_mm = spacing_mm / cells;
+      if (fabsf(per_cell_mm - SPACING_CELL_MM) <= SPACING_WINDOW_MM) {
+        s_spacing_sum_mm = s_spacing_sum_mm + per_cell_mm;
+        s_spacing_count = s_spacing_count + 1;
+      }
+    }
+  }
+  side->has_previous_edge = true;
+  side->previous_edge_mm = edge_mm;
+  side->previous_edge_is_pillar = is_pillar;
 }
 
 /* 覚えた値の中で、いちばん高い値 */
@@ -119,6 +168,7 @@ static void process_side(side_t *side, int32_t value, float distance_mm, int32_t
       float ratio = (side->last_value - mid) / (side->last_value - value);  /* 前の点から、どれだけ先で切ったか（0〜1） */
       side->edge_distance_mm = side->last_distance_mm + ratio * (distance_mm - side->last_distance_mm);
       side->edge_is_pillar = highest < pillar_max;
+      record_spacing(side, side->edge_distance_mm, side->edge_is_pillar);
       side->count = side->count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい端とみなす） */
       side->armed = false;
     }
@@ -196,4 +246,27 @@ float side_edge_get_boundary_mm(bool is_left)
     return side->edge_distance_mm + EDGE_PILLAR_TO_BOUNDARY_MM;
   }
   return side->edge_distance_mm + EDGE_WALL_END_TO_BOUNDARY_MM;
+}
+
+/* 端どうしの間隔の記録を消す（探索・最短走行を始めるとき。ctrl/run.c）。side_edge_reset() とは別にするのは、
+ * 探索で止まって走り直すたびに制御を始め直す（side_edge_reset() が呼ばれる）が、間隔は探索のあいだずっと集めたいため */
+void side_edge_reset_spacing(void)
+{
+  s_spacing_count = 0;
+  s_spacing_sum_mm = 0.0f;
+}
+
+/* 数えた、端どうしの間隔の数 */
+int side_edge_get_spacing_count(void)
+{
+  return s_spacing_count;
+}
+
+/* 端どうしの間隔の、1 区画あたりの平均 [mm]（数えていなければ 0） */
+float side_edge_get_spacing_average_mm(void)
+{
+  if (s_spacing_count == 0) {
+    return 0.0f;
+  }
+  return s_spacing_sum_mm / s_spacing_count;
 }

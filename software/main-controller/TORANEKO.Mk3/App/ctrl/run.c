@@ -548,6 +548,7 @@ static void start_control(void)
   s_search_start_angle_deg = imu_get_angle_deg();
   wall_ctrl_clear_too_close();
   s_edge_count = 0;
+  side_edge_reset_spacing();  /* 壁切れの端どうしの間隔の記録も消す（ctrl/side_edge.c。モード7 No.1 で出す） */
   log_start(SEARCH_LOG_INTERVAL_MS);
   control_set_wall_control(true);  /* 横の壁に沿って走る補正を入れる */
   control_start();                 /* 今の向き（スタート区画で、お尻を後ろの壁に付けた向き）を、迷路の向きの基準にする */

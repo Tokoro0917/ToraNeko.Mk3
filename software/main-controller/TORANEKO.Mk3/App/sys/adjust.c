@@ -133,6 +133,7 @@
 #include "ctrl/control.h"
 #include "ctrl/odometry.h"
 #include "ctrl/run.h"
+#include "ctrl/side_edge.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
 #include "drv/fan.h"
@@ -275,6 +276,22 @@ static void print_front_correction_list(void)
   }
 }
 
+/* 壁切れの端どうしの間隔（ctrl/side_edge.c の先頭のコメント）から、1 区画を何 mm と数えたかと、タイヤの直径の目安を 1 行出す。
+ * 1 区画を 90mm より長く数えていたら、直径が大きすぎる。目安の直径 = 今の直径 × 90 ÷ 数えた長さ。
+ * 1 行の形：Edge spacing: 6 pairs, 92.4 mm per cell (tire 14.65 mm now, about 14.27 mm by spacing) */
+static void print_edge_spacing(void)
+{
+  int count = side_edge_get_spacing_count();
+  if (count == 0) {
+    return;
+  }
+  float per_cell_mm = side_edge_get_spacing_average_mm();
+  float tire_guess_mm = TIRE_DIAMETER_MM * 90.0f / per_cell_mm;
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Edge spacing: %d pairs, %.1f mm per cell (tire %.2f mm now, about %.2f mm by spacing)\r\n", count, per_cell_mm,
+         TIRE_DIAMETER_MM, tire_guess_mm);
+}
+
 /* 壁切れ（探索・最短走行）の 1 回ごとのずれを、左右・柱か壁の終わりか・速さ・走った距離・遅れ・使えたかといっしょに 1 行ずつ出す。
  * 1 行の形：  edge 1: left, pillar, traveled 110 mm, speed 800 mm/s, error 1.2 mm, lag 0.8 mm, used */
 static void print_edge_list(void)
@@ -302,6 +319,7 @@ static void print_edge_list(void)
     printf("  edge %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, error %.1f mm, lag %.1f mm, %s\r\n", i + 1, side, kind,
            run_get_edge_traveled_mm(i), run_get_edge_speed_mm_s(i), run_get_edge_error_mm(i), run_get_edge_lag_mm(i), used);
   }
+  print_edge_spacing();
 }
 
 /* 探索で、区画の入口に着いてから次の動きを頼まれるまでの、いちばん長かった時間と、前壁補正の量・壁切れの位置を出す（探索を走らせていれば） */
