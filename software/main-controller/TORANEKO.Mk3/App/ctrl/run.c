@@ -529,10 +529,56 @@ static void record_pillar_pass(run_fast_turn_t turn, bool is_left, float waited_
  * run_fast_start()・run_fast_start_open_area()） */
 static bool s_pillar_wait = false;
 
+/* 大回り・斜めのターンで使う、ターンの値の組（1〜3 のどれか。config/turn_params.h の「■ ターンの組」）。
+ * run_fast_set_turn_set() で変える。はじめは組 1 */
+static int s_turn_set = 1;
+
+/* 組 2 の、斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm] */
+static float pillar_target_set2_mm(run_fast_turn_t kind, bool is_left)
+{
+  if (kind == RUN_FAST_TURN_V90) {
+    if (is_left) {
+      return SET2_PILLAR_TARGET_V90_LEFT_MM;
+    }
+    return SET2_PILLAR_TARGET_V90_RIGHT_MM;
+  }
+  if (kind == RUN_FAST_TURN_OUT135) {
+    return SET2_PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
+  }
+  if (is_left) {
+    return SET2_PILLAR_TARGET_OUT45_LEFT_MM;
+  }
+  return SET2_PILLAR_TARGET_OUT45_RIGHT_MM;
+}
+
+/* 組 3 の、同じ目標 [mm] */
+static float pillar_target_set3_mm(run_fast_turn_t kind, bool is_left)
+{
+  if (kind == RUN_FAST_TURN_V90) {
+    if (is_left) {
+      return SET3_PILLAR_TARGET_V90_LEFT_MM;
+    }
+    return SET3_PILLAR_TARGET_V90_RIGHT_MM;
+  }
+  if (kind == RUN_FAST_TURN_OUT135) {
+    return SET3_PILLAR_TARGET_OUT135_LEFT_MM;
+  }
+  if (is_left) {
+    return SET3_PILLAR_TARGET_OUT45_LEFT_MM;
+  }
+  return SET3_PILLAR_TARGET_OUT45_RIGHT_MM;
+}
+
 /* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm]
- * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値） */
+ * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値。組 2・3 は組 1 から計算した値） */
 static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
 {
+  if (s_turn_set == 2) {
+    return pillar_target_set2_mm(kind, is_left);
+  }
+  if (s_turn_set == 3) {
+    return pillar_target_set3_mm(kind, is_left);
+  }
   if (kind == RUN_FAST_TURN_V90) {
     if (is_left) {
       return PILLAR_TARGET_V90_LEFT_MM;
@@ -1418,7 +1464,7 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     run_pre_with_edges(pre_mm, speed_mm_s, is_left, kind, continue_watch);
   } else if (diagonal_entry && PILLAR_ADJUST_ENABLE == 1 && s_pillar_wait) {
     /* 斜めから入るターンは、前距離を曲がる側の柱に合わせて走る（run_pre_with_pillar()）。
-     * 柱に合わせて決めた目標は、組 1 の斜め出 45°・V90 と、斜め出 左 135° にしかないので、ほかは「まだ通りすぎていなければ待つ」だけにする
+     * 柱に合わせて決めた目標は、斜め出 45°・V90 と、斜め出 左 135° にしかないので、斜め出 右 135° は「まだ通りすぎていなければ待つ」だけにする
      * （斜め出 右 135° は、まだ走ったログがない） */
     bool use_target = use_pillar_target;
     if (kind == RUN_FAST_TURN_OUT135 && !is_left) {
@@ -1459,10 +1505,6 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     s_watch_continues = true;
   }
 }
-
-/* 大回り・斜めのターンで使う、ターンの値の組（1〜3 のどれか。config/turn_params.h の「■ ターンの組」）。
- * run_fast_set_turn_set() で変える。はじめは組 1 */
-static int s_turn_set = 1;
 
 /* 組 1 のターン turn の値を、config/turn_params.h から取り出す（前距離・後距離は、計算の値に実機で足す分を足したもの） */
 static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
@@ -1675,8 +1717,8 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
 {
-  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、組 1 で測った値なので、組 1 のときだけ使う */
-  bool use_pillar_target = s_turn_set == 1;
+  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、どの組にもある（組 2・3 は組 1 から計算した値。2026-12-18 から） */
+  bool use_pillar_target = true;
   fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn, use_pillar_target);
 }
 

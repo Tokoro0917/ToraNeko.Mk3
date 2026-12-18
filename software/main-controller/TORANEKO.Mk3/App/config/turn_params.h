@@ -256,8 +256,10 @@
 #define SET2_IN45_PRE_ADJUST_MM    -0.2f
 #define SET2_IN45_POST_ADJUST_MM   3.9f
 /* 斜め入り 135° は、2026-12-18 に組 1 を −7.1 / −5.0、そのあと +4.2 / +3.0、前距離をもう +3.0、後距離を −1.0 直したので、組 2 も同じだけ直した
- * （8.6 / 10.5 → 8.7 / 7.5。組 2 は組 1 から計算した値のため。実機ではまだ確かめていない） */
-#define SET2_IN135_PRE_ADJUST_MM   8.7f
+ * （8.6 / 10.5 → 8.7 / 7.5。組 2 は組 1 から計算した値のため。実機ではまだ確かめていない）。
+ * そのあと同じ日に、組 1 の前距離を迷路の中で当たらないように 3mm 減らした（7.2 → 4.2。壁切れで直すようにしたあとの値）ので、
+ * 組 2 も、作者の指示で同じだけ減らした（8.7 → 5.7。実機ではまだ） */
+#define SET2_IN135_PRE_ADJUST_MM   5.7f
 #define SET2_IN135_POST_ADJUST_MM  7.5f
 #define SET2_OUT45_PRE_ADJUST_MM   -0.2f
 #define SET2_OUT45_POST_ADJUST_MM  3.9f
@@ -344,8 +346,9 @@
 #define SET3_BIG180_POST_ADJUST_MM 20.0f
 #define SET3_IN45_PRE_ADJUST_MM    -0.3f
 #define SET3_IN45_POST_ADJUST_MM   4.7f
-/* 斜め入り 135° は、2026-12-18 に組 1 と同じだけ直した（9.4 / 11.6 → 9.5 / 8.6。組 2 のコメント。実機ではまだ） */
-#define SET3_IN135_PRE_ADJUST_MM   9.5f
+/* 斜め入り 135° は、2026-12-18 に組 1 と同じだけ直した（9.4 / 11.6 → 9.5 / 8.6。組 2 のコメント。実機ではまだ）。
+ * そのあと、組 1 の前距離を 3mm 減らしたので、同じだけ減らした（9.5 → 6.5。組 2 のコメント。実機ではまだ） */
+#define SET3_IN135_PRE_ADJUST_MM   6.5f
 #define SET3_IN135_POST_ADJUST_MM  8.6f
 #define SET3_OUT45_PRE_ADJUST_MM   -0.3f
 #define SET3_OUT45_POST_ADJUST_MM  4.7f

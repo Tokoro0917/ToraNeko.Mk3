@@ -206,6 +206,25 @@
  * 当たらずに走れたので、そのあいだの 13.0 にした（今の曲がり方は変えずに、毎回のぶれだけを直す）。
  * 斜め出 右 135° は、まだ走ったログがないので目標を決めず、待つだけにしている（run.c の fast_turn()） */
 #define PILLAR_TARGET_OUT135_LEFT_MM 13.0f
+/* 組 2・3 の目標 [mm]（2026-12-18 に足した。作者の指示。実機ではまだ確かめていない）。
+ * ターンの形は組ごとに少しちがい、決めた前距離（config/turn_params.h の *_PRE_MM ＋ *_PRE_ADJUST_MM）もちがう。
+ * 組 1 の目標は、組 1 の決めた前距離で曲がったときの「柱から曲がり始めまで」なので、組 2・3 では、
+ *   目標 ＝ 組 1 の目標 ＋（その組の前距離 − 組 1 の前距離）
+ * にした（柱から見て、その組の決めた前距離どおりの位置で曲がり始める）。前距離は
+ *   V90       ：組 1 4.9、組 2 5.3（+0.4）、組 3 5.5（+0.6）
+ *   斜め出 45°：組 1 21.4、組 2 21.4（0）、組 3 21.3（−0.1）
+ *   斜め出 135°：組 1 11.1、組 2 12.6（+1.5）、組 3 13.4（+2.3）
+ * 速いほど、センサが下がってから見つけるまでに少し多く進むが、1ms で 1mm ほどなので入れていない */
+#define SET2_PILLAR_TARGET_V90_LEFT_MM    5.4f
+#define SET2_PILLAR_TARGET_V90_RIGHT_MM   7.9f
+#define SET2_PILLAR_TARGET_OUT45_LEFT_MM  15.0f
+#define SET2_PILLAR_TARGET_OUT45_RIGHT_MM 19.0f
+#define SET2_PILLAR_TARGET_OUT135_LEFT_MM 14.5f
+#define SET3_PILLAR_TARGET_V90_LEFT_MM    5.6f
+#define SET3_PILLAR_TARGET_V90_RIGHT_MM   8.1f
+#define SET3_PILLAR_TARGET_OUT45_LEFT_MM  14.9f
+#define SET3_PILLAR_TARGET_OUT45_RIGHT_MM 18.9f
+#define SET3_PILLAR_TARGET_OUT135_LEFT_MM 15.3f
 #define PILLAR_RECENT_MM    40.0f  /* 曲がる柱を通りすぎたとみなす、通りすぎてからの距離の上限 [mm]（うまくいったものは 25mm まで、1 本手前は 48mm から） */
 #define PILLAR_AFTER_MM     3.0f   /* 目標がないときに、待ったら、通りすぎてから進む距離 [mm] */
 #define PILLAR_SHORTEN_MAX_MM 10.0f  /* 前距離を短くするのは、ここまで [mm] */
