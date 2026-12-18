@@ -10,6 +10,8 @@
   柱を 4 つ、タイヤを 2 つクリックすると、止まるはずの点からのずれを出す。
   定規で測るかわりに使う（MODES.md のモード3 の節の「東が +、北が +」と同じ決まりで出す）。
   ネットは使わない。Windows + Chrome / Edge で、このファイルを開いて使う（viewer.html の上のリンクからも開ける）。
+  iPhone の HEIC 写真も開ける（2026-12-18）。Chrome・Edge は HEIC をそのままでは開けないので、同じフォルダの
+  heic2any.min.js（MIT ライセンスのライブラリ。heic2any.README.txt）で JPEG に直してから表示する。
 
   ■ 計算のしかた
   1. クリックした 4 つの柱のまん中（写真の上の点）と、その柱の本当の位置（mm）から、
@@ -60,7 +62,8 @@ ol { margin: 4px 0; padding-left: 20px; }
 <header>
   <h1>写真でターンのずれを測る</h1>
   <button id="bOpen" class="primary">写真を開く</button>
-  <input id="fOpen" type="file" accept="image/*" hidden>
+  <input id="fOpen" type="file" accept="image/*,.heic,.heif" hidden>
+  <span id="loadStatus" class="note"></span>
   <label>止まるはずの点
     <select id="target"></select>
   </label>
@@ -96,6 +99,7 @@ ol { margin: 4px 0; padding-left: 20px; }
     </div>
   </div>
 </div>
+<script src="heic2any.min.js"></script>
 <script>
 "use strict";
 
@@ -159,25 +163,71 @@ document.getElementById("bOpen").addEventListener("click", function () {
   document.getElementById("fOpen").click();
 });
 
+const loadStatus = document.getElementById("loadStatus");
+
+/* ファイルが HEIC（iPhone の写真）か。名前の終わりか、ファイルの種類で見る */
+function isHeic(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".heic") || name.endsWith(".heif")) {
+    return true;
+  }
+  if (file.type === "image/heic" || file.type === "image/heif") {
+    return true;
+  }
+  return false;
+}
+
+/* 写真のデータ（Blob）を表示する */
+function showPhoto(blob) {
+  const loaded = new Image();
+  loaded.onload = function () {
+    image = loaded;
+    /* キャンバスの画素を写真と同じにする（表示の大きさは CSS で幅いっぱいにする） */
+    photoCanvas.width = image.naturalWidth;
+    photoCanvas.height = image.naturalHeight;
+    clicks = [];
+    loadStatus.textContent = "";
+    redraw();
+  };
+  loaded.onerror = function () {
+    loadStatus.textContent = "この写真は開けませんでした";
+  };
+  loaded.src = URL.createObjectURL(blob);
+}
+
+/* HEIC を JPEG に直してから表示する（heic2any.min.js を使う。数秒かかる）。
+ * heic2any は、変換が終わると then の関数を呼ぶ（それまでページは止まらない）。
+ * 1 つのファイルに写真が何枚か入っていると、配列で返ってくるので、1 枚目を使う */
+function showHeic(file) {
+  if (typeof heic2any === "undefined") {
+    loadStatus.textContent = "HEIC を開くには、同じフォルダに heic2any.min.js が要ります";
+    return;
+  }
+  loadStatus.textContent = "HEIC を変換しています…";
+  heic2any({ blob: file, toType: "image/jpeg", quality: 0.95 })
+    .then(function (converted) {
+      if (Array.isArray(converted)) {
+        showPhoto(converted[0]);
+      } else {
+        showPhoto(converted);
+      }
+    })
+    .catch(function (error) {
+      loadStatus.textContent = "HEIC を変換できませんでした（" + error.message + "）";
+    });
+}
+
 document.getElementById("fOpen").addEventListener("change", function (event) {
   const file = event.target.files[0];
   if (!file) {
     return;
   }
-  const reader = new FileReader();
-  reader.onload = function () {
-    const loaded = new Image();
-    loaded.onload = function () {
-      image = loaded;
-      /* キャンバスの画素を写真と同じにする（表示の大きさは CSS で幅いっぱいにする） */
-      photoCanvas.width = image.naturalWidth;
-      photoCanvas.height = image.naturalHeight;
-      clicks = [];
-      redraw();
-    };
-    loaded.src = reader.result;
-  };
-  reader.readAsDataURL(file);
+  if (isHeic(file)) {
+    showHeic(file);
+  } else {
+    showPhoto(file);
+  }
+  event.target.value = "";  /* 同じファイルをもう一度選んでも読み直すように */
 });
 
 /* ================= クリック ================= */
