@@ -1,0 +1,14 @@
+heic-to.js について（2026-12-18 に置いた）
+
+photo_offset.html（写真でターンのずれを測るページ）で、iPhone の HEIC 写真を読むためのライブラリ。
+Chrome・Edge は HEIC をそのままでは開けないので、これで JPEG に直してから表示する。
+ネットにつながなくても使えるように、ここに置いてある（中身は書きかえない）。
+
+- 名前：heic-to 1.6.7（中で libheif 1.23.7 を使う）
+- 作った人：hoppergee（https://github.com/hoppergee/heic-to）
+- ライセンス：LGPL-3.0（全文は heic-to.LICENSE.txt）
+- 取ってきたところ：https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js
+- 使い方：ページで読み込むと HeicTo という関数ができる。HeicTo({ blob: ファイル, type: "image/jpeg", quality: 0.95 }) が JPEG を返す
+
+はじめは heic2any 0.0.4 を置いたが、中の libheif が古く、作者の iPhone の写真で
+「ERR_LIBHEIF format not supported」になったので、こちらに入れ替えた（2026-12-18）。

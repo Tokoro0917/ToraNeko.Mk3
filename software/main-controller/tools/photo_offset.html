@@ -11,7 +11,7 @@
   定規で測るかわりに使う（MODES.md のモード3 の節の「東が +、北が +」と同じ決まりで出す）。
   ネットは使わない。Windows + Chrome / Edge で、このファイルを開いて使う（viewer.html の上のリンクからも開ける）。
   iPhone の HEIC 写真も開ける（2026-12-18）。Chrome・Edge は HEIC をそのままでは開けないので、同じフォルダの
-  heic2any.min.js（MIT ライセンスのライブラリ。heic2any.README.txt）で JPEG に直してから表示する。
+  heic-to.js（LGPL-3.0 のライブラリ。heic-to.README.txt）で JPEG に直してから表示する。
 
   ■ 計算のしかた
   1. クリックした 4 つの柱のまん中（写真の上の点）と、その柱の本当の位置（mm）から、
@@ -99,7 +99,7 @@ ol { margin: 4px 0; padding-left: 20px; }
     </div>
   </div>
 </div>
-<script src="heic2any.min.js"></script>
+<script src="heic-to.js"></script>
 <script>
 "use strict";
 
@@ -195,22 +195,17 @@ function showPhoto(blob) {
   loaded.src = URL.createObjectURL(blob);
 }
 
-/* HEIC を JPEG に直してから表示する（heic2any.min.js を使う。数秒かかる）。
- * heic2any は、変換が終わると then の関数を呼ぶ（それまでページは止まらない）。
- * 1 つのファイルに写真が何枚か入っていると、配列で返ってくるので、1 枚目を使う */
+/* HEIC を JPEG に直してから表示する（heic-to.js の HeicTo を使う。数秒かかる）。
+ * HeicTo は、変換が終わると then の関数を呼ぶ（それまでページは止まらない） */
 function showHeic(file) {
-  if (typeof heic2any === "undefined") {
-    loadStatus.textContent = "HEIC を開くには、同じフォルダに heic2any.min.js が要ります";
+  if (typeof HeicTo === "undefined") {
+    loadStatus.textContent = "HEIC を開くには、同じフォルダに heic-to.js が要ります";
     return;
   }
   loadStatus.textContent = "HEIC を変換しています…";
-  heic2any({ blob: file, toType: "image/jpeg", quality: 0.95 })
+  HeicTo({ blob: file, type: "image/jpeg", quality: 0.95 })
     .then(function (converted) {
-      if (Array.isArray(converted)) {
-        showPhoto(converted[0]);
-      } else {
-        showPhoto(converted);
-      }
+      showPhoto(converted);
     })
     .catch(function (error) {
       loadStatus.textContent = "HEIC を変換できませんでした（" + error.message + "）";
