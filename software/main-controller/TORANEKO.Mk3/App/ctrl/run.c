@@ -539,6 +539,9 @@ static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
     }
     return PILLAR_TARGET_V90_RIGHT_MM;
   }
+  if (kind == RUN_FAST_TURN_OUT135) {
+    return PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
+  }
   /* 斜め出 45°（RUN_FAST_TURN_OUT45） */
   if (is_left) {
     return PILLAR_TARGET_OUT45_LEFT_MM;
@@ -1415,8 +1418,12 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     run_pre_with_edges(pre_mm, speed_mm_s, is_left, kind, continue_watch);
   } else if (diagonal_entry && PILLAR_ADJUST_ENABLE == 1 && s_pillar_wait) {
     /* 斜めから入るターンは、前距離を曲がる側の柱に合わせて走る（run_pre_with_pillar()）。
-     * 柱に合わせて決めた目標は、組 1 の斜め出 45°・V90 にしかないので、ほかは「まだ通りすぎていなければ待つ」だけにする */
-    bool use_target = use_pillar_target && kind != RUN_FAST_TURN_OUT135;
+     * 柱に合わせて決めた目標は、組 1 の斜め出 45°・V90 と、斜め出 左 135° にしかないので、ほかは「まだ通りすぎていなければ待つ」だけにする
+     * （斜め出 右 135° は、まだ走ったログがない） */
+    bool use_target = use_pillar_target;
+    if (kind == RUN_FAST_TURN_OUT135 && !is_left) {
+      use_target = false;
+    }
     float changed_mm = run_pre_with_pillar(pre_mm, speed_mm_s, is_left, kind, use_target);
     record_pillar_pass(kind, is_left, changed_mm);
   } else {

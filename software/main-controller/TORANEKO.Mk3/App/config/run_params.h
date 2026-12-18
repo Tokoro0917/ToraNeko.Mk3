@@ -201,6 +201,11 @@
 #define PILLAR_TARGET_V90_RIGHT_MM   7.5f
 #define PILLAR_TARGET_OUT45_LEFT_MM  15.0f  /* 斜め出 左 45° の目標 [mm] */
 #define PILLAR_TARGET_OUT45_RIGHT_MM 19.0f  /* 斜め出 右 45° の目標 [mm] */
+/* 斜め出 左 135° の目標 [mm]（2026-12-18 に足した。作者の指示）。12-18 夜に変えた迷路の最短走行 No.4 の 2 本
+ * （logs/20261218-214006・214248 の pass 1）で、待つだけのとき（決めた前距離のまま）に 12.5・13.4mm で曲がり始め、
+ * 当たらずに走れたので、そのあいだの 13.0 にした（今の曲がり方は変えずに、毎回のぶれだけを直す）。
+ * 斜め出 右 135° は、まだ走ったログがないので目標を決めず、待つだけにしている（run.c の fast_turn()） */
+#define PILLAR_TARGET_OUT135_LEFT_MM 13.0f
 #define PILLAR_RECENT_MM    40.0f  /* 曲がる柱を通りすぎたとみなす、通りすぎてからの距離の上限 [mm]（うまくいったものは 25mm まで、1 本手前は 48mm から） */
 #define PILLAR_AFTER_MM     3.0f   /* 目標がないときに、待ったら、通りすぎてから進む距離 [mm] */
 #define PILLAR_SHORTEN_MAX_MM 10.0f  /* 前距離を短くするのは、ここまで [mm] */
