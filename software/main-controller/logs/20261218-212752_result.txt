@@ -1,0 +1,26 @@
+#BEGIN RESULT
+Wall edge: 4 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1059 mm, speed 866 mm/s, error 4.7 mm, lag 3.3 mm, used
+edge 2: left, wall end, traveled 1235 mm, speed 800 mm/s, error -2.0 mm, lag 2.5 mm, used
+edge 3: left, wall end, traveled 1846 mm, speed 600 mm/s, error -4.4 mm, lag 2.0 mm, not used
+edge 4: left, wall end, traveled 2302 mm, speed 800 mm/s, error -6.7 mm, lag 6.4 mm, used
+Edge spacing: 1 pairs, 89.0 mm per cell (tire 14.65 mm now, about 14.81 mm by spacing)
+Pillar pass: 7 times (diagonal turns, adjust=1)
+pass 1: V90, left, traveled 209 mm, speed 600 mm/s, 5.3 mm after pillar, changed +0.3 mm
+pass 2: out45, right, traveled 332 mm, speed 600 mm/s, 19.4 mm after pillar, changed -4.2 mm
+pass 3: V90, right, traveled 591 mm, speed 600 mm/s, 7.6 mm after pillar, changed -3.1 mm
+pass 4: out45, left, traveled 721 mm, speed 600 mm/s, 15.1 mm after pillar, changed +3.2 mm
+pass 5: out45, left, traveled 1756 mm, speed 600 mm/s, 15.0 mm after pillar, changed -2.3 mm
+pass 6: V90, right, traveled 2010 mm, speed 600 mm/s, 7.1 mm after pillar, changed +3.5 mm
+pass 7: out45, right, traveled 2215 mm, speed 800 mm/s, 212.4 mm after pillar, changed +15.0 mm
+Turn pre: 8 times (straight-entry turns, applied=0)
+pre 1: in45, right, traveled 101 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 2: in45, right, traveled 421 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 3: big90, right, traveled 902 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 4: big90, left, traveled 1235 mm, speed 800 mm/s, changed +0.0 mm, front edge
+pre 5: big90, left, traveled 1392 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 6: in45, right, traveled 1633 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 7: in135, left, traveled 1858 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 8: big90, right, traveled 2303 mm, speed 800 mm/s, changed +0.0 mm, front edge
+Front align: 2 times, not aligned 1, longest 1500 ms, worst distance 9.7 mm, worst angle 0.1 mm
+#END RESULT
