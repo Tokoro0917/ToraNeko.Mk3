@@ -1274,7 +1274,8 @@ static void record_turn_pre(run_fast_turn_t turn, bool is_left, float changed_mm
 }
 
 /* 前距離のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う（前距離の残りを直す。直した量は
- * s_last_edge_changed_mm）。使えて、しかもそれが front_cell 番目の境目（曲がる区画の前の境目）の端なら true */
+ * s_last_edge_changed_mm）。それが front_cell 番目の境目（曲がる区画の前の境目）の端なら true
+ * （使えたときと、ターンのすぐあとで使わなかったとき。読み違いとして使わなかったときは false） */
 static bool use_edge_in_pre(bool is_left, int front_cell)
 {
   /* ターンが終わってすぐの端は、山の高さがわからないまま見つけたものなので、記録だけして使わない
@@ -1287,13 +1288,19 @@ static bool use_edge_in_pre(bool is_left, int front_cell)
   }
   bool just_after_turn = s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM;
   bool peak_seen = !s_found_is_pillar && s_found_peak_value >= trust_peak;
+  int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
   if (just_after_turn && !peak_seen) {
     s_last_edge_changed_mm = 0.0f;
     record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
+    /* 位置は信用できないので直さないが、曲がる区画の前の境目の端をもう通りすぎたことは確か。
+     * そのときは true を返して、端を待って前距離を長くするのをやめる（2026-12-18。logs/20261218-214006 の大回り右 180° で、
+     * 斜め出左 45° のすぐあとに右の柱の端を見つけていた〈−12.3mm、not used〉のに、見つけていないとして 10mm 待ち、遅れて曲がった） */
+    if (cell == front_cell) {
+      return true;
+    }
     return false;
   }
   bool used = use_found_edge(is_left, TURN_EDGE_ENABLE, s_watch_skip_start_cell);
-  int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
   if (used && cell == front_cell) {
     return true;
   }
