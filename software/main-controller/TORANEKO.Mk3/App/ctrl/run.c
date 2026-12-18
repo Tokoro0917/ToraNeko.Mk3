@@ -645,6 +645,7 @@ static float s_edge_unapplied_mm = 0.0f;     /* いちばん新しく使った�
                                                 （直進の終わり近くで見つけたとき。次のターンの前距離で直す。run_pre_with_edges()） */
 static bool s_watch_skip_start_cell = false; /* 今の見張りで、スタート区画の出口の境目を使わないか */
 static float s_found_edge_mm = 0.0f;         /* new_edge_found() で見つけた端そのものの、走った距離（エンコーダ） [mm] */
+static int32_t s_found_peak_value = 0;       /* new_edge_found() で見つけた端の、山の高さ */
 static float s_turn_end_mm = -100000.0f;     /* いちばん新しいターン（スラローム）が終わったときの、走った距離（エンコーダ） [mm] */
 
 /* 直進を始めるときに呼ぶ。start_mm は、直進を始める目標の位置（うしろの区画の境目から [mm]） */
@@ -674,11 +675,13 @@ static bool new_edge_found(bool is_left)
   float boundary_mm = side_edge_get_boundary_mm(is_left);
   bool is_pillar = side_edge_is_pillar(is_left);
   float edge_mm = side_edge_get_distance_mm(is_left);
+  int32_t peak_value = side_edge_get_peak_value(is_left);
   while (side_edge_get_count(is_left) != count) {
     count = side_edge_get_count(is_left);
     boundary_mm = side_edge_get_boundary_mm(is_left);
     is_pillar = side_edge_is_pillar(is_left);
     edge_mm = side_edge_get_distance_mm(is_left);
+    peak_value = side_edge_get_peak_value(is_left);
   }
   if (is_left) {
     s_watch_seen_left = count;
@@ -688,6 +691,7 @@ static bool new_edge_found(bool is_left)
   s_found_boundary_mm = s_watch_origin_mm + boundary_mm;
   s_found_is_pillar = is_pillar;
   s_found_edge_mm = edge_mm;
+  s_found_peak_value = peak_value;
   return true;
 }
 
@@ -1274,8 +1278,16 @@ static void record_turn_pre(run_fast_turn_t turn, bool is_left, float changed_mm
 static bool use_edge_in_pre(bool is_left, int front_cell)
 {
   /* ターンが終わってすぐの端は、山の高さがわからないまま見つけたものなので、記録だけして使わない
-   * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM） */
-  if (s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM) {
+   * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM）。
+   * ただし、ターンが終わったときにまだ壁の高い値が見えていた（山が TURN_EDGE_AFTER_TURN_PEAK_* 以上）なら、
+   * 下がり始める前から見ているので、ふつうの端と同じように使う（2026-12-18。斜め入り 135° の前の、左の壁の終わり） */
+  int32_t trust_peak = TURN_EDGE_AFTER_TURN_PEAK_RIGHT;
+  if (is_left) {
+    trust_peak = TURN_EDGE_AFTER_TURN_PEAK_LEFT;
+  }
+  bool just_after_turn = s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM;
+  bool peak_seen = !s_found_is_pillar && s_found_peak_value >= trust_peak;
+  if (just_after_turn && !peak_seen) {
     s_last_edge_changed_mm = 0.0f;
     record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
     return false;

@@ -87,6 +87,7 @@ typedef struct {
   volatile int count;                  /* 見つけた数 */
   volatile float edge_distance_mm;     /* いちばん新しい端の、走った距離 */
   volatile bool edge_is_pillar;        /* いちばん新しい端が、柱だけか */
+  volatile int32_t edge_peak_value;    /* いちばん新しい端を見つけたときの、山の高さ（覚えた中のいちばん高い値） */
   bool has_previous_edge;              /* この直進で、前に端を見つけたか（間隔を測るため。ターンで false に戻す） */
   float previous_edge_mm;              /* その端の、走った距離 */
   bool previous_edge_is_pillar;        /* その端が、柱だけか */
@@ -168,6 +169,7 @@ static void process_side(side_t *side, int32_t value, float distance_mm, int32_t
       float ratio = (side->last_value - mid) / (side->last_value - value);  /* 前の点から、どれだけ先で切ったか（0〜1） */
       side->edge_distance_mm = side->last_distance_mm + ratio * (distance_mm - side->last_distance_mm);
       side->edge_is_pillar = highest < pillar_max;
+      side->edge_peak_value = highest;
       record_spacing(side, side->edge_distance_mm, side->edge_is_pillar);
       side->count = side->count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい端とみなす） */
       side->armed = false;
@@ -236,6 +238,13 @@ float side_edge_get_distance_mm(bool is_left)
 bool side_edge_is_pillar(bool is_left)
 {
   return side_of(is_left)->edge_is_pillar;
+}
+
+/* いちばん新しい端を見つけたときの、山の高さ（覚えた中のいちばん高い値）。ターンのすぐあとの端を使ってよいかを
+ * 決めるのに使う（ctrl/run.c の use_edge_in_pre()） */
+int32_t side_edge_get_peak_value(bool is_left)
+{
+  return side_of(is_left)->edge_peak_value;
 }
 
 /* いちばん新しい端から求めた、区画の境目の、走った距離 [mm]（先頭のコメントの流れの 5） */
