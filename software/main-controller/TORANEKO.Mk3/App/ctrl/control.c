@@ -819,8 +819,10 @@ void control_update(void)
    * 覚えた値を捨てる） */
   bool orthogonal_straight = trajectory_get_kind() == TRAJECTORY_STRAIGHT && !s_on_diagonal && !s_front_align;
   side_edge_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right(), orthogonal_straight);
-  /* 柱の横を通りすぎたところを見つける（ctrl/pillar_pass.c）。斜めから入るターンの前に、曲がる側の柱を見るため。いつも見る */
-  pillar_pass_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right());
+  /* 柱の横を通りすぎたところを見つける（ctrl/pillar_pass.c）。斜めから入るターンの前に、曲がる側の柱を見るため。
+   * スラロームで曲がっているあいだは、通りすぎたとはしない */
+  bool is_turning = trajectory_get_kind() == TRAJECTORY_SLALOM;
+  pillar_pass_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right(), is_turning);
   float forward_v = forward_voltage();
   float turn_v = turn_voltage();
   s_left_voltage_v = forward_v - turn_v;

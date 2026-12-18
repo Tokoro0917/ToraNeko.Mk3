@@ -15,7 +15,11 @@
  *   1. 左右それぞれ、1 つ前の値がしきい値（PASS_THRESHOLD_*）以上で、今の値がしきい値より下なら、通りすぎたとする
  *   2. 通りすぎた位置は、1 つ前と今の位置を直線でつないで、ちょうどしきい値になるところにする
  *   3. 一度見つけたら、値が PASS_REARM_* より上がるまで、次を見つけない（1 つの柱で 2 回見つけないように）
- * ターンのあいだも止めずに見る（斜め出 45° の前の柱は、前の V90 で曲がっているあいだに通りすぎることがあるため）。
+ *   4. 下回る前の山が PASS_MIN_PEAK_* より低ければ、柱ではないので見ない
+ * スラロームで曲がっているあいだは、しきい値を下回っても見ない（山の高さは覚える）。曲がるとセンサが壁や柱をなめて、
+ * 柱でない上がり下がりが出る（logs/20261218-161330 で、V90 右のあいだに左が 1931 → 693 → 2454 と動き、693 を柱と取り違えて、
+ * 次の 斜め出 左 45° の前距離を 10mm 短くしてしまった）。これまでのログ（1551〜1613 の 7 本）では、曲がる柱を通りすぎるのは
+ * どれも曲がり終わったあとの直進のあいだだった（いちばん近いものは、V90 左が終わってから 4mm）。
  *
  * ■ 割り込みと、メインの処理
  * pillar_pass_update() は制御周期の割り込みから、pillar_pass_get_*() はメインの処理（ctrl/run.c）から呼ぶ。
@@ -33,6 +37,12 @@
 #define PASS_REARM_LEFT        800  /* 左で見つけたあと、これより上がったら、次を見つけられるようにする */
 #define PASS_THRESHOLD_RIGHT   450  /* 右の、同じ値 */
 #define PASS_REARM_RIGHT       550
+/* 下回る前の山が、これより高いときだけ、柱を通りすぎたとする（2026-12-18 に足した）。
+ * logs/20261218-161330 で、V90 右で曲がっているあいだに、左のセンサが 748 → 693 → 808 と少しだけ 700 を下回り、
+ * それを柱と取り違えて、次の 斜め出 左 45° の前距離を 10mm 短くしてしまった（本当の柱の山は 2454）。
+ * 本当の柱の山は、左 1600〜2462、右 773〜2221 */
+#define PASS_MIN_PEAK_LEFT    1200
+#define PASS_MIN_PEAK_RIGHT    700
 
 /* 片側（左か右）の記録 */
 typedef struct {
@@ -40,6 +50,7 @@ typedef struct {
   int32_t last_value;                /* 1 つ前の値 */
   float last_distance_mm;            /* 1 つ前の値のときの、走った距離 */
   bool armed;                        /* 次を見つけてよいか */
+  int32_t peak_value;                /* 次を見つけられるようになってから（armed が true になってから）の、いちばん高い値 */
   volatile int count;                /* 見つけた数 */
   volatile float pass_distance_mm;   /* いちばん新しく通りすぎた位置（走った距離） [mm] */
 } pass_side_t;
@@ -53,24 +64,33 @@ static void reset_side(pass_side_t *side)
   /* side は「片側の記録がある場所」。左右で同じ処理を使い回すために、場所を受け取って、そこを書き換える */
   side->has_last = false;
   side->armed = true;
+  side->peak_value = 0;
   side->count = 0;
   side->pass_distance_mm = 0.0f;
 }
 
 /* 片側に、今の値 value（走った距離 distance_mm）を渡す。通りすぎたら記録する（先頭のコメントの流れ）。
- * threshold はしきい値、rearm_value は次を見つけられるようにする値 */
-static void process_side(pass_side_t *side, int32_t value, float distance_mm, int32_t threshold, int32_t rearm_value)
+ * threshold はしきい値、rearm_value は次を見つけられるようにする値、min_peak は柱とみなす山の高さの下限 */
+static void process_side(pass_side_t *side, int32_t value, float distance_mm, int32_t threshold, int32_t rearm_value,
+                         int32_t min_peak, bool is_turning)
 {
+  if (side->armed && value > side->peak_value) {
+    side->peak_value = value;  /* 山の高さを覚えておく */
+  }
   if (side->has_last) {
-    /* 1・2. 通りすぎたか */
-    bool crossed = side->last_value >= threshold && value < threshold;
-    if (side->armed && crossed) {
+    /* 1・2. 通りすぎたか（下回る前の山が低ければ、柱ではないので見ない） */
+    bool crossed = side->last_value >= threshold && value < threshold && !is_turning;
+    if (side->armed && crossed && side->peak_value < min_peak) {
+      side->peak_value = 0;  /* 山の高さを数え直す（低い山のあとに、本当の柱の山が来る） */
+    }
+    if (side->armed && crossed && side->peak_value >= min_peak) {
       float above = side->last_value - threshold;  /* 1 つ前の値が、しきい値よりどれだけ上か */
       float drop = side->last_value - value;       /* 1 つ前から今までに、どれだけ下がったか */
       float ratio = above / drop;                  /* 前の点から、どれだけ先でしきい値を切ったか（0〜1） */
       side->pass_distance_mm = side->last_distance_mm + ratio * (distance_mm - side->last_distance_mm);
       side->count = side->count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい記録とみなす） */
       side->armed = false;
+      side->peak_value = 0;
     }
     /* 3. 次を見つけられるようにする */
     if (!side->armed && value > rearm_value) {
@@ -89,11 +109,12 @@ void pillar_pass_reset(void)
   reset_side(&s_right);
 }
 
-/* 制御周期ごとに呼ぶ。distance_mm は今の走った距離（エンコーダ）、left_value・right_value は左右の横のセンサの値 */
-void pillar_pass_update(float distance_mm, int32_t left_value, int32_t right_value)
+/* 制御周期ごとに呼ぶ。distance_mm は今の走った距離（エンコーダ）、left_value・right_value は左右の横のセンサの値、
+ * is_turning はスラロームで曲がっているあいだか（曲がっているあいだは、しきい値を下回っても見ない） */
+void pillar_pass_update(float distance_mm, int32_t left_value, int32_t right_value, bool is_turning)
 {
-  process_side(&s_left, left_value, distance_mm, PASS_THRESHOLD_LEFT, PASS_REARM_LEFT);
-  process_side(&s_right, right_value, distance_mm, PASS_THRESHOLD_RIGHT, PASS_REARM_RIGHT);
+  process_side(&s_left, left_value, distance_mm, PASS_THRESHOLD_LEFT, PASS_REARM_LEFT, PASS_MIN_PEAK_LEFT, is_turning);
+  process_side(&s_right, right_value, distance_mm, PASS_THRESHOLD_RIGHT, PASS_REARM_RIGHT, PASS_MIN_PEAK_RIGHT, is_turning);
 }
 
 /* is_left が true なら左、false なら右の記録 */

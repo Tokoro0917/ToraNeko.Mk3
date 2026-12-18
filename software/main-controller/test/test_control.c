@@ -217,11 +217,12 @@ void pillar_pass_reset(void)
 {
 }
 
-void pillar_pass_update(float distance_mm, int32_t left_value, int32_t right_value)
+void pillar_pass_update(float distance_mm, int32_t left_value, int32_t right_value, bool is_turning)
 {
   (void)distance_mm;
   (void)left_value;
   (void)right_value;
+  (void)is_turning;
 }
 
 int32_t wall_ctrl_get_front_left(void)

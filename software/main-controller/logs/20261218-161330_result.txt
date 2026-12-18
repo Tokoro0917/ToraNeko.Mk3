@@ -1,0 +1,14 @@
+#BEGIN RESULT
+Wall edge: 2 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1057 mm, speed 890 mm/s, error 9.9 mm, lag 4.3 mm, used
+edge 2: right, wall end, traveled 1625 mm, speed 604 mm/s, error -7.9 mm, lag 2.3 mm, used
+Pillar pass: 7 times (diagonal turns, adjust=1)
+pass 1: V90, left, traveled 208 mm, speed 600 mm/s, 5.1 mm after pillar, changed -0.5 mm
+pass 2: out45, right, traveled 335 mm, speed 600 mm/s, 19.2 mm after pillar, changed -0.5 mm
+pass 3: V90, right, traveled 597 mm, speed 600 mm/s, 9.7 mm after pillar, changed -0.2 mm
+pass 4: out45, left, traveled 714 mm, speed 600 mm/s, 3.8 mm after pillar, changed -10.0 mm
+pass 5: out45, left, traveled 1751 mm, speed 600 mm/s, 15.0 mm after pillar, changed -2.4 mm
+pass 6: V90, right, traveled 2006 mm, speed 600 mm/s, 3.3 mm after pillar, changed +10.0 mm
+pass 7: out45, right, traveled 2200 mm, speed 800 mm/s, 21.9 mm after pillar, changed +3.7 mm
+Front align: 2 times, not aligned 1, longest 1500 ms, worst distance 3.7 mm, worst angle 0.1 mm
+#END RESULT
