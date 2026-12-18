@@ -161,6 +161,17 @@ float run_get_pass_traveled_mm(int index);
 float run_get_pass_speed_mm_s(int index);
 float run_get_pass_waited_mm(int index);
 
+/* 正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）の、壁切れで前距離を直した記録（2026-12-18。
+ * 走り始めるたびに 0 に戻す。モード7 No.1 で出す）。index は 0 から run_get_pre_count() − 1 まで */
+int run_get_pre_count(void);
+run_fast_turn_t run_get_pre_turn(int index);
+bool run_get_pre_is_left(int index);
+float run_get_pre_changed_mm(int index);   /* 前距離を変えた量 [mm]（+ なら長くした） */
+bool run_get_pre_front_found(int index);   /* 曲がる区画の前の境目の端を、曲がり始める前に使えたか */
+bool run_get_pre_waited(int index);        /* 端を待って、前距離を長くしたか */
+float run_get_pre_traveled_mm(int index);  /* 曲がり始めたときまでに走った距離 [mm] */
+float run_get_pre_speed_mm_s(int index);   /* そのときの目標の速さ [mm/s] */
+
 /* 前壁補正を測ったときの、くわしい様子（1 回ごと。最初の 40 回まで）。2026-11-03 に足した。
  * 止めて測ると合っているのに、走っていると大きくずれる場所があったので、そのとき何が起きていたかを見る */
 typedef struct {

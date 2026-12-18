@@ -38,6 +38,9 @@
  *   最短走行：縦横の直進（run_fast_straight()）。1 本の直進で何回でもよい。直進を始める位置が、うしろの区画の境目から
  *            何 mm 先か（start_in_cell_mm）を教えてもらい、そこから区画の境目は 90mm ごとにあるとする。
  *            スタート区画の出口の境目は使わない（ほかの境目より 1〜4mm ずれて見える。ctrl/side_edge.c の値のコメント）
+ *   最短走行の、正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）の前距離（run_pre_with_edges()。2026-12-18）：
+ *            直前の直進、または区画のまん中で終わるターンの後距離から、見張りを続けて、前距離の長さを直す
+ *            （config/run_params.h の TURN_EDGE_*）
  * いちばん近い境目からのずれが WALL_EDGE_WINDOW_MM より大きければ、読み違いとして使わない。
  * 直したら、そのぶん「思っている位置」もずらす（1 本の直進で 2 つ目からは、直したあとの位置で比べる。2026-11-04 に直した。
  * 前は、1 つ目で直した分を差し引かずに 2 つ目でまた直していた）。同じ境目を左右で見つけたら、2 つ目はずれの半分だけ直し、
@@ -156,6 +159,17 @@ static float s_pass_before_turn_mm[EVENT_LIST_MAX];  /* 柱を通りすぎてか
 static float s_pass_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
 static float s_pass_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
 static float s_pass_waited_mm[EVENT_LIST_MAX];       /* 柱に合わせて、前距離を変えた量 [mm]（+ なら長くした。変えなければ 0。run_pre_with_pillar()） */
+
+/* 正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）の、壁切れで前距離を直した記録
+ * （2026-12-18。run_pre_with_edges()。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで） */
+static int s_pre_count = 0;                         /* 記録した回数 */
+static run_fast_turn_t s_pre_turn[EVENT_LIST_MAX];  /* どのターンか */
+static bool s_pre_is_left[EVENT_LIST_MAX];          /* 左に曲がったか */
+static float s_pre_changed_mm[EVENT_LIST_MAX];      /* 前距離を変えた量 [mm]（+ なら長くした） */
+static bool s_pre_front_found[EVENT_LIST_MAX];      /* 曲がる区画の前の境目の端を、曲がり始める前に使えたか */
+static bool s_pre_waited[EVENT_LIST_MAX];           /* 端を待って、前距離を長くしたか */
+static float s_pre_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
+static float s_pre_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
 
 /* いちばん長かった待ち時間 [µs] */
 uint32_t run_get_longest_wait_us(void)
@@ -427,6 +441,48 @@ float run_get_pass_waited_mm(int index)
   return s_pass_waited_mm[index];
 }
 
+/* 正面から入るターンの、壁切れで前距離を直した記録（モード7 No.1 で出す）：覚えている数と、index 番目の
+ * ターン・左か・変えた量・前の境目の端を使えたか・待ったか・走った距離・速さ */
+int run_get_pre_count(void)
+{
+  return list_count(s_pre_count);
+}
+
+run_fast_turn_t run_get_pre_turn(int index)
+{
+  return s_pre_turn[index];
+}
+
+bool run_get_pre_is_left(int index)
+{
+  return s_pre_is_left[index];
+}
+
+float run_get_pre_changed_mm(int index)
+{
+  return s_pre_changed_mm[index];
+}
+
+bool run_get_pre_front_found(int index)
+{
+  return s_pre_front_found[index];
+}
+
+bool run_get_pre_waited(int index)
+{
+  return s_pre_waited[index];
+}
+
+float run_get_pre_traveled_mm(int index)
+{
+  return s_pre_traveled_mm[index];
+}
+
+float run_get_pre_speed_mm_s(int index)
+{
+  return s_pre_speed_mm_s[index];
+}
+
 /* is_left 側（左なら true）で、いちばん新しく柱を通りすぎた位置（走った距離） [mm]。
  * 記録は割り込みが書くので、読んでいるあいだに書き換わっていないかを、数を読み直して確かめる
  * （書き換わっていたら、もう一度読む。ctrl/pillar_pass.c の先頭のコメント） */
@@ -584,6 +640,10 @@ static float s_found_boundary_mm = 0.0f; /* new_edge_found() で見つけた端�
 static int s_last_used_cell = -1;        /* この直進で最後に使った境目が、何番目の境目か（道の上の位置 ÷ 90。まだなければ −1） */
 static bool s_last_used_is_left = false; /* その端が、左のセンサか */
 static bool s_found_is_pillar = false;   /* new_edge_found() で見つけた端が、柱だけか */
+static float s_last_edge_changed_mm = 0.0f;  /* use_found_edge() で、直進の長さを本当に変えた量 [mm]（変えなければ 0） */
+static float s_edge_unapplied_mm = 0.0f;     /* いちばん新しく使った端で、直したかったのに直しきれなかった量 [mm]
+                                                （直進の終わり近くで見つけたとき。次のターンの前距離で直す。run_pre_with_edges()） */
+static bool s_watch_skip_start_cell = false; /* 今の見張りで、スタート区画の出口の境目を使わないか */
 
 /* 直進を始めるときに呼ぶ。start_mm は、直進を始める目標の位置（うしろの区画の境目から [mm]） */
 static void watch_edges_start(float start_mm)
@@ -592,6 +652,7 @@ static void watch_edges_start(float start_mm)
   s_watch_seen_right = side_edge_get_count(false);
   s_watch_origin_mm = actual_position_mm(start_mm) - odometry_get_distance_mm();
   s_last_used_cell = -1;
+  s_edge_unapplied_mm = 0.0f;
 }
 
 /* is_left 側（左なら true）に、新しい端があれば、その端から求めた境目の道の上の位置を s_found_boundary_mm に、
@@ -636,6 +697,7 @@ static float boundary_error_mm(float boundary_mm)
  * skip_start_cell が true なら、スタート区画の出口の境目（道の上の 90mm）は使わない（先頭のコメント）。使ったら true */
 static bool use_found_edge(bool is_left, int enable, bool skip_start_cell)
 {
+  s_last_edge_changed_mm = 0.0f;
   float error_mm = boundary_error_mm(s_found_boundary_mm);
   int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
   bool used = true;
@@ -662,6 +724,10 @@ static bool use_found_edge(bool is_left, int enable, bool skip_start_cell)
   s_watch_origin_mm = s_watch_origin_mm - changed_mm;
   s_last_used_cell = cell;
   s_last_used_is_left = is_left;
+  s_last_edge_changed_mm = changed_mm;
+  /* 直しきれなかった量を覚えておき、次のターンの前距離で直す（run_pre_with_edges()）。あとの端を使ったら、
+   * その端で上書きする（あとの端は、直したあとの位置で比べるので、直しきれなかった分も含んで見える） */
+  s_edge_unapplied_mm = correction_mm - changed_mm;
   return used;
 }
 
@@ -860,6 +926,7 @@ static void start_control(void)
   wall_ctrl_clear_too_close();
   s_edge_count = 0;
   s_pass_count = 0;
+  s_pre_count = 0;
   run_clear_align_record();
   side_edge_reset_spacing();  /* 壁切れの端どうしの間隔の記録も消す（ctrl/side_edge.c。モード7 No.1 で出す） */
   log_start(SEARCH_LOG_INTERVAL_MS);
@@ -1028,6 +1095,12 @@ void run_search_go_from_center(run_turn_t turn)
 
 static bool s_diag_correction = true;  /* 斜めの直進で、斜めの補正を入れるか（run_fast_set_diag_correction()） */
 static bool s_open_area = false;       /* 壁のない広いところで走っているか（ターンの調整。run_fast_start_open_area()） */
+/* 正面から入るターンの前距離を、壁切れで直すか（最短走行では true。ターンの調整では、広いところで壁がないので false。
+ * run_pre_with_edges()） */
+static bool s_turn_edge_on = false;
+/* 直前の動き（縦横の直進か、区画のまん中で終わるターンの後距離）から、壁切れの見張りを続けてよいか。
+ * true なら、次の正面から入るターンの前距離は、その見張りの続きで端を見る（run_pre_with_edges()） */
+static bool s_watch_continues = false;
 
 /* 斜めの直進（run_fast_diag_straight・run_fast_diag_stop）で、斜めの補正を入れる（true。ふつうはこちら）・入れない（false）。
  * ターンの調整（sys/turn_test.c）では、補正が混ざらないように入れない。斜めの補正の値を測るとき（モード3 No.8）も入れない */
@@ -1063,6 +1136,8 @@ void run_fast_start(void)
   control_set_heading_auto_reset(true);
   s_open_area = false;
   s_pillar_wait = true;  /* 斜めから入るターンの前距離を、曲がる側の柱に合わせる（run_pre_with_pillar()） */
+  s_turn_edge_on = true; /* 正面から入るターンの前距離を、壁切れで直す（run_pre_with_edges()） */
+  s_watch_continues = false;
 }
 
 /* ターンの調整（sys/turn_test.c）で、壁のない広いところで走る最短走行を始める。run_fast_start() と同じだが、
@@ -1074,6 +1149,7 @@ void run_fast_start_open_area(bool start_on_diagonal)
   run_fast_start();
   s_open_area = true;
   s_pillar_wait = false;  /* 広いところには柱がないので、合わせない */
+  s_turn_edge_on = false; /* 広いところには壁も柱もないので、壁切れで直さない */
   if (start_on_diagonal) {
     control_turn_heading_reference(45.0f);  /* 迷路の北は、置いた向きより 45° 左 */
   }
@@ -1095,6 +1171,7 @@ void run_fast_open_straight(float distance_mm, float max_speed_mm_s, float end_s
   }
   control_set_wall_control(false);
   control_set_heading_hold_without_walls(s_open_area);
+  s_watch_continues = false;  /* 壁切れは見ていない */
   trajectory_start_straight(distance_mm, max_speed_mm_s, end_speed_mm_s, accel_mm_s2);
   wait_until_done();
   control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
@@ -1114,6 +1191,7 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
   bool from_start_cell = start_in_cell_mm == HALF_CELL_MM - START_OFFSET_MM;
   /* 前の動きが終わってから、もう進んでしまった分（この直進では引かれる分）。位置は「始める位置から」で数えるので足す */
   watch_edges_start(start_in_cell_mm + trajectory_get_overrun_mm());
+  s_watch_skip_start_cell = from_start_cell;
 
   trajectory_start_straight(distance_mm, max_speed_mm_s, end_speed_mm_s, accel_mm_s2);
   /* 着くまで、休まずに端を見る（休まずに待つ理由は wait_until_done() と同じ） */
@@ -1125,6 +1203,8 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
       use_found_edge(false, FAST_WALL_EDGE_ENABLE, from_start_cell);
     }
   }
+  /* 次が正面から入るターンなら、その前距離で、この見張りの続きを見る（run_pre_with_edges()） */
+  s_watch_continues = true;
 }
 
 /* 斜めに distance_mm まっすぐ進む（run_fast_straight と同じ。横の壁に沿って走る補正のかわりに、斜めの補正を入れる。
@@ -1135,6 +1215,7 @@ void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_s
     return;
   }
   set_on_diagonal(true);
+  s_watch_continues = false;  /* 斜めでは壁切れを見ていない */
   trajectory_start_straight(distance_mm, max_speed_mm_s, end_speed_mm_s, accel_mm_s2);
   wait_until_done();
   set_on_diagonal(false);
@@ -1164,6 +1245,111 @@ static float heading_fix_for_turn_deg(void)
   return error_deg;
 }
 
+/* 正面から入るターン turn（左なら is_left が true）を曲がり始めるときに呼ぶ。壁切れで前距離を変えた量 changed_mm、
+ * 曲がる区画の前の境目の端を使えたか front_found、端を待ったか waited を記録する（最初の EVENT_LIST_MAX 回まで） */
+static void record_turn_pre(run_fast_turn_t turn, bool is_left, float changed_mm, bool front_found, bool waited)
+{
+  if (s_pre_count >= EVENT_LIST_MAX) {
+    s_pre_count = s_pre_count + 1;
+    return;
+  }
+  s_pre_turn[s_pre_count] = turn;
+  s_pre_is_left[s_pre_count] = is_left;
+  s_pre_changed_mm[s_pre_count] = changed_mm;
+  s_pre_front_found[s_pre_count] = front_found;
+  s_pre_waited[s_pre_count] = waited;
+  s_pre_traveled_mm[s_pre_count] = odometry_get_distance_mm() - s_search_start_mm;
+  s_pre_speed_mm_s[s_pre_count] = trajectory_get_speed_mm_s();
+  s_pre_count = s_pre_count + 1;
+}
+
+/* 前距離のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う（前距離の残りを直す。直した量は
+ * s_last_edge_changed_mm）。使えて、しかもそれが front_cell 番目の境目（曲がる区画の前の境目）の端なら true */
+static bool use_edge_in_pre(bool is_left, int front_cell)
+{
+  bool used = use_found_edge(is_left, TURN_EDGE_ENABLE, s_watch_skip_start_cell);
+  int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
+  if (used && cell == front_cell) {
+    return true;
+  }
+  return false;
+}
+
+/* 正面から入るターン kind（大回り 90°・180°、斜め入り 45°・135°。左なら is_left が true）の前距離 pre_mm を、速さ speed_mm_s で、
+ * 壁切れで直しながら走る（config/run_params.h の「正面から入るターンの前距離を、壁切れで直す」）。
+ * continue_watch が true なら、直前の直進・後距離の見張りの続きで端を見る（false なら、ここから見始める）。
+ *
+ * 流れ：
+ *   1. 見張りを続けないときは、ここから見始める（前距離を始める位置は、曲がる区画のまん中）
+ *   2. 前距離の直進を始める。直前の直進で直しきれなかった量（s_edge_unapplied_mm）があれば、前距離で直す
+ *   3. 走っているあいだ、左右の端を見て、見つけたら直進と同じように前距離の残りを直す（use_found_edge()）。
+ *      前に進みすぎていれば短くなり（0 まで）、遅れていれば長くなる
+ *   4. 前距離が長いターン（TURN_EDGE_WAIT_MIN_PRE_MM 以上）は、曲がる区画の前の境目の端を見つけないまま、
+ *      前距離の終わりの 1mm 手前まで来たら、TURN_EDGE_WAIT_MAX_MM だけ長くして待つ（機体が遅れているとき）
+ *   5. 待っているあいだにその端を見つけたら、3 で端に合わせたうえで、4 で長くした分を戻す
+ *   6. 曲がり始めるときに、前距離を変えた量などを記録する（record_turn_pre()） */
+static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run_fast_turn_t kind, bool continue_watch)
+{
+  /* 1. 見始める */
+  if (!continue_watch) {
+    watch_edges_start(HALF_CELL_MM + trajectory_get_overrun_mm());
+    s_watch_skip_start_cell = false;
+  }
+  /* 曲がる区画の前の境目が何番目か：今の道の上の位置（区画のまん中のはず）から、半区画先のいちばん近い境目 */
+  float now_on_path_mm = s_watch_origin_mm + odometry_get_distance_mm();
+  int front_cell = (int)roundf((now_on_path_mm + HALF_CELL_MM) / CELL_MM);
+
+  /* 2. 前距離の直進を始める。直進は「前の動きが終わってから進んでしまった分」を引いて始まる（run_pre_with_pillar() と同じ） */
+  float planned_goal_mm = pre_mm - trajectory_get_overrun_mm();  /* 直進の長さ（直進の中で数えた距離） */
+  float added_mm = 0.0f;       /* 直進の長さを、ここまでに変えた量 */
+  float wait_added_mm = 0.0f;  /* 4 で長くした量（5 で戻すため） */
+  bool front_found = false;    /* 曲がる区画の前の境目の端を使えたか */
+  bool waited = false;         /* 4 をしたか */
+  bool can_wait = TURN_EDGE_ENABLE == 1 && pre_mm >= TURN_EDGE_WAIT_MIN_PRE_MM;
+  trajectory_start_straight(pre_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
+  if (TURN_EDGE_ENABLE == 1 && continue_watch && s_edge_unapplied_mm != 0.0f) {
+    float changed_mm = trajectory_add_distance(s_edge_unapplied_mm);
+    s_watch_origin_mm = s_watch_origin_mm - changed_mm;  /* 直したぶん、思っている位置もずらす（use_found_edge() と同じ） */
+    s_edge_unapplied_mm = s_edge_unapplied_mm - changed_mm;
+    added_mm = added_mm + changed_mm;
+  }
+
+  /* 着くまで、休まずに端を見る（休まずに待つ理由は wait_until_done() と同じ） */
+  while (!trajectory_is_done() && !failsafe_is_stopped()) {
+    /* 3. 左右の端 */
+    bool front_now = false;
+    if (new_edge_found(true)) {
+      if (use_edge_in_pre(true, front_cell)) {
+        front_now = true;
+      }
+      added_mm = added_mm + s_last_edge_changed_mm;
+    }
+    if (new_edge_found(false)) {
+      if (use_edge_in_pre(false, front_cell)) {
+        front_now = true;
+      }
+      added_mm = added_mm + s_last_edge_changed_mm;
+    }
+    if (front_now) {
+      front_found = true;
+    }
+    /* 5. 待っているあいだに見つけたら、待つために長くした分を戻す */
+    if (front_now && wait_added_mm != 0.0f) {
+      added_mm = added_mm + trajectory_add_distance(-wait_added_mm);
+      wait_added_mm = 0.0f;
+    }
+    /* 4. 見つけないまま、前距離の終わりの 1mm 手前まで来たら、長くして待つ（1 回だけ） */
+    float remaining_mm = planned_goal_mm + added_mm - trajectory_get_distance_mm();
+    if (can_wait && !waited && !front_found && remaining_mm < 1.0f) {
+      waited = true;
+      wait_added_mm = trajectory_add_distance(TURN_EDGE_WAIT_MAX_MM);
+      added_mm = added_mm + wait_added_mm;
+    }
+  }
+  /* 6. 記録する */
+  record_turn_pre(kind, is_left, added_mm, front_found, waited);
+}
+
 /* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。kind はどのターンか
  * （斜めから入るターンなら、柱を通りすぎてから曲がり始めるまでを記録する。record_pillar_pass()）。
  * 前距離・後距離はまっすぐで、入ってくる速さが speed_mm_s と同じなら速さは変わらないので、加速度は何でもよい
@@ -1185,8 +1371,17 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   float pre_mm = turn.pre_mm;
   float post_mm = turn.post_mm;
   control_set_wall_control(false);
+  /* 直前の動きの壁切れの見張りを続けてよいかを読んで、消しておく（このターンの後距離で、また決める） */
+  bool continue_watch = s_watch_continues;
+  s_watch_continues = false;
   bool diagonal_entry = kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90;
-  if (diagonal_entry && PILLAR_ADJUST_ENABLE == 1 && s_pillar_wait) {
+  /* 区画のまん中で、縦横の向きで終わるターン（後距離のあいだも壁切れを見られる） */
+  bool orthogonal_exit = kind == RUN_FAST_TURN_BIG90 || kind == RUN_FAST_TURN_BIG180
+                         || kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135;
+  if (!diagonal_entry && s_turn_edge_on) {
+    /* 正面から入るターンは、前距離を壁切れで直しながら走る（run_pre_with_edges()） */
+    run_pre_with_edges(pre_mm, speed_mm_s, is_left, kind, continue_watch);
+  } else if (diagonal_entry && PILLAR_ADJUST_ENABLE == 1 && s_pillar_wait) {
     /* 斜めから入るターンは、前距離を曲がる側の柱に合わせて走る（run_pre_with_pillar()）。
      * 柱に合わせて決めた目標は、組 1 の斜め出 45°・V90 にしかないので、ほかは「まだ通りすぎていなければ待つ」だけにする */
     bool use_target = use_pillar_target && kind != RUN_FAST_TURN_OUT135;
@@ -1211,8 +1406,17 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (failsafe_is_stopped()) {
     return;
   }
+  /* 区画のまん中で終わるターンは、後距離のあいだから壁切れの見張りを始める。次が正面から入るターンなら、
+   * その前距離で続きを見る（ターンが続くとき。run_pre_with_edges()）。後距離を始める位置は、区画のまん中の post_mm 手前 */
+  if (orthogonal_exit && s_turn_edge_on) {
+    watch_edges_start(HALF_CELL_MM - post_mm + trajectory_get_overrun_mm());
+    s_watch_skip_start_cell = false;
+  }
   trajectory_start_straight(post_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
   wait_until_done();
+  if (orthogonal_exit && s_turn_edge_on) {
+    s_watch_continues = true;
+  }
 }
 
 /* 大回り・斜めのターンで使う、ターンの値の組（1〜3 のどれか。config/turn_params.h の「■ ターンの組」）。

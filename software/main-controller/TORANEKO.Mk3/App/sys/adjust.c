@@ -334,7 +334,16 @@ static const char *fast_turn_name(run_fast_turn_t turn)
   if (turn == RUN_FAST_TURN_V90) {
     return "V90";
   }
-  return "other";
+  if (turn == RUN_FAST_TURN_BIG90) {
+    return "big90";
+  }
+  if (turn == RUN_FAST_TURN_BIG180) {
+    return "big180";
+  }
+  if (turn == RUN_FAST_TURN_IN45) {
+    return "in45";
+  }
+  return "in135";
 }
 
 /* 斜めから入るターンの、曲がる側の柱を通りすぎてから曲がり始めるまでの距離を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/pillar_pass.c）。
@@ -363,6 +372,38 @@ static void print_pass_list(void)
       printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, no pillar\r\n", i + 1,
              fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i));
     }
+  }
+}
+
+/* 正面から入るターンの、壁切れで前距離を直した量を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/run.c の run_pre_with_edges()）。
+ * 1 行の形：  pre 1: in45, right, traveled 1630 mm, speed 600 mm/s, changed -2.9 mm, front edge
+ * （changed は前距離を変えた量で、+ なら長くした。曲がる区画の前の境目の端を使えたら「front edge」、使えなかったら「no front edge」。
+ * 端を待って前距離を長くしたら、うしろに「, waited」） */
+static void print_pre_list(void)
+{
+  int count = run_get_pre_count();
+  if (count == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Turn pre: %d times (straight-entry turns, applied=%d)\r\n", count, TURN_EDGE_ENABLE);
+  for (int i = 0; i < count; i++) {
+    const char *side = "right";
+    if (run_get_pre_is_left(i)) {
+      side = "left";
+    }
+    const char *front = "no front edge";
+    if (run_get_pre_front_found(i)) {
+      front = "front edge";
+    }
+    const char *waited = "";
+    if (run_get_pre_waited(i)) {
+      waited = ", waited";
+    }
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    printf("  pre %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, changed %+.1f mm, %s%s\r\n", i + 1,
+           fast_turn_name(run_get_pre_turn(i)), side, run_get_pre_traveled_mm(i), run_get_pre_speed_mm_s(i),
+           run_get_pre_changed_mm(i), front, waited);
   }
 }
 
@@ -401,6 +442,7 @@ static void print_search_wait(void)
   }
   print_edge_list();
   print_pass_list();
+  print_pre_list();
   print_align_record();
 }
 
@@ -504,7 +546,8 @@ static void print_failsafe_reason(void)
 void adjust_print_last_result(void)
 {
   if (s_result.kind == RESULT_NONE && run_get_longest_wait_us() == 0 && run_get_front_correction_count() == 0
-      && run_get_edge_count() == 0 && run_get_pass_count() == 0 && wall_ctrl_get_too_close_count() == 0 && run_get_align_count() == 0
+      && run_get_edge_count() == 0 && run_get_pass_count() == 0 && run_get_pre_count() == 0
+      && wall_ctrl_get_too_close_count() == 0 && run_get_align_count() == 0
       && control_get_failsafe_reason() == CONTROL_FAILSAFE_NONE) {
     return;
   }
