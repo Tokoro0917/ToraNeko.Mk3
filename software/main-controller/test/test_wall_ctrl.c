@@ -16,9 +16,11 @@
  *   7. 柱だけ（低い山）を 1 回だけ見つけ、「柱だけ」と見分ける。境目は、端＋柱の距離
  *   8. 何もないところで、値が少しゆれても見つけない
  *   9. 直進でないあいだ（ターン）は見つけず、直進に戻っても 6mm 進むまでは見つけない
+ *  10. 同じ直進の、柱どうしの間隔を数え、ターンをはさんだものは数えない（走った距離の倍率を見るため）
  *
  *   ./test_wall_ctrl --replay ファイル…   実機の走行ログ（モード5 No.4〜6。スタート区画から北へ走ったもの）を読ませて、
- *                                       見つけた端と、区画の境目（90mm ごと）までの距離を出す（ctrl/side_edge.c の値を決めるのに使う）
+ *                                       見つけた端と、区画の境目（90mm ごと）までの距離を出す（ctrl/side_edge.c の値を決めるのに使う）。
+ *                                       最後に、端どうしの間隔（1 区画あたり何 mm と数えたか）も出す
  */
 #include <math.h>
 #include <stdbool.h>
@@ -118,7 +120,24 @@ static void edge_step(int32_t left, bool is_straight)
   side_edge_update(s_edge_distance_mm, left, 100, is_straight);
 }
 
-/* 6〜9 のテスト */
+/* 柱だけの山を 1 つ通る（何もない 20mm、15mm で上がる、15mm で下がる、何もない 40mm。あわせて 90mm） */
+static void edge_pillar_cell(void)
+{
+  for (int i = 0; i < 20; i++) {
+    edge_step(115, true);
+  }
+  for (int i = 1; i <= 15; i++) {
+    edge_step(115 + 29 * i, true);
+  }
+  for (int i = 1; i <= 15; i++) {
+    edge_step(550 - 29 * i, true);
+  }
+  for (int i = 0; i < 40; i++) {
+    edge_step(115, true);
+  }
+}
+
+/* 6〜10 のテスト */
 static void test_side_edge(void)
 {
   printf("[6] 壁の終わりを 1 回だけ見つけ、壁の終わりと見分ける\n");
@@ -160,8 +179,8 @@ static void test_side_edge(void)
          side_edge_get_distance_mm(true), side_edge_is_pillar(true), side_edge_get_boundary_mm(true));
   check(side_edge_get_count(true) == 1, "柱の山を 1 回だけ見つける");
   check(side_edge_is_pillar(true), "柱だけと見分ける（山が 900 より低い）");
-  check(fabsf(side_edge_get_boundary_mm(true) - side_edge_get_distance_mm(true) - 29.9f) < 0.01f,
-        "境目は、端 ＋ 柱だけの距離（29.9mm）");
+  check(fabsf(side_edge_get_boundary_mm(true) - side_edge_get_distance_mm(true) - 34.0f) < 0.01f,
+        "境目は、端 ＋ 柱だけの距離（34.0mm）");
 
   printf("[8] 何もないところで、値が少しゆれても見つけない\n");
   side_edge_reset();
@@ -190,6 +209,23 @@ static void test_side_edge(void)
     edge_step(100, true);
   }
   check(side_edge_get_count(true) == 0, "ターンのあいだと、直進に戻ってすぐの変化では見つけない");
+
+  printf("[10] 同じ直進の、柱どうしの間隔を数え、ターンをはさんだものは数えない\n");
+  side_edge_reset();
+  side_edge_reset_spacing();
+  s_edge_distance_mm = 0.0f;
+  edge_pillar_cell();  /* 1 つ目の柱 */
+  edge_pillar_cell();  /* 2 つ目の柱（90mm 先） */
+  printf("  数えた数 %d、1 区画あたり %.1f mm\n", side_edge_get_spacing_count(), side_edge_get_spacing_average_mm());
+  check(side_edge_get_spacing_count() == 1, "柱が 2 つで、間隔を 1 つ数える");
+  check(fabsf(side_edge_get_spacing_average_mm() - 90.0f) < 0.5f, "1 区画あたり 90mm");
+  for (int i = 0; i < 10; i++) {
+    edge_step(115, false);  /* ターン */
+  }
+  edge_pillar_cell();  /* ターンのあとの柱（前の柱との間隔は数えない） */
+  check(side_edge_get_spacing_count() == 1, "ターンをはさんだ柱どうしは数えない");
+  edge_pillar_cell();
+  check(side_edge_get_spacing_count() == 2, "ターンのあとの柱どうしは、また数える");
 }
 
 /* --replay：実機の走行ログを読ませて、見つけた端を出す（先頭のコメント）。
@@ -203,6 +239,7 @@ static int replay(int file_count, char *files[])
       continue;
     }
     side_edge_reset();
+    side_edge_reset_spacing();
     int seen_left = 0;
     int seen_right = 0;
     char line[512];
@@ -253,6 +290,10 @@ static int replay(int file_count, char *files[])
       }
     }
     fclose(file);
+    if (side_edge_get_spacing_count() > 0) {
+      printf("%s 端どうしの間隔 %d 個、1 区画あたり %.1f mm\n", files[i], side_edge_get_spacing_count(),
+             side_edge_get_spacing_average_mm());
+    }
   }
   return 0;
 }
