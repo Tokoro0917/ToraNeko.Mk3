@@ -19,9 +19,12 @@
  * ■ 最短走行の動き（モード1 は sys/shortest.c、モード3 は sys/turn_test.c が使う）
  *   発進       ：制御を始めるだけ（動かない）。すぐあとに直進を頼む
  *   直進       ：決めた距離を、最高速まで速くしてから、決めた終わりの速さ（次のターンの速さ）まで遅くして進む
- *   斜めの直進 ：同じ。斜めのあいだは、横の壁に沿って走る補正を入れない（横のセンサが柱や斜めの壁を見るので）
+ *   斜めの直進 ：同じ。斜めのあいだは、横の壁に沿って走る補正を入れない（横のセンサが柱や斜めの壁を見るので）。
+ *                かわりに、前のセンサで柱に近づいたら離れるように曲げる（斜めの補正。ctrl/control.c）
  *   左・右     ：探索と同じスラローム（前距離 → 90° → 後距離）
- *   大回り・斜めのターン：前距離 → スラローム → 後距離。値は config/turn_params.h（ターンの速さで曲がる）
+ *   大回り・斜めのターン：前距離 → スラローム → 後距離。値は config/turn_params.h（ターンの速さで曲がる）。
+ *                斜めの向きで走る前距離（斜め出 45°・135°、V90）・後距離（斜め入り 45°・135°、V90）も、
+ *                斜めの直進と同じく斜めの補正を入れる（2026-12-18。KOGUMA と同じ。config/run_params.h の DIAG_CONTROL_IN_TURN_ENABLE）
  *   止まる     ：決めた距離を進みながら止まり、モーターの出力を 0 にする
  *
  * ■ 前壁補正（config/run_params.h の FRONT_CORRECTION_*）
@@ -1167,7 +1170,8 @@ void run_fast_set_diag_correction(bool on)
   s_diag_correction = on;
 }
 
-/* 斜めの直進を始める前・終わったあとに、斜めの直進のしるしと、斜めの補正を入れる・切る（ctrl/control.c）。
+/* 斜めの直進（と、斜めのターンの斜めの向きで走る前距離・後距離）を始める前・終わったあとに、
+ * 斜めの直進のしるしと、斜めの補正を入れる・切る（ctrl/control.c）。
  * 広いところで走っているとき（ターンの調整）は、斜めの直進のあいだ、壁を見ないで向きを戻す */
 static void set_on_diagonal(bool on)
 {
@@ -1180,6 +1184,19 @@ static void set_on_diagonal(bool on)
     control_set_diag_control(false);
     control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
   }
+}
+
+/* 斜めのターンの、斜めの向きで走る前距離・後距離で、斜めの補正を入れるか（config/run_params.h の DIAG_CONTROL_IN_TURN_ENABLE）。
+ * 最短走行のときだけ入れる。ターンの調整（広いところ）では入れない（入れると、ターンのずれと補正が混ざるため） */
+static bool diag_control_in_turn(void)
+{
+  if (DIAG_CONTROL_IN_TURN_ENABLE != 1) {
+    return false;
+  }
+  if (s_open_area) {
+    return false;
+  }
+  return true;
 }
 
 /* 最短走行を始める。ジャイロのゼロ点を測り直して、制御とログを始める（機体はまだ動かない） */
@@ -1456,6 +1473,14 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   bool continue_watch = s_watch_continues;
   s_watch_continues = false;
   bool diagonal_entry = kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90;
+  /* 斜めの向きで終わるターン（後距離も斜めの向きで走る） */
+  bool diagonal_exit = kind == RUN_FAST_TURN_IN45 || kind == RUN_FAST_TURN_IN135 || kind == RUN_FAST_TURN_V90;
+  /* 斜めの向きで走る前距離・後距離で、斜めの補正を入れるか（diag_control_in_turn()） */
+  bool diag_control_pre = diagonal_entry && diag_control_in_turn();
+  bool diag_control_post = diagonal_exit && diag_control_in_turn();
+  if (diag_control_pre) {
+    set_on_diagonal(true);  /* 前距離のあいだは、斜めの直進と同じく斜めの補正を入れる */
+  }
   /* 区画のまん中で、縦横の向きで終わるターン（後距離のあいだも壁切れを見られる） */
   bool orthogonal_exit = kind == RUN_FAST_TURN_BIG90 || kind == RUN_FAST_TURN_BIG180
                          || kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135;
@@ -1479,6 +1504,9 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
       record_pillar_pass(kind, is_left, 0.0f);  /* 合わせないときも、柱を通りすぎてから曲がり始めるまでは記録する */
     }
   }
+  if (diag_control_pre) {
+    set_on_diagonal(false);  /* 曲がっているあいだは、斜めの補正を入れない（前のとおり） */
+  }
   if (failsafe_is_stopped()) {
     return;
   }
@@ -1499,8 +1527,14 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     watch_edges_start(HALF_CELL_MM - post_mm + trajectory_get_overrun_mm());
     s_watch_skip_start_cell = false;
   }
+  if (diag_control_post) {
+    set_on_diagonal(true);  /* 後距離のあいだも、斜めの直進と同じく斜めの補正を入れる */
+  }
   trajectory_start_straight(post_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
   wait_until_done();
+  if (diag_control_post) {
+    set_on_diagonal(false);
+  }
   if (orthogonal_exit && s_turn_edge_on) {
     s_watch_continues = true;
   }

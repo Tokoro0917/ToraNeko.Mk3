@@ -44,8 +44,9 @@ typedef struct {
   float angle_deg;           /* 角度 [deg]（制御を始めたときを 0°） */
   int sensor_left;           /* 左の横センサの値（LPF だけ。1 回だけの落ち込みも見える） */
   int sensor_right;          /* 右の横センサの値 */
-  float wall_dist_left_mm;   /* 左の壁までの距離 [mm]（区画のまん中で 42。前壁合わせのあいだは左前から求めた前の壁までの距離） */
-  float wall_dist_right_mm;  /* 右の壁までの距離 [mm]（前壁合わせのあいだは右前から求めた前の壁までの距離） */
+  float wall_dist_left_mm;   /* 左の壁までの距離 [mm]（区画のまん中で 42。前壁合わせのあいだは左前から求めた前の壁までの距離。
+                                斜めの直進のあいだは、左前のセンサの値〈距離ではない。2026-12-18 から〉） */
+  float wall_dist_right_mm;  /* 右の壁までの距離 [mm]（前壁合わせのあいだは右前から求めた前の壁までの距離。斜めの直進のあいだは右前のセンサの値） */
   int wall_used;             /* 横壁制御に使った壁（1 左、2 右、3 両方、0 なし） */
   float wall_error;          /* 横壁制御の誤差 */
   float wall_p;              /* 横壁制御の P 項（スラロームのあいだは IMU の横の加速度 [m/s²]。ctrl/control.c の record_log()） */

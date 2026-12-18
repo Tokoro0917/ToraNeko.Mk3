@@ -69,7 +69,9 @@
  * 横のセンサは斜めの直進では使えない（壁が斜めに並ぶので、まん中の値が決まらない）。そのかわり、前のセンサで柱や壁に
  * 近づいたことを見て、離れるように曲げる（control_set_diag_control(true) のときだけ）。
  * 速さに比例させる（KOGUMA と同じ）のは、同じ角度だけ向きを変えても、速いほど早く横にずれるため。
- * 走行ログの dist_L・dist_R の列には、横の壁までの距離のかわりに、左前・右前から求めた距離を残す（logs/README.md）。斜めの補正の値を決めるため
+ * 走行ログの dist_L・dist_R の列には、横の壁までの距離のかわりに、左前・右前のセンサの値をそのまま残す
+ * （2026-12-18 から。前は左前・右前から求めた距離。logs/README.md）。斜めの補正のしきい値を決めるため。
+ * 最短走行では、斜めのターンの斜めの向きで走る前距離・後距離も、ここに入る（ctrl/run.c の fast_turn()。2026-12-18 から）
  *
  * ■ 前壁合わせ（control_set_front_align(true) のあいだ）
  * 目標の速さ・角速度を、ctrl/trajectory.c ではなく、前の壁からのずれで決める（ctrl/wall_ctrl.c）。
@@ -139,7 +141,7 @@ static volatile float s_wall_error_rate = 0.0f;     /* ずれの変わる速さ 
 static volatile float s_wall_omega_deg_s = 0.0f;    /* 補正で曲げた角速度（ログ用） */
 static volatile int s_wall_used = 0;                /* 使った壁（ログ用） */
 static volatile bool s_wall_error_restart = true;   /* 次の周期で、横の壁からのずれを測り直すか（ターンのあと・走り出し。update_wall_error） */
-static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログの dist_L・dist_R の列に、前のセンサから求めた距離を残す） */
+static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログの dist_L・dist_R の列に、左前・右前のセンサの値を残す） */
 static volatile bool s_diag_control = false;        /* 斜めの補正を入れるか */
 static volatile float s_diag_error = 0.0f;          /* 斜めの補正のずれ（+ なら左の柱・壁に近い。ログ用） */
 static volatile float s_diag_omega_deg_s = 0.0f;    /* 斜めの補正で曲げた角速度（ログ用） */
@@ -703,8 +705,12 @@ static void record_log(void)
     values.phase = LOG_PHASE_DIAG;
     /* sensor_L・sensor_R の列は、横のセンサの値のまま（2026-12-18 から。前は左前・右前の値を入れていた）。
      * 斜めの直進のあいだに、横のセンサで柱がどう見えるかを見るため（ctrl/pillar_pass.c） */
-    values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();
-    values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();
+    /* dist_L・dist_R の列には、左前・右前のセンサの値を、距離に直さずそのまま入れる（2026-12-18 から。前は距離 [mm]）。
+     * 距離の表は 109mm より遠い（左前 576・右前 920 より小さい値）と、どれも 109 になってしまい、
+     * 柱を少しだけ見たときの値が残らないため。斜めの補正のしきい値を決めるのに使う（logs/README.md）。
+     * ログには 0.1 きざみの整数で残すので（sys/log.c の SCALE_DIST）、3276 より大きい値は 3276 になる（柱に当たりそうなときだけ） */
+    values.wall_dist_left_mm = wall_ctrl_get_front_left();
+    values.wall_dist_right_mm = wall_ctrl_get_front_right();
     /* 向きを戻しているあいだは、上で入れた向きの値（wall は 0）をそのまま残す（そのとき斜めの補正は 0） */
     if (!s_heading_hold_active) {
       values.wall_used = s_diag_used;
