@@ -153,7 +153,7 @@ static bool s_edge_is_pillar[EVENT_LIST_MAX];      /* 柱だけか（false な�
 static bool s_edge_used[EVENT_LIST_MAX];           /* 位置を直すのに使えたか（範囲の外・スタート区画の出口なら false） */
 
 /* 斜めから入るターン（斜め出 45°・135°、V90）の、曲がる側の柱を通りすぎてから曲がり始めるまでの距離の記録
- * （2026-12-18。ctrl/pillar_pass.c。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで）。今は測るだけ */
+ * （2026-12-18。ctrl/pillar_pass.c。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで）。モード7 No.1 の Pillar pass の行に出す */
 static int s_pass_count = 0;                         /* 記録した回数 */
 static run_fast_turn_t s_pass_turn[EVENT_LIST_MAX];  /* どのターンか */
 static bool s_pass_is_left[EVENT_LIST_MAX];          /* 左に曲がったか（見たのは曲がる側のセンサ） */
@@ -600,14 +600,14 @@ static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
 
 /* 斜めから入るターン kind の前距離 pre_mm を、速さ speed_mm_s で、曲がる側（左なら is_left が true）の柱に合わせて走る
  * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」）。
- * use_target が true（組 1 の斜め出 45°・V90）なら、柱を通りすぎてから目標の距離（pillar_target_mm()）で終わるように、
- * 前距離を長くも短くもする。false（組 2・3、斜め出 135°）なら、柱をまだ通りすぎていないときだけ、通りすぎてから
- * PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
+ * use_target が true（目標のあるターン。今は 斜め出 右 135° のほかの全部で、組 2・3 もそう）なら、柱を通りすぎてから
+ * 目標の距離（pillar_target_mm()）で終わるように、前距離を長くも短くもする。false（目標をまだ測っていない 斜め出 右 135°）なら、
+ * 柱をまだ通りすぎていないときだけ、通りすぎてから PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
  *
  * 流れ：
  *   1. 前距離の直進を始める。そのとき、決めた前距離で終わる位置（エンコーダの走った距離）を覚えておく
  *   2. 走っているあいだ、曲がる側で、柱を通りすぎてから PILLAR_RECENT_MM より進んでいないか（＝曲がる柱を通りすぎたか）を見る。
- *      前のターンのあいだに、もう通りすぎていることもある（斜め出 45° の前の柱は、前の V90 で曲がっているあいだに来る）
+ *      前のターンの後距離のあいだに、もう通りすぎていることもある（曲がっているあいだは、ctrl/pillar_pass.c が柱を見ない）
  *   3. 通りすぎていたら、終わりたい位置（通りすぎた位置 ＋ 目標）と、決めた前距離で終わる位置の差だけ、直進の長さを変える
  *      （短くするのは PILLAR_SHORTEN_MAX_MM、長くするのは PILLAR_WAIT_MAX_MM まで）。1 回だけ
  *   4. 通りすぎないまま、決めた前距離の終わりに来たら、PILLAR_WAIT_MAX_MM だけ長くして待つ（その中で通りすぎたら 3 をする） */

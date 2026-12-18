@@ -83,8 +83,9 @@
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
  * 前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
- * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだだけ、
+ * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだは、
  * 左前・右前のセンサから求めた前の壁までの距離 [mm] を入れる（どれも区画のまん中で 42mm）。
+ * 斜め（phase 2）のあいだは、左前・右前のセンサの値をそのまま入れる（mm ではない。下の record_log()）。
  *
  * ■ 電圧を決めたまま進む（control_set_open_loop_forward(true, 電圧) のあいだ。モーターの定数を測るテスト。2026-12-15）
  * 前に進む分の電圧を、目標の速さから決めずに、決めた電圧のままにする。曲がる分（角速度の制御）はふだんどおりなので、まっすぐ進む。
@@ -228,7 +229,7 @@ void control_set_wall_control(bool on)
   s_wall_control = on;
 }
 
-/* 斜めの直進をしている（true）・していない（false）。ログの dist_L・dist_R の列に、前のセンサから求めた距離を残す（ctrl/run.c） */
+/* 斜めの直進をしている（true）・していない（false）。ログの phase を 2 にし、dist_L・dist_R の列に左前・右前のセンサの値を残す（ctrl/run.c） */
 void control_set_on_diagonal(bool on)
 {
   s_on_diagonal = on;

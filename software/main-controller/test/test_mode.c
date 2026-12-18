@@ -1153,26 +1153,35 @@ static void test_turn_test(void)
   check(s_reference_measure_count == 1 && s_scale_measure_count == 1, "モード7 No.3 で、壁制御の目標が 1 回呼ばれる（倍率合わせは呼ばれない）");
 
   /* 前壁合わせの目標（モード7 No.4。2026-12-15 に No.5 として足し、2026-12-18 に No.4 に移した）も、スタート待ちをせずにすぐ始まる */
+  /* 4 つの回数は、ケースごとに 0 に戻してから数える（前のケースの回数が残っていると、
+     番号を入れ替える前のコードでも通ってしまうため。2026-12-18 のレビューで見つけた） */
   reset_world();
   mode_init();
+  s_scale_measure_count = 0;
+  s_reference_measure_count = 0;
   s_front_reference_measure_count = 0;
+  s_venue_reset_count = 0;
   rotate_left_at(100, 7);    /* モード7 */
   rotate_right_at(100, 4);   /* No.4 */
   press_switch_at(500);      /* 決定（手はかざさない） */
   mode_run_once();
-  check(s_front_reference_measure_count == 1 && s_reference_measure_count == 1 && s_scale_measure_count == 1
+  check(s_front_reference_measure_count == 1 && s_reference_measure_count == 0 && s_scale_measure_count == 0
         && s_venue_reset_count == 0,
         "モード7 No.4 で、前壁合わせの目標が、手をかざさなくても 1 回呼ばれる（ほかは呼ばれない）");
 
   /* 元に戻す（モード7 No.5。2026-12-18 に No.4 から移した） */
   reset_world();
   mode_init();
+  s_scale_measure_count = 0;
+  s_reference_measure_count = 0;
+  s_front_reference_measure_count = 0;
+  s_venue_reset_count = 0;
   rotate_left_at(100, 7);    /* モード7 */
   rotate_right_at(100, 5);   /* No.5 */
   press_switch_at(500);      /* 決定 */
   mode_run_once();
-  check(s_venue_reset_count == 1 && s_front_reference_measure_count == 1 && s_scale_measure_count == 1
-        && s_reference_measure_count == 1,
+  check(s_venue_reset_count == 1 && s_front_reference_measure_count == 0 && s_scale_measure_count == 0
+        && s_reference_measure_count == 0,
         "モード7 No.5 で、元に戻すが 1 回呼ばれる（測るほうは呼ばれない）");
   check(mode_has_action(7, 1) && mode_has_action(7, 5) && !mode_has_action(7, 6) && !mode_has_action(7, 12)
         && mode_has_action(7, 13) && mode_has_action(7, 14) && mode_has_action(7, 15),
