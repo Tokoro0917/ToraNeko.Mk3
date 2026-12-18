@@ -1,0 +1,5 @@
+#BEGIN RESULT
+Wall edge: 1 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1062 mm, speed 848 mm/s, error 1.5 mm, lag 3.0 mm, used
+Front align: 2 times, not aligned 1, longest 1500 ms, worst distance 3.8 mm, worst angle 0.2 mm
+#END RESULT
