@@ -1402,6 +1402,14 @@ static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run
   float added_mm = 0.0f;       /* 直進の長さを、ここまでに変えた量 */
   float wait_added_mm = 0.0f;  /* 4 で長くした量（5 で戻すため） */
   bool front_found = false;    /* 曲がる区画の前の境目の端を使えたか */
+  /* 直前の直進で、曲がる区画の前の境目の端をもう使っていたら、使えたとする（2026-12-18 のレビューで足した）。
+   * 機体が思っているより 4.5mm より前にいると、その端は直進の終わり近くで見つかり、直進のほうで使われる。
+   * そのときは前距離のあいだに新しい端は来ないので、こうしないと、もう通りすぎた端を待って前距離を
+   * TURN_EDGE_WAIT_MAX_MM 長くし、遅れて曲がってしまう（logs/20261218-214722 の edge 5 と pre 7 で、そうなる手前まで来ていた。
+   * そのときは大回り 90° で、待たないターンだったので遅れなかった） */
+  if (continue_watch && s_last_used_cell == front_cell) {
+    front_found = true;
+  }
   bool waited = false;         /* 4 をしたか */
   bool can_wait = TURN_EDGE_ENABLE == 1 && pre_mm >= TURN_EDGE_WAIT_MIN_PRE_MM;
   trajectory_start_straight(pre_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
