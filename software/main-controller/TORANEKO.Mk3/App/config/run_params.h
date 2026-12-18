@@ -198,9 +198,9 @@
 /* V90 右の目標 [mm]。はじめは 9.5 にしていた。logs/20261218-212228 で、斜め入り左 135° のあとの V90 右が、目標どおり
  * 柱から 9.7mm で曲がり始めたのに、出口で左に寄り（左センサの山 3070。1 回目の V90 右は 2400 前後）、斜めの直進に入って
  * すぐ左の柱に当たった。曲がり始めを早くすると出口は右に寄るので、作者の了承で 2mm 短くした */
-#define PILLAR_TARGET_V90_RIGHT_MM   7.5f
+#define PILLAR_TARGET_V90_RIGHT_MM   6.0f  /* 右の柱のしきい値を 450 → 330 にして、見つける位置が 1.5mm くらいあとになったので 7.5 → 6.0（ctrl/pillar_pass.c） */
 #define PILLAR_TARGET_OUT45_LEFT_MM  15.0f  /* 斜め出 左 45° の目標 [mm] */
-#define PILLAR_TARGET_OUT45_RIGHT_MM 19.0f  /* 斜め出 右 45° の目標 [mm] */
+#define PILLAR_TARGET_OUT45_RIGHT_MM 14.0f  /* 斜め出 右 45° の目標 [mm]。右の柱のしきい値を 330 にして、見つける位置が 5mm くらいあとになったので 19.0 → 14.0 */
 /* 斜め出 左 135° の目標 [mm]（2026-12-18 に足した。作者の指示）。12-18 夜に変えた迷路の最短走行 No.4 の 2 本
  * （logs/20261218-214006・214248 の pass 1）で、待つだけのとき（決めた前距離のまま）に 12.5・13.4mm で曲がり始め、
  * 当たらずに走れたので、そのあいだの 13.0 にした（今の曲がり方は変えずに、毎回のぶれだけを直す）。
@@ -216,14 +216,14 @@
  *   斜め出 135°：組 1 11.1、組 2 12.6（+1.5）、組 3 13.4（+2.3）
  * 速いほど、センサが下がってから見つけるまでに少し多く進むが、1ms で 1mm ほどなので入れていない */
 #define SET2_PILLAR_TARGET_V90_LEFT_MM    5.4f
-#define SET2_PILLAR_TARGET_V90_RIGHT_MM   7.9f
+#define SET2_PILLAR_TARGET_V90_RIGHT_MM   6.4f  /* 右は、しきい値を 330 にしたので、組 1 と同じだけ短くした（7.9 → 6.4） */
 #define SET2_PILLAR_TARGET_OUT45_LEFT_MM  15.0f
-#define SET2_PILLAR_TARGET_OUT45_RIGHT_MM 19.0f
+#define SET2_PILLAR_TARGET_OUT45_RIGHT_MM 14.0f  /* 同じく 19.0 → 14.0 */
 #define SET2_PILLAR_TARGET_OUT135_LEFT_MM 14.5f
 #define SET3_PILLAR_TARGET_V90_LEFT_MM    5.6f
-#define SET3_PILLAR_TARGET_V90_RIGHT_MM   8.1f
+#define SET3_PILLAR_TARGET_V90_RIGHT_MM   6.6f  /* 同じく 8.1 → 6.6 */
 #define SET3_PILLAR_TARGET_OUT45_LEFT_MM  14.9f
-#define SET3_PILLAR_TARGET_OUT45_RIGHT_MM 18.9f
+#define SET3_PILLAR_TARGET_OUT45_RIGHT_MM 13.9f  /* 同じく 18.9 → 13.9 */
 #define SET3_PILLAR_TARGET_OUT135_LEFT_MM 15.3f
 #define PILLAR_RECENT_MM    40.0f  /* 曲がる柱を通りすぎたとみなす、通りすぎてからの距離の上限 [mm]（うまくいったものは 25mm まで、1 本手前は 48mm から） */
 #define PILLAR_AFTER_MM     3.0f   /* 目標がないときに、待ったら、通りすぎてから進む距離 [mm] */

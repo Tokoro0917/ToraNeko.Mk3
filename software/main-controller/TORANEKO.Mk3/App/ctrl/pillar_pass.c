@@ -35,20 +35,25 @@
  *     （logs/20261218-155207・155510 の pass 3）。右のセンサは、縦横の壁でも左の 6 割くらいの値なので、低くした */
 #define PASS_THRESHOLD_LEFT    700  /* 左がこれより下がったら、柱を通りすぎたとする */
 #define PASS_REARM_LEFT        800  /* 左で見つけたあと、これより上がったら、次を見つけられるようにする */
-#define PASS_THRESHOLD_RIGHT   450  /* 右の、同じ値 */
+/* 右の、同じ値。はじめは 450 にしていたが、組 2 の最短走行（logs/20261218-215413 の pass 3）で、斜め出 右 45° の前の柱の山が
+ * 423 と 450 に届かず、見落として 15mm 遅れて曲がり、そのあとの大回り左 180° で右の壁に当たった。右の柱の山は 423〜2539 まで
+ * あるので、作者の了承で 330 に下げた（2026-12-18）。柱のないところの右の値は 70〜290。
+ * 下げると、通りすぎたとする位置が少しあとになる（12-18 のログ 22 本で、V90 右の前の柱は +0.5〜+2.6mm、斜め出 右 45° の前の柱は
+ * +3.3〜+8.1mm）。そのぶん、右の目標（config/run_params.h の *_PILLAR_TARGET_*_RIGHT_MM）を短くした */
+#define PASS_THRESHOLD_RIGHT   330
 /* 右で見つけたあと、これより上がったら、次を見つけられるようにする。
  * はじめは 550 にしていたが、logs/20261218-211926 で、斜めの直進のあとの 斜め出 右 45° の前の柱が
  * 290 → 374 → 519 → 407 と低く、550 を超えなかったので見つけられず、15mm 待ってから曲がった（pass 7）。
  * 柱のないところの右の値は 90〜290 なので、それより少し上の 350 にした */
-#define PASS_REARM_RIGHT       350
+#define PASS_REARM_RIGHT       380  /* しきい値を 330 に下げたので、350 → 380（しきい値より上にしておく） */
 /* 下回る前の山が、これより高いときだけ、柱を通りすぎたとする（2026-12-18 に足した）。
  * logs/20261218-161330 で、V90 右で曲がっているあいだに、左のセンサが 748 → 693 → 808 と少しだけ 700 を下回り、
  * それを柱と取り違えて、次の 斜め出 左 45° の前距離を 10mm 短くしてしまった（本当の柱の山は 2454）。
  * 本当の柱の山は、左 1600〜2462、右 519〜2221（右の 519 は logs/20261218-211926 の pass 7。はじめ右は 700 にしていたが、これで見落としたので 480 にした。
  * そのあと logs/20261218-212752 の pass 7 で山が 474 とさらに低く、また見落としたので、しきい値と同じ 450 にした。
- * 右は、しきい値を上から下回れば柱とする。取り違えは、曲がっているあいだは見ないことで防ぐ） */
+ * 右は、しきい値を上から下回れば柱とする。取り違えは、曲がっているあいだは見ないことで防ぐ。しきい値を 330 にしたので、これも 330） */
 #define PASS_MIN_PEAK_LEFT    1200
-#define PASS_MIN_PEAK_RIGHT    450
+#define PASS_MIN_PEAK_RIGHT    330
 
 /* 片側（左か右）の記録 */
 typedef struct {
@@ -80,6 +85,11 @@ static void reset_side(pass_side_t *side)
 static void process_side(pass_side_t *side, int32_t value, float distance_mm, int32_t threshold, int32_t rearm_value,
                          int32_t min_peak, bool is_turning)
 {
+  /* 3. 次を見つけられるようにする（山の高さを覚えるより先にする。後にすると、低い柱で、次を見つけられるようにした
+   *    その値〈山のてっぺん〉を山として覚えそこね、山が低すぎるとして見落とす。logs/20261218-212752 の 474 の柱） */
+  if (!side->armed && value > rearm_value) {
+    side->armed = true;
+  }
   if (side->armed && value > side->peak_value) {
     side->peak_value = value;  /* 山の高さを覚えておく */
   }
@@ -97,10 +107,6 @@ static void process_side(pass_side_t *side, int32_t value, float distance_mm, in
       side->count = side->count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい記録とみなす） */
       side->armed = false;
       side->peak_value = 0;
-    }
-    /* 3. 次を見つけられるようにする */
-    if (!side->armed && value > rearm_value) {
-      side->armed = true;
     }
   }
   side->has_last = true;
