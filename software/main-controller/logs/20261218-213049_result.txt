@@ -1,0 +1,22 @@
+#BEGIN RESULT
+Wall edge: 3 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1059 mm, speed 860 mm/s, error 2.7 mm, lag 4.3 mm, used
+edge 2: right, wall end, traveled 1631 mm, speed 600 mm/s, error -5.1 mm, lag 2.8 mm, used
+edge 3: left, wall end, traveled 1844 mm, speed 600 mm/s, error -4.8 mm, lag 2.7 mm, not used
+Pillar pass: 6 times (diagonal turns, adjust=1)
+pass 1: V90, left, traveled 208 mm, speed 600 mm/s, 5.2 mm after pillar, changed +0.3 mm
+pass 2: out45, right, traveled 333 mm, speed 600 mm/s, 19.2 mm after pillar, changed -2.3 mm
+pass 3: V90, right, traveled 593 mm, speed 600 mm/s, 7.6 mm after pillar, changed -2.6 mm
+pass 4: out45, left, traveled 721 mm, speed 600 mm/s, 15.1 mm after pillar, changed +2.2 mm
+pass 5: out45, left, traveled 1754 mm, speed 600 mm/s, 15.0 mm after pillar, changed -3.8 mm
+pass 6: V90, right, traveled 2008 mm, speed 600 mm/s, 7.0 mm after pillar, changed +4.3 mm
+Turn pre: 7 times (straight-entry turns, applied=0)
+pre 1: in45, right, traveled 100 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 2: in45, right, traveled 422 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 3: big90, right, traveled 903 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 4: big90, left, traveled 1235 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 5: big90, left, traveled 1390 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 6: in45, right, traveled 1632 mm, speed 600 mm/s, changed +0.0 mm, front edge
+pre 7: in135, left, traveled 1855 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+Failsafe: much slower than target (hit something)
+#END RESULT
