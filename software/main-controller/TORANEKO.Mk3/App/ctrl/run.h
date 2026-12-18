@@ -124,6 +124,18 @@ int run_get_front_correction_list_count(void);
 float run_get_front_correction_list_mm(int index);
 float run_get_front_correction_list_traveled_mm(int index);
 
+/* 前壁合わせ（止まっているときに呼ぶ）。合うまで直す（上限 ALIGN_TIME_MAX_MS）。合ったら true（2026-12-16。run.c） */
+bool run_front_align(void);
+
+/* 前壁合わせの記録（走り始めるたびに 0 に戻す。モード7 No.1 で出す）：回数、合わずに終わった回数、いちばん長くかかった時間 [ms]、
+ * 終わったときのずれのいちばん大きいもの（前の壁との距離 [mm]、左前と右前の距離の差 [mm]） */
+void run_clear_align_record(void);
+int run_get_align_count(void);
+int run_get_align_timeout_count(void);
+uint32_t run_get_align_longest_ms(void);
+float run_get_align_worst_distance_mm(void);
+float run_get_align_worst_angle_mm(void);
+
 /* 壁切れ（探索・最短走行。run.c の先頭のコメント）の 1 回ごとの記録（最初の 40 回まで。モード7 No.1 で出す）：
  * いちばん近い区画の境目からのずれ [mm]（+ なら思っているより手前）、そのときの目標の速さ [mm/s]、走った距離 [mm]（走り始めてから）、
  * 目標の位置からの遅れ [mm]（ずれからは引いてある）、左のセンサか、柱だけか（壁の終わりなら false）、位置を直すのに使えたか */
@@ -135,6 +147,30 @@ float run_get_edge_lag_mm(int index);
 bool run_get_edge_is_left(int index);
 bool run_get_edge_is_pillar(int index);
 bool run_get_edge_used(int index);
+
+/* 斜めから入るターン（斜め出 45°・135°、V90）の、曲がる側の柱を通りすぎてから曲がり始めるまでの記録（2026-12-18。
+ * 最初の 40 回まで。モード7 No.1 で出す）：どのターンか、左に曲がったか、柱を見つけていたか、柱を通りすぎてから曲がり始めるまでに
+ * 進んだ距離 [mm]、曲がり始めたときまでに走った距離 [mm]（走り始めてから）、そのときの目標の速さ [mm/s]、
+ * 柱を待って前距離より多く進んだ距離 [mm] */
+int run_get_pass_count(void);
+run_fast_turn_t run_get_pass_turn(int index);
+bool run_get_pass_is_left(int index);
+bool run_get_pass_found(int index);
+float run_get_pass_before_turn_mm(int index);
+float run_get_pass_traveled_mm(int index);
+float run_get_pass_speed_mm_s(int index);
+float run_get_pass_waited_mm(int index);
+
+/* 正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）の、壁切れで前距離を直した記録（2026-12-18。
+ * 走り始めるたびに 0 に戻す。モード7 No.1 で出す）。index は 0 から run_get_pre_count() − 1 まで */
+int run_get_pre_count(void);
+run_fast_turn_t run_get_pre_turn(int index);
+bool run_get_pre_is_left(int index);
+float run_get_pre_changed_mm(int index);   /* 前距離を変えた量 [mm]（+ なら長くした） */
+bool run_get_pre_front_found(int index);   /* 曲がる区画の前の境目の端を、曲がり始める前に使えたか */
+bool run_get_pre_waited(int index);        /* 端を待って、前距離を長くしたか */
+float run_get_pre_traveled_mm(int index);  /* 曲がり始めたときまでに走った距離 [mm] */
+float run_get_pre_speed_mm_s(int index);   /* そのときの目標の速さ [mm/s] */
 
 /* 前壁補正を測ったときの、くわしい様子（1 回ごと。最初の 40 回まで）。2026-11-03 に足した。
  * 止めて測ると合っているのに、走っていると大きくずれる場所があったので、そのとき何が起きていたかを見る */

@@ -1,0 +1,5 @@
+#BEGIN RESULT
+Wall edge: 1 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1091 mm, speed 1273 mm/s, error 14.3 mm, lag 5.7 mm, used
+Failsafe: much slower than target (hit something)
+#END RESULT

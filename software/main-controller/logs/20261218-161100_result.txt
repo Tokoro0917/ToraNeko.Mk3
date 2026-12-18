@@ -1,0 +1,12 @@
+#BEGIN RESULT
+Wall edge: 1 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1062 mm, speed 854 mm/s, error 0.2 mm, lag 5.3 mm, used
+Pillar pass: 6 times (diagonal turns, adjust=1)
+pass 1: V90, left, traveled 208 mm, speed 600 mm/s, 5.2 mm after pillar, changed +1.2 mm
+pass 2: out45, right, traveled 335 mm, speed 600 mm/s, 19.0 mm after pillar, changed -0.1 mm
+pass 3: V90, right, traveled 598 mm, speed 600 mm/s, 9.9 mm after pillar, changed +0.5 mm
+pass 4: out45, left, traveled 726 mm, speed 600 mm/s, 15.5 mm after pillar, changed +1.1 mm
+pass 5: out45, left, traveled 1754 mm, speed 600 mm/s, 14.8 mm after pillar, changed -5.5 mm
+pass 6: V90, right, traveled 2014 mm, speed 600 mm/s, 6.1 mm after pillar, changed +9.9 mm
+Failsafe: position error too large
+#END RESULT

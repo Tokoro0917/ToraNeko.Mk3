@@ -94,7 +94,7 @@
  * 探索の U ターンと同じ動き（ctrl/run.c の関数を使う）。元の区画のまん中で、反対を向いて止まれば合っている
  *
  * ■ モード2 No.4 壁合わせだけ（adjust_front_align）
- * 区画のまん中に、前に壁がある向きで置いて始める。前の壁で、位置と向きを 0.5 秒直して止まる。
+ * 区画のまん中に、前に壁がある向きで置いて始める。前の壁で、位置と向きを合うまで（上限 1.5 秒）直して止まる。走行ログは 2ms ごと。
  * 少し斜めに、または前後にずらして置いて、まっすぐ・まん中に直るかを見る
  *
  * ■ モード2 No.3 その場 180° 旋回（adjust_pivot_180）
@@ -170,7 +170,7 @@
 
 #define SLALOM_LOG_INTERVAL_MS 2       /* 走行ログの間隔 [ms]（約 1.2 秒なので、1000 行に入る） */
 #define UTURN_LOG_INTERVAL_MS  3       /* 走行ログの間隔 [ms]（約 2.5 秒なので、1000 行に入る） */
-#define ALIGN_LOG_INTERVAL_MS  1       /* 走行ログの間隔 [ms]（0.5 秒） */
+#define ALIGN_LOG_INTERVAL_MS  2       /* 走行ログの間隔 [ms]（1000 行で 2 秒。前壁合わせの上限 1.5 秒がすべて残る。2026-12-16 に 1 → 2） */
 
 #define MOTOR_TEST_OPEN_DISTANCE_MM  150.0f  /* 電圧を決めたまま進む距離 [mm]（これだけ進んだら止める。先頭のコメント） */
 #define MOTOR_TEST_OPEN_MAX_MS       1000    /* 電圧を決めたまま進む時間の上限 [ms]（進まなくても、これで止める） */
@@ -322,6 +322,104 @@ static void print_edge_list(void)
   print_edge_spacing();
 }
 
+/* ターン turn の名前（結果の行に出す） */
+static const char *fast_turn_name(run_fast_turn_t turn)
+{
+  if (turn == RUN_FAST_TURN_OUT45) {
+    return "out45";
+  }
+  if (turn == RUN_FAST_TURN_OUT135) {
+    return "out135";
+  }
+  if (turn == RUN_FAST_TURN_V90) {
+    return "V90";
+  }
+  if (turn == RUN_FAST_TURN_BIG90) {
+    return "big90";
+  }
+  if (turn == RUN_FAST_TURN_BIG180) {
+    return "big180";
+  }
+  if (turn == RUN_FAST_TURN_IN45) {
+    return "in45";
+  }
+  return "in135";
+}
+
+/* 斜めから入るターンの、曲がる側の柱を通りすぎてから曲がり始めるまでの距離を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/pillar_pass.c）。
+ * 1 行の形：  pass 1: V90, right, traveled 2014 mm, speed 600 mm/s, 9.5 mm after pillar, changed -2.1 mm
+ * （changed は、柱に合わせて前距離を変えた量。+ なら長くした。ctrl/run.c の run_pre_with_pillar()）。
+ * 走り始めてから、曲がる側で柱を 1 回も見つけていなければ「no pillar」 */
+static void print_pass_list(void)
+{
+  int count = run_get_pass_count();
+  if (count == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Pillar pass: %d times (diagonal turns, adjust=%d)\r\n", count, PILLAR_ADJUST_ENABLE);
+  for (int i = 0; i < count; i++) {
+    const char *side = "right";
+    if (run_get_pass_is_left(i)) {
+      side = "left";
+    }
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    if (run_get_pass_found(i)) {
+      printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, %.1f mm after pillar, changed %+.1f mm\r\n", i + 1,
+             fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i),
+             run_get_pass_before_turn_mm(i), run_get_pass_waited_mm(i));
+    } else {
+      printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, no pillar\r\n", i + 1,
+             fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i));
+    }
+  }
+}
+
+/* 正面から入るターンの、壁切れで前距離を直した量を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/run.c の run_pre_with_edges()）。
+ * 1 行の形：  pre 1: in45, right, traveled 1630 mm, speed 600 mm/s, changed -2.9 mm, front edge
+ * （changed は前距離を変えた量で、+ なら長くした。曲がる区画の前の境目の端を使えたら「front edge」、使えなかったら「no front edge」。
+ * 端を待って前距離を長くしたら、うしろに「, waited」） */
+static void print_pre_list(void)
+{
+  int count = run_get_pre_count();
+  if (count == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Turn pre: %d times (straight-entry turns, applied=%d)\r\n", count, TURN_EDGE_ENABLE);
+  for (int i = 0; i < count; i++) {
+    const char *side = "right";
+    if (run_get_pre_is_left(i)) {
+      side = "left";
+    }
+    const char *front = "no front edge";
+    if (run_get_pre_front_found(i)) {
+      front = "front edge";
+    }
+    const char *waited = "";
+    if (run_get_pre_waited(i)) {
+      waited = ", waited";
+    }
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    printf("  pre %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, changed %+.1f mm, %s%s\r\n", i + 1,
+           fast_turn_name(run_get_pre_turn(i)), side, run_get_pre_traveled_mm(i), run_get_pre_speed_mm_s(i),
+           run_get_pre_changed_mm(i), front, waited);
+  }
+}
+
+/* 前壁合わせの回数と、合わずに終わった回数・いちばん長くかかった時間・終わったときのずれのいちばん大きいものを 1 行出す（2026-12-16）。
+ * 1 行の形：  Front align: 5 times, not aligned 0, longest 230 ms, worst distance 0.6 mm, worst angle 0.8 mm */
+static void print_align_record(void)
+{
+  if (run_get_align_count() == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Front align: %d times, not aligned %d, longest %lu ms, worst distance %.1f mm, worst angle %.1f mm\r\n",
+         run_get_align_count(), run_get_align_timeout_count(), run_get_align_longest_ms(),
+         run_get_align_worst_distance_mm(), run_get_align_worst_angle_mm());
+}
+
 /* 探索で、区画の入口に着いてから次の動きを頼まれるまでの、いちばん長かった時間と、前壁補正の量・壁切れの位置を出す（探索を走らせていれば） */
 static void print_search_wait(void)
 {
@@ -343,6 +441,9 @@ static void print_search_wait(void)
            wall_ctrl_get_too_close_count(), wall_ctrl_get_too_close_min_mm(), SIDE_ALIGN_ENABLE);
   }
   print_edge_list();
+  print_pass_list();
+  print_pre_list();
+  print_align_record();
 }
 
 /* ジャイロの倍率（モード6 No.7）で、手で回したあいだの左右のタイヤの距離と、そこから求めたトレッド幅を 1 行出す。
@@ -445,7 +546,8 @@ static void print_failsafe_reason(void)
 void adjust_print_last_result(void)
 {
   if (s_result.kind == RESULT_NONE && run_get_longest_wait_us() == 0 && run_get_front_correction_count() == 0
-      && run_get_edge_count() == 0 && wall_ctrl_get_too_close_count() == 0
+      && run_get_edge_count() == 0 && run_get_pass_count() == 0 && run_get_pre_count() == 0
+      && wall_ctrl_get_too_close_count() == 0 && run_get_align_count() == 0
       && control_get_failsafe_reason() == CONTROL_FAILSAFE_NONE) {
     return;
   }
@@ -624,9 +726,8 @@ void adjust_front_align(void)
   log_start(ALIGN_LOG_INTERVAL_MS);
   control_set_wall_control(false);
   control_start();
-  control_set_front_align(true);
-  ui_wait_ms(ALIGN_TIME_MS);
-  control_set_front_align(false);
+  run_clear_align_record();
+  run_front_align();  /* 合うまで直す（上限 ALIGN_TIME_MAX_MS。2026-12-16 から。それまでは 0.5 秒で必ず終わっていた） */
   control_stop();
   log_stop();
   signal_end();

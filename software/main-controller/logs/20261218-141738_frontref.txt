@@ -1,0 +1,5 @@
+#BEGIN FRONTREF set=1
+sensor,raw,home
+FL,3309.8,3289
+FR,3328.3,3304
+#END FRONTREF

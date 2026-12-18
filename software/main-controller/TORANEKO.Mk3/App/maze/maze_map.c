@@ -90,6 +90,17 @@ static bool is_fixed_open_wall(int x, int y, direction_t dir)
   return false;
 }
 
+/* dir が、東西南北のどれか（0〜3）か。
+ * 壁の表 s_walls の向きの添字は 0〜3 しかないので、それ以外の値で書き込んだり読んだりしないために確かめる
+ * （ふつうは 0〜3 しか来ないが、確かめておかないと、コンパイラが「表の外に書くかもしれない」と警告を出す） */
+static bool is_valid_direction(direction_t dir)
+{
+  if (dir == DIR_NORTH || dir == DIR_EAST || dir == DIR_SOUTH || dir == DIR_WEST) {
+    return true;
+  }
+  return false;
+}
+
 /* 壁の状態を書き込む。隣の区画から見た同じ壁も一緒に書き込む。
  * 規則で必ずある壁（外周、スタート区画の東）は、何を書き込もうとしても「あり」のまま。
  * 規則で必ず開いている壁（スタート区画の北）は、何を書き込もうとしても「なし」のまま */
@@ -97,6 +108,9 @@ void maze_map_set_wall(int x, int y, direction_t dir, wall_state_t state)
 {
   if (!maze_is_inside(x, y)) {
     return;
+  }
+  if (!is_valid_direction(dir)) {
+    return;  /* 東西南北のどれでもない向きは、書き込まない */
   }
 
   if (is_fixed_wall(x, y, dir)) {
@@ -116,10 +130,13 @@ void maze_map_set_wall(int x, int y, direction_t dir, wall_state_t state)
   s_walls[next_x][next_y][maze_turn_back(dir)] = state;
 }
 
-/* 壁の状態を読む。迷路の外を聞かれたら「壁あり」と答える */
+/* 壁の状態を読む。迷路の外や、東西南北のどれでもない向きを聞かれたら「壁あり」と答える */
 wall_state_t maze_map_get_wall(int x, int y, direction_t dir)
 {
   if (!maze_is_inside(x, y)) {
+    return WALL_EXIST;
+  }
+  if (!is_valid_direction(dir)) {
     return WALL_EXIST;
   }
   return s_walls[x][y][dir];

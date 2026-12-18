@@ -30,6 +30,7 @@
 #include "config/robot_params.h"
 #include "ctrl/control.h"
 #include "ctrl/odometry.h"
+#include "ctrl/pillar_pass.h"
 #include "ctrl/side_edge.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
@@ -167,6 +168,16 @@ float wall_ctrl_get_front_right_mm(void)
   return 42.0f;
 }
 
+float wall_ctrl_get_align_front_left_mm(void)
+{
+  return 42.0f;
+}
+
+float wall_ctrl_get_align_front_right_mm(void)
+{
+  return 42.0f;
+}
+
 float wall_ctrl_get_side_error(void)
 {
   return 0.0f;
@@ -199,6 +210,19 @@ void side_edge_update(float distance_mm, int32_t left_value, int32_t right_value
   (void)left_value;
   (void)right_value;
   (void)is_straight;
+}
+
+/* 柱の横を通りすぎたところを見つける（ctrl/pillar_pass.c）。このテストでは使わないので、何もしない */
+void pillar_pass_reset(void)
+{
+}
+
+void pillar_pass_update(float distance_mm, int32_t left_value, int32_t right_value, bool is_turning)
+{
+  (void)distance_mm;
+  (void)left_value;
+  (void)right_value;
+  (void)is_turning;
 }
 
 int32_t wall_ctrl_get_front_left(void)

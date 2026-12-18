@@ -97,6 +97,14 @@
  *   （logs/20261208-212755_*。滑りの式との差も約 6mm 内側。180° と同じく、式では説明できない内側のずれがある）。
  *   北に 5mm 動かすため、前距離（北東）・後距離（西）の両方に +7.1mm 足して +11.4 / +11.1 にした。
  *   斜め入り 135° は斜め出 135° を逆向きに走る形なので、同じ値にした（止まる位置を測りにくいので仮）。大回り 180° は +20 / +20 のまま。
+ * ■ 2026-12-15：上の「南（内側）に 5mm」は読み違いだった。作者は No.6 を「最後に南を向く」置き方（turn_test.c のコメントの
+ *   置き方を 90° 回した形）で置いていたので、南は進む向き（5mm 行き過ぎ）で、横はずれていなかった。
+ *   今の +11.4 / +11.1 で No.6 を 3 本走らせたら、西（機体の右＝外側）に 3・2・2mm、南（行き過ぎ）に 1・2・2mm だった
+ *   （logs/20261215-225452_*・225929_*。3 本目はログなし）。平均で外側 2.3mm・行き過ぎ 1.7mm。
+ *   前距離（斜めの向きに走る）を 3.3mm 減らすと、止まる位置は内側へ 2.3mm・前（行き過ぎの向き）へ 2.3mm 動く（3.3 ÷ √2 = 2.3）。
+ *   後距離（曲がったあとの向きに走る）を 4.0mm 減らすと、後ろへ 4.0mm 動く。前後は 行き過ぎ 1.7 + 2.3 − 4.0 = 0 になる。
+ *   なので、斜め出 135° は 前距離 11.4 → 8.1、後距離 11.1 → 7.1 にした。
+ *   斜め入り 135° は、逆向きに走る形なので、前距離と後距離を入れ替えた値にした（前距離 7.1、後距離 8.1。まだ実機で測っていない）。
  * 下の説明は、11-04 に合わせたときの記録。
  * 大回り 90°：2026-11-04 に 800mm/s で走らせたら、止まる位置が始めの向き（北）に 10mm、曲がったあとの向き（西）に
  * 10mm 手前だった（エンコーダとジャイロから計算した位置は 3mm 以内に合っていたので、曲がっているあいだにタイヤが
@@ -118,8 +126,16 @@
 /* 大回り 180° の左右の幅に足す分 [mm]。大回り 180° は、前距離・後距離では前後しか動かず、左右の幅（ふつうは 90mm）は
  * 最高角速度だけで決まる。なので、実機で幅がずれたら、ここに足す分を入れ、test_turn --calc で、
  * 幅が「90mm + この値」になる最高角速度を計算し直して、BIG180_OMEGA_DEG_S に貼る。
- * 2026-11-04：600mm/s で走らせたら、8mm くらい内側を走った（幅 82mm）。98mm で計算する */
-#define BIG180_WIDTH_ADJUST_MM 8.0f
+ * 2026-11-04：600mm/s で走らせたら、8mm くらい内側を走った（幅 82mm）。98mm で計算する
+ * 2026-12-15：98mm で計算した形で、600mm/s で 4mm・300mm/s で 5mm 外側（西）に止まった（幅 94mm・95mm。
+ *   logs/20261215-223958_*・224152_*）。はじめ内側と読み違えて +13 にしたが、作者が東西の + を逆に覚えていた
+ *   （西を + と思っていた。正しくは東が +）ので、外側だった。計算の幅より約 3.5mm 広く回っているので、93mm で計算する（+8 → +3）。
+ *   この 2 本と大回り 90° の 1 本（x=0 y=0）は、滑りの式（tools/turn_fit.py）で 1.4mm のずれに収まる（滑りなしでも 1.7mm）。
+ *   なので「大回り 180° だけ速さによらず内側に 13mm 入る」（12-08 に書いた）は、今は起きていない。
+ *   最高角速度は tools/turn_shape.py の solve_shape で計算した（この PC では test_turn を実行できないため。
+ *   98mm で 712.6 と出て --calc の 712.4 とほぼ同じなので、93mm の 753.9 から同じだけ引いて 753.7 にした）
+ *   組 2・3 の幅に足す分は、このときは 8.0 のままにした。同じ日に、組 1 の結果から計算して、組 2 は 5.0、組 3 は 5.8 にした（下の SET2_・SET3_BIG180_WIDTH_ADJUST_MM） */
+#define BIG180_WIDTH_ADJUST_MM 3.0f
 /* 斜め出 45° の、前距離・後距離の短いほうの長さ [mm]（ほかのターンと同じ 3mm。test/test_turn.c の TURN_MARGIN_MM）。
  * 短くするほど、最高角速度が下がって大きく回る（旋回半径が大きくなる。いちばん大きく回れるのは 0.5mm）。
  * 2026-11-04 に一度 0.5mm（最高角速度 511.2deg/s）にしたが、作者が 3mm（562.1deg/s）に戻し、前距離・後距離に足す分で合わせた */
@@ -135,12 +151,28 @@
  * （空回りなしでは 6.5mm）、大回り 180° の幅（781.0deg/s のとき実機 82mm、式 82.5mm）も合った。
  * 決めた速さより遅く曲がるときは、空回りが小さいので、足す分は少なくてよい（--slip の表。大回り 90° を 693mm/s で
  * 曲がるなら約 5mm）。今は速さによらず同じ分を足している（ゴールに入るときなど、遅く曲がると 2mm くらい効きすぎる） */
-#define IN135_PRE_ADJUST_MM   11.4f
-#define IN135_POST_ADJUST_MM  11.1f
+/* 斜め入り 135°：12-15 は、斜め出 135° の値（+8.1 / +7.1）を入れ替えて使っていて、モード3 では測っていなかった。
+ * 2026-12-18 に、新しい迷路の最短走行で、組 1・2 とも「斜め入り左135 → V90右」のつなぎ目で右（外側）の柱に当たったので、
+ * モード3 No.4 を走らせたら、機体から見て右（外側）に 5mm、前後は合っていた（作者が見た。logs/20261218-150221_*）。
+ * 前距離（北向き）を d 減らすと、止まる位置は南へ d 動く。止まる向き（南西）から見ると、内側（左）へ d÷√2、前へ d÷√2。
+ * 内側へ 5mm 寄せるので d = 5 × √2 = 7.1mm 減らし、前へ出た 5mm は後距離（南西向き）を 5mm 減らして戻す。
+ * 7.1 / 8.1 → 0.0 / 3.1。
+ * そのあと 3 本走らせたら、3 本とも左（内側）に 3mm、前後は合っていた（logs/20261218-151350_*・151621_*・151647_*）。
+ * 3 本とも、曲がり始めで機体が目標より 5.2〜5.4mm 遅れていた（家で合わせた 12-15 のモード3 では 2mm くらい。
+ * 直す前の 1 本〈150221〉は 0mm だった）。毎回同じ遅れなので、この遅れのまま合うように、外側へ 3mm 戻した：
+ * 前距離 +3×√2 = +4.2mm（止まる位置が外側へ 3mm・後ろへ 3mm）、後距離 +3mm（後ろへ動いた分を戻す）。0.0 / 3.1 → 4.2 / 6.1。
+ * 同じ日に、作者の判断で前距離をもう 1mm ずつ 3 回増やした（4.2 → 5.2 → 6.2 → 7.2）。
+ * そのあと、作者の判断で後距離を 1mm 減らした（6.1 → 5.1）。この 7.2 / 5.1 で、モード3 No.4 は「ぴったり」だった（作者が見た。2026-12-18）。
+ * ところが最短走行 No.4 では、7.2 / 5.1 でも 135° のすぐあとの直進で右（外側）の柱に当たった（logs/20261218-161100。
+ * 135° の直後の右センサが 1872。斜めの直進で柱の横を通るときは 773〜836）。モード3 では 7.1 で「右 5mm」、7.2 で「ぴったり」と
+ * 前距離がほぼ同じでも数 mm ぶれて見えたので、迷路の中で当たらないほうを選び、前距離を 3mm 減らした（7.2 → 4.2。
+ * 止まる位置が内側へ 2mm・前へ 2mm。モード3 では左に 3mm くらいに見えるはず）。作者の了承のうえ。組 2・3 はまだ変えていない */
+#define IN135_PRE_ADJUST_MM   4.2f
+#define IN135_POST_ADJUST_MM  5.1f
 #define OUT45_PRE_ADJUST_MM   0.0f
 #define OUT45_POST_ADJUST_MM  2.5f
-#define OUT135_PRE_ADJUST_MM  11.4f
-#define OUT135_POST_ADJUST_MM 11.1f
+#define OUT135_PRE_ADJUST_MM  8.1f
+#define OUT135_POST_ADJUST_MM 7.1f
 #define V90_PRE_ADJUST_MM     1.9f
 #define V90_POST_ADJUST_MM    1.5f
 
@@ -150,9 +182,10 @@
 #define BIG90_OMEGA_DEG_S 587.2f
 #define BIG90_PRE_MM 3.0f
 #define BIG90_POST_MM 3.2f
-/* 大回り 180°（600mm/s、角加速度 14400deg/s²。横向きの加速度はいちばん大きいとき 7461mm/s²）。
- * 幅 98mm（90 + BIG180_WIDTH_ADJUST_MM）で計算（2026-11-04 に 781.0 から変えた） */
-#define BIG180_OMEGA_DEG_S 712.4f
+/* 大回り 180°（600mm/s、角加速度 14400deg/s²。横向きの加速度はいちばん大きいとき 7893mm/s²）。
+ * 幅 93mm（90 + BIG180_WIDTH_ADJUST_MM）で計算（2026-11-04 に 781.0 → 712.4〈幅 98mm〉、
+ * 2026-12-15 に 712.4 → 753.7〈幅 93mm〉。BIG180_WIDTH_ADJUST_MM のコメント） */
+#define BIG180_OMEGA_DEG_S 753.7f
 #define BIG180_PRE_MM 3.0f
 #define BIG180_POST_MM 3.0f
 /* 斜め入り 45°（800mm/s、角加速度 25600deg/s²。横向きの加速度はいちばん大きいとき 7915mm/s²） */
@@ -199,23 +232,33 @@
 #define SET2_V90_SPEED_MM_S     850.0f
 #define SET2_V90_ALPHA_DEG_S2     28900.0f
 
-/* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 の値と同じにしてある。
- * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる */
-#define SET2_BIG90_PRE_ADJUST_MM  BIG90_PRE_ADJUST_MM
-#define SET2_BIG90_POST_ADJUST_MM BIG90_POST_ADJUST_MM
-#define SET2_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
-#define SET2_BIG180_POST_ADJUST_MM BIG180_POST_ADJUST_MM
-#define SET2_IN45_PRE_ADJUST_MM  IN45_PRE_ADJUST_MM
-#define SET2_IN45_POST_ADJUST_MM IN45_POST_ADJUST_MM
-#define SET2_IN135_PRE_ADJUST_MM  IN135_PRE_ADJUST_MM
-#define SET2_IN135_POST_ADJUST_MM IN135_POST_ADJUST_MM
-#define SET2_OUT45_PRE_ADJUST_MM  OUT45_PRE_ADJUST_MM
-#define SET2_OUT45_POST_ADJUST_MM OUT45_POST_ADJUST_MM
-#define SET2_OUT135_PRE_ADJUST_MM  OUT135_PRE_ADJUST_MM
-#define SET2_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
-#define SET2_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
-#define SET2_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
-#define SET2_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 と同じ） */
+/* 実機で足す前距離・後距離 [mm]。
+ * ■ 2026-12-15：組 1 を実機で合わせ終わった結果から、計算で出した（作者の依頼。まだ実機で確かめていない）。
+ *   組 2 のターンは、組 1 と同じ形を速く曲がるだけ（角加速度は速さの 2 乗に比べて同じ）。滑りがなければ、組 1 と同じ足す分でよい。
+ *   速くなると滑りが増えるので、その分だけを滑りの式（tools/turn_fit.py。組 1 のモード3 の 5 本
+ *   〈logs/20261215-223804_*・223958_*・224152_*・224931_*・225017_*〉で求めた係数 c −0.25mm、d +1.23mm、s +0.22%。ずれ 1.6mm）で計算して足した：
+ *     組 2 の足す分 ＝ 組 1 で実機で合わせた足す分 ＋（式で出した組 2 の速さの足す分 − 式で出した組 1 の速さの足す分）
+ *   足した分（前距離・後距離）：大回り 90° +0.7・+2.3、大回り 180° −1.1（前距離だけ）、斜め入り 45°・斜め出 45° −0.2・+1.4、
+ *   斜め入り 135°・斜め出 135° +1.5・+2.4、V90° +0.4・+1.2。大回り 180° の幅は、式で組 1 より 2.0mm 狭くなるので、幅に足す分を 3 + 2 = 5mm にした。
+ *   式は 800mm/s までのデータで求めたので、1150mm/s では外れるかもしれない。モード3（TURN_TEST_TURN_SET を 2 にする）で確かめる。
+ *   → 同じ日に、モード3 No.1（大回り 90°）・No.2（大回り 180°）・No.6（斜め出 135°）を走らせて、3 つとも合っていた（作者が見た） */
+#define SET2_BIG90_PRE_ADJUST_MM   2.5f
+#define SET2_BIG90_POST_ADJUST_MM  6.6f
+#define SET2_BIG180_PRE_ADJUST_MM  18.9f
+#define SET2_BIG180_POST_ADJUST_MM 20.0f
+#define SET2_IN45_PRE_ADJUST_MM    -0.2f
+#define SET2_IN45_POST_ADJUST_MM   3.9f
+/* 斜め入り 135° は、2026-12-18 に組 1 を −7.1 / −5.0、そのあと +4.2 / +3.0、前距離をもう +3.0、後距離を −1.0 直したので、組 2 も同じだけ直した
+ * （8.6 / 10.5 → 8.7 / 7.5。組 2 は組 1 から計算した値のため。実機ではまだ確かめていない） */
+#define SET2_IN135_PRE_ADJUST_MM   8.7f
+#define SET2_IN135_POST_ADJUST_MM  7.5f
+#define SET2_OUT45_PRE_ADJUST_MM   -0.2f
+#define SET2_OUT45_POST_ADJUST_MM  3.9f
+#define SET2_OUT135_PRE_ADJUST_MM  9.6f
+#define SET2_OUT135_POST_ADJUST_MM 9.5f
+#define SET2_V90_PRE_ADJUST_MM     2.3f
+#define SET2_V90_POST_ADJUST_MM    2.7f
+#define SET2_BIG180_WIDTH_ADJUST_MM 5.0f  /* 大回り 180° の幅に足す分（組 1 の 3mm に、速くなって狭くなる分 2mm を足した。上のコメント） */
 #define SET2_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */
@@ -224,8 +267,10 @@
 #define SET2_BIG90_OMEGA_DEG_S 841.9f
 #define SET2_BIG90_PRE_MM 3.0f
 #define SET2_BIG90_POST_MM 3.4f
-/* 大回り 180°（900mm/s、角加速度 32400deg/s²。横向きの加速度はいちばん大きいとき 16784mm/s²） */
-#define SET2_BIG180_OMEGA_DEG_S 1068.5f
+/* 大回り 180°（900mm/s、角加速度 32400deg/s²。横向きの加速度はいちばん大きいとき 17352mm/s²）。
+ * 2026-12-15 に幅 98mm の 1068.5 から、幅 95mm（90 + SET2_BIG180_WIDTH_ADJUST_MM）の 1104.7 にした
+ * （tools/turn_shape.py の solve_shape で 1105.1。98mm では 1068.9 で --calc より 0.4 大きいので、0.4 引いた） */
+#define SET2_BIG180_OMEGA_DEG_S 1104.7f
 #define SET2_BIG180_PRE_MM 3.0f
 #define SET2_BIG180_POST_MM 3.0f
 /* 斜め入り 45°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16236mm/s²） */
@@ -277,23 +322,31 @@
 #define SET3_V90_SPEED_MM_S     950.0f
 #define SET3_V90_ALPHA_DEG_S2     36100.0f
 
-/* 実機で足す前距離・後距離 [mm]。まだ実機で合わせていないので、はじめは組 1 の値と同じにしてある。
- * モード3（TURN_TEST_TURN_SET をこの組の番号にする）で走らせて合わせる */
-#define SET3_BIG90_PRE_ADJUST_MM  BIG90_PRE_ADJUST_MM
-#define SET3_BIG90_POST_ADJUST_MM BIG90_POST_ADJUST_MM
-#define SET3_BIG180_PRE_ADJUST_MM  BIG180_PRE_ADJUST_MM
-#define SET3_BIG180_POST_ADJUST_MM BIG180_POST_ADJUST_MM
-#define SET3_IN45_PRE_ADJUST_MM  IN45_PRE_ADJUST_MM
-#define SET3_IN45_POST_ADJUST_MM IN45_POST_ADJUST_MM
-#define SET3_IN135_PRE_ADJUST_MM  IN135_PRE_ADJUST_MM
-#define SET3_IN135_POST_ADJUST_MM IN135_POST_ADJUST_MM
-#define SET3_OUT45_PRE_ADJUST_MM  OUT45_PRE_ADJUST_MM
-#define SET3_OUT45_POST_ADJUST_MM OUT45_POST_ADJUST_MM
-#define SET3_OUT135_PRE_ADJUST_MM  OUT135_PRE_ADJUST_MM
-#define SET3_OUT135_POST_ADJUST_MM OUT135_POST_ADJUST_MM
-#define SET3_V90_PRE_ADJUST_MM  V90_PRE_ADJUST_MM
-#define SET3_V90_POST_ADJUST_MM V90_POST_ADJUST_MM
-#define SET3_BIG180_WIDTH_ADJUST_MM BIG180_WIDTH_ADJUST_MM  /* 大回り 180° の幅に足す分（組 1 と同じ） */
+/* 実機で足す前距離・後距離 [mm]。
+ * ■ 2026-12-15：組 2 と同じやり方で、組 1 を実機で合わせ終わった結果から計算した（作者の依頼。まだ実機で確かめていない）：
+ *     組 3 の足す分 ＝ 組 1 で実機で合わせた足す分 ＋（式で出した組 3 の速さの足す分 − 式で出した組 1 の速さの足す分）
+ *   滑りの式は組 2 と同じもの（組 1 のモード3 の 5 本。係数 c −0.25mm、d +1.23mm、s +0.22%）。
+ *   足した分（前距離・後距離）：大回り 90° +1.0・+3.3、大回り 180° −1.5（前距離だけ）、斜め入り 45°・斜め出 45° −0.3・+2.2、
+ *   斜め入り 135°・斜め出 135° +2.3・+3.5、V90° +0.6・+1.8。大回り 180° の幅は、式で組 1 より 2.8mm 狭くなるので、幅に足す分を 3 + 2.8 = 5.8mm にした。
+ *   組 2 は、同じやり方の値でモード3 も最短走行 No.6 も合った。ただ、組 3 は吸引が 7V（組 1・2 は 5V）で、強く吸うと滑りにくいので、
+ *   5V で求めた式では足す分が少し多め（数 mm 以内の見込み）になるかもしれない。モード3（TURN_TEST_TURN_SET を 3 にする）で確かめる。
+ *   → 同じ日に、モード3 No.1（大回り 90°）・No.2（大回り 180°）・No.6（斜め出 135°）を走らせて、ずれは 0〜1mm だった */
+#define SET3_BIG90_PRE_ADJUST_MM   2.8f
+#define SET3_BIG90_POST_ADJUST_MM  7.6f
+#define SET3_BIG180_PRE_ADJUST_MM  18.5f
+#define SET3_BIG180_POST_ADJUST_MM 20.0f
+#define SET3_IN45_PRE_ADJUST_MM    -0.3f
+#define SET3_IN45_POST_ADJUST_MM   4.7f
+/* 斜め入り 135° は、2026-12-18 に組 1 と同じだけ直した（9.4 / 11.6 → 9.5 / 8.6。組 2 のコメント。実機ではまだ） */
+#define SET3_IN135_PRE_ADJUST_MM   9.5f
+#define SET3_IN135_POST_ADJUST_MM  8.6f
+#define SET3_OUT45_PRE_ADJUST_MM   -0.3f
+#define SET3_OUT45_POST_ADJUST_MM  4.7f
+#define SET3_OUT135_PRE_ADJUST_MM  10.4f
+#define SET3_OUT135_POST_ADJUST_MM 10.6f
+#define SET3_V90_PRE_ADJUST_MM     2.5f
+#define SET3_V90_POST_ADJUST_MM    3.3f
+#define SET3_BIG180_WIDTH_ADJUST_MM 5.8f  /* 大回り 180° の幅に足す分（組 1 の 3mm に、速くなって狭くなる分 2.8mm を足した。上のコメント） */
 #define SET3_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行） */
@@ -302,8 +355,10 @@
 #define SET3_BIG90_OMEGA_DEG_S 932.5f
 #define SET3_BIG90_PRE_MM 3.0f
 #define SET3_BIG90_POST_MM 3.4f
-/* 大回り 180°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 20721mm/s²） */
-#define SET3_BIG180_OMEGA_DEG_S 1187.2f
+/* 大回り 180°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 21230mm/s²。吸引 7V の滑り始め約 27100mm/s² の約 8 割）。
+ * 2026-12-15 に幅 98mm の 1187.2 から、幅 95.8mm（90 + SET3_BIG180_WIDTH_ADJUST_MM）の 1216.4 にした
+ * （tools/turn_shape.py の solve_shape で 1216.9。98mm では 1187.7 で --calc より 0.5 大きいので、0.5 引いた） */
+#define SET3_BIG180_OMEGA_DEG_S 1216.4f
 #define SET3_BIG180_PRE_MM 3.0f
 #define SET3_BIG180_POST_MM 3.0f
 /* 斜め入り 45°（1300mm/s、角加速度 67600deg/s²。横向きの加速度はいちばん大きいとき 20682mm/s²） */
@@ -340,7 +395,10 @@
 #define TURN_HEADING_FIX_LIMIT_DEG 5.0f
 
 /* モード3（ターンの調整。sys/turn_test.c）で走らせる組（1〜3 のどれか）。2026-11-10 に、組 2 を合わせるため 2 にした。
- * 2026-12-08 に、組 1 を合わせ直すため 1 にした。ほかの組を走らせたいときは、その番号にして書き込み直す */
+ * 2026-12-08 に、組 1 を合わせ直すため 1 にした。2026-12-15 に、組 1 を合わせ終わり、組 2 を確かめるため 2 にし、組 2 も合ったので、組 3 を確かめるため 3 にした。
+ * 2026-12-18 に、新しい迷路の最短走行で、組 1・2 とも「斜め入り左135 → V90右」のつなぎ目で柱に当たったので、
+ * 斜め入り 135° を組 1 で確かめるため 1 にした（logs/20261218-142028_*・20261218-142216_*）。
+ * ほかの組を走らせたいときは、その番号にして書き込み直す */
 #define TURN_TEST_TURN_SET 1
 
 /* モード3（ターンの調整）で吸う電圧は、2026-12-14 から、走らせる組を使う最短走行の No. の電圧

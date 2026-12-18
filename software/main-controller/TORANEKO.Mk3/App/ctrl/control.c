@@ -69,16 +69,18 @@
  * 横のセンサは斜めの直進では使えない（壁が斜めに並ぶので、まん中の値が決まらない）。そのかわり、前のセンサで柱や壁に
  * 近づいたことを見て、離れるように曲げる（control_set_diag_control(true) のときだけ）。
  * 速さに比例させる（KOGUMA と同じ）のは、同じ角度だけ向きを変えても、速いほど早く横にずれるため。
- * 走行ログには、横のセンサのかわりに前のセンサの値を残す（logs/README.md）。斜めの補正の値を決めるため
+ * 走行ログの dist_L・dist_R の列には、横の壁までの距離のかわりに、左前・右前から求めた距離を残す（logs/README.md）。斜めの補正の値を決めるため
  *
  * ■ 前壁合わせ（control_set_front_align(true) のあいだ）
  * 目標の速さ・角速度を、ctrl/trajectory.c ではなく、前の壁からのずれで決める（ctrl/wall_ctrl.c）。
- *   目標の速さ   = −距離のずれ × ALIGN_SPEED_GAIN（近すぎれば下がる）
- *   目標の角速度 =  向きのずれ × ALIGN_OMEGA_GAIN（右を向いていれば左へ回す）
+ *   目標の速さ   = −距離のずれ [mm] × ALIGN_SPEED_GAIN（近すぎれば下がる）
+ *   目標の角速度 =  向きのずれ [mm] × ALIGN_OMEGA_GAIN（右を向いていれば左へ回す）
+ * （2026-12-16 から、ずれはセンサの値ではなく mm。いつ終わるかは ctrl/run.c の run_front_align() が決める）
+ * 目標は、ずれから求めた値へ一気には変えず、ALIGN_ACCEL_MM_S2・ALIGN_ALPHA_DEG_S2 の分ずつ近づける（2026-12-16。動きが荒かったため）。
  * あとは、いつもと同じように速さと角速度の制御で電圧を決める。
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
- * ALIGN_DISTANCE_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
+ * 前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
  * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだだけ、
  * 左前・右前のセンサから求めた前の壁までの距離 [mm] を入れる（どれも区画のまん中で 42mm）。
  *
@@ -107,6 +109,7 @@
 #include "config/ctrl_gains.h"
 #include "config/robot_params.h"
 #include "ctrl/odometry.h"
+#include "ctrl/pillar_pass.h"
 #include "ctrl/side_edge.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
@@ -136,7 +139,7 @@ static volatile float s_wall_error_rate = 0.0f;     /* ずれの変わる速さ 
 static volatile float s_wall_omega_deg_s = 0.0f;    /* 補正で曲げた角速度（ログ用） */
 static volatile int s_wall_used = 0;                /* 使った壁（ログ用） */
 static volatile bool s_wall_error_restart = true;   /* 次の周期で、横の壁からのずれを測り直すか（ターンのあと・走り出し。update_wall_error） */
-static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログに前のセンサの値を残す） */
+static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログの dist_L・dist_R の列に、前のセンサから求めた距離を残す） */
 static volatile bool s_diag_control = false;        /* 斜めの補正を入れるか */
 static volatile float s_diag_error = 0.0f;          /* 斜めの補正のずれ（+ なら左の柱・壁に近い。ログ用） */
 static volatile float s_diag_omega_deg_s = 0.0f;    /* 斜めの補正で曲げた角速度（ログ用） */
@@ -158,7 +161,8 @@ static volatile float s_open_loop_forward_v = 0.0f; /* そのときの、前に�
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
 
-#define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.3mm ぶん。forward_friction_ff_v） */
+#define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.1mm ぶん。forward_friction_ff_v） */
+#define ALIGN_TURN_FRICTION_MIN_DEG_S 5.0f  /* 前壁合わせで、回る摩擦の分を足す目標の角速度の下限 [deg/s]（左右の差 約 0.3mm ぶん。turn_voltage。2026-12-16） */
 
 #define WALL_FILTER_RATIO 0.05f  /* ずれのゆれを減らす割合（1 周期で新しい値に 5% 近づける。約 10ms で落ち着く） */
 
@@ -174,6 +178,7 @@ static void start_common(void)
   s_wall_error_restart = true;  /* 走り出しは、横の壁からのずれを測り直す（前の走りの値を使わない） */
   wall_ctrl_reset_end_check(odometry_get_distance_mm());
   side_edge_reset();
+  pillar_pass_reset();
   s_slow_ticks = 0;
   s_stall_ticks = 0;
   s_failsafe_reason = CONTROL_FAILSAFE_NONE;
@@ -221,7 +226,7 @@ void control_set_wall_control(bool on)
   s_wall_control = on;
 }
 
-/* 斜めの直進をしている（true）・していない（false）。ログに、横のセンサのかわりに前のセンサの値を残す（ctrl/run.c） */
+/* 斜めの直進をしている（true）・していない（false）。ログの dist_L・dist_R の列に、前のセンサから求めた距離を残す（ctrl/run.c） */
 void control_set_on_diagonal(bool on)
 {
   s_on_diagonal = on;
@@ -301,6 +306,8 @@ void control_set_front_align(bool on)
 {
   /* 割り込みが使う前に、始めた位置を書いておく（そのあとで「合わせている」にする） */
   s_align_start_mm = odometry_get_distance_mm();
+  s_align_speed_mm_s = 0.0f;   /* 止まっているところから、少しずつ目標を上げる（update_align_target()） */
+  s_align_omega_deg_s = 0.0f;
   s_front_align = on;
 }
 
@@ -316,27 +323,43 @@ static float limit_value(float value, float limit)
   return value;
 }
 
-/* 前壁合わせで、合わせ始めた位置から ALIGN_DISTANCE_LIMIT_MM より先へ動く向きなら、目標の速さを 0 にする */
+/* 前壁合わせで、合わせ始めた位置から前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より先へ動く向きなら、
+ * 目標の速さを 0 にする */
 static float limit_align_distance(float speed_mm_s)
 {
   float moved_mm = odometry_get_distance_mm() - s_align_start_mm;
-  if (moved_mm >= ALIGN_DISTANCE_LIMIT_MM && speed_mm_s > 0.0f) {
+  if (moved_mm >= ALIGN_FORWARD_LIMIT_MM && speed_mm_s > 0.0f) {
     return 0.0f;
   }
-  if (moved_mm <= -ALIGN_DISTANCE_LIMIT_MM && speed_mm_s < 0.0f) {
+  if (moved_mm <= -ALIGN_BACKWARD_LIMIT_MM && speed_mm_s < 0.0f) {
     return 0.0f;
   }
   return speed_mm_s;
 }
 
-/* 前壁合わせの、目標の速さと角速度を、前の壁からのずれで決める */
+/* current を goal へ近づける。1 回に動かすのは max_step まで（目標を少しずつ変えるのに使う） */
+static float move_toward(float current, float goal, float max_step)
+{
+  if (goal > current + max_step) {
+    return current + max_step;
+  }
+  if (goal < current - max_step) {
+    return current - max_step;
+  }
+  return goal;
+}
+
+/* 前壁合わせの、目標の速さと角速度を、前の壁からのずれで決める。
+ * ずれから求めた値へ、1 周期に ALIGN_ACCEL_MM_S2・ALIGN_ALPHA_DEG_S2 の分だけ近づける（急に変えると、動きが荒くなるため） */
 static void update_align_target(void)
 {
   float speed_mm_s = -wall_ctrl_get_front_distance_error() * ALIGN_SPEED_GAIN;
   float omega_deg_s = wall_ctrl_get_front_angle_error() * ALIGN_OMEGA_GAIN;
   speed_mm_s = limit_value(speed_mm_s, ALIGN_SPEED_LIMIT_MM_S);
-  s_align_speed_mm_s = limit_align_distance(speed_mm_s);
-  s_align_omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
+  speed_mm_s = limit_align_distance(speed_mm_s);
+  omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
+  s_align_speed_mm_s = move_toward(s_align_speed_mm_s, speed_mm_s, ALIGN_ACCEL_MM_S2 * CTRL_PERIOD_S);
+  s_align_omega_deg_s = move_toward(s_align_omega_deg_s, omega_deg_s, ALIGN_ALPHA_DEG_S2 * CTRL_PERIOD_S);
 }
 
 /* 今の目標の速さ [mm/s]（前壁合わせのあいだは、前の壁で決めた値） */
@@ -619,6 +642,12 @@ static float turn_voltage(void)
   if (trajectory_get_kind() == TRAJECTORY_PIVOT && !s_front_align) {
     feedforward_v = feedforward_v + friction_voltage(target_deg_s, FF_TURN_FRICTION_V);  /* 向き（+ か - か）だけを見る */
   }
+  /* 前壁合わせで向きを直すときは、目標の角速度が ALIGN_TURN_FRICTION_MIN_DEG_S より大きいときだけ、回る摩擦の分を足す（2026-12-16）。
+   * 足さないと、小さい角速度では静止摩擦に負けて回らず、向きのずれが残ったまま終わっていた。0 のまわりでは足さない
+   * （+ と − で入れ替わってガタつかないように。前に進む分の ALIGN_FRICTION_MIN_SPEED_MM_S と同じ考え方） */
+  if (s_front_align && fabsf(target_deg_s) >= ALIGN_TURN_FRICTION_MIN_DEG_S) {
+    feedforward_v = feedforward_v + friction_voltage(target_deg_s, FF_TURN_FRICTION_V);
+  }
   /* 吸引しながらスラロームで曲がるときは、タイヤが横にこすれる分を足す（config/ctrl_gains.h の FF_SUCTION_SLALOM_V_PER_DEG_S） */
   if (trajectory_get_kind() == TRAJECTORY_SLALOM && fan_get_voltage() > 0.0f) {
     feedforward_v = feedforward_v + target_deg_s * FF_SUCTION_SLALOM_V_PER_DEG_S;
@@ -667,13 +696,13 @@ static void record_log(void)
     values.phase = LOG_PHASE_OTHER;  /* 電圧を決めたまま進んでいる行（モーターの定数を測るテスト）。tools/motor_fit.py がこの行を使う */
   } else if (s_front_align) {
     values.phase = LOG_PHASE_ALIGN;
-    values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();    /* 前壁合わせのあいだは、dist_L の列に左前から求めた前の壁までの距離 */
-    values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();  /* dist_R の列に右前から求めた前の壁までの距離 */
+    values.wall_dist_left_mm = wall_ctrl_get_align_front_left_mm();    /* 前壁合わせのあいだは、dist_L の列に、前壁合わせで見ている左前の距離 */
+    values.wall_dist_right_mm = wall_ctrl_get_align_front_right_mm();  /* dist_R の列に、右前の距離 */
   } else if (s_on_diagonal) {
     /* 斜めの直進のあいだは、横の壁の列に、斜めの補正の値を入れる（logs/README.md） */
     values.phase = LOG_PHASE_DIAG;
-    values.sensor_left = wall_ctrl_get_front_left();     /* sensor_L の列に左前の値 */
-    values.sensor_right = wall_ctrl_get_front_right();   /* sensor_R の列に右前の値 */
+    /* sensor_L・sensor_R の列は、横のセンサの値のまま（2026-12-18 から。前は左前・右前の値を入れていた）。
+     * 斜めの直進のあいだに、横のセンサで柱がどう見えるかを見るため（ctrl/pillar_pass.c） */
     values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();
     values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();
     /* 向きを戻しているあいだは、上で入れた向きの値（wall は 0）をそのまま残す（そのとき斜めの補正は 0） */
@@ -790,6 +819,10 @@ void control_update(void)
    * 覚えた値を捨てる） */
   bool orthogonal_straight = trajectory_get_kind() == TRAJECTORY_STRAIGHT && !s_on_diagonal && !s_front_align;
   side_edge_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right(), orthogonal_straight);
+  /* 柱の横を通りすぎたところを見つける（ctrl/pillar_pass.c）。斜めから入るターンの前に、曲がる側の柱を見るため。
+   * スラロームで曲がっているあいだは、通りすぎたとはしない */
+  bool is_turning = trajectory_get_kind() == TRAJECTORY_SLALOM;
+  pillar_pass_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right(), is_turning);
   float forward_v = forward_voltage();
   float turn_v = turn_voltage();
   s_left_voltage_v = forward_v - turn_v;

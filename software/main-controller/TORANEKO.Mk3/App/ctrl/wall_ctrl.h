@@ -38,9 +38,9 @@ void wall_ctrl_update_end_check(float distance_mm);
 float wall_ctrl_get_diag_error(void);
 int wall_ctrl_get_diag_used(void);
 
-/* 前の壁からのずれ（前壁合わせに使う。区画のまん中にいるときの値との差）。
- *   距離のずれ：+ なら前の壁に近すぎる（下がるとよい）
- *   向きのずれ：+ なら左前のほうが近い＝右を向いている（左へ回すとよい） */
+/* 前の壁からのずれ [mm]（前壁合わせに使う。区画のまん中にいるときの距離との差。2026-12-16 からセンサの値ではなく mm）。
+ *   距離のずれ：+ なら前の壁に近すぎる（下がるとよい）。左前と右前の平均
+ *   向きのずれ：+ なら左前のほうが近い＝右を向いている（左へ回すとよい）。左前のずれ − 右前のずれ */
 float wall_ctrl_get_front_distance_error(void);
 float wall_ctrl_get_front_angle_error(void);
 
@@ -124,6 +124,11 @@ float wall_ctrl_get_left_mm(void);
 float wall_ctrl_get_right_mm(void);
 float wall_ctrl_get_front_right_mm(void);
 float wall_ctrl_get_front_distance_mm(void);  /* 左前と右前の平均 */
+
+/* 前壁合わせで見ている、前の壁までの距離 [mm]（左前・右前）。会場で測った前壁合わせの目標があるときは、
+ * 倍率で割らないそのままの値から求める（wall_ctrl.c の front_reference_left() のコメント） */
+float wall_ctrl_get_align_front_left_mm(void);
+float wall_ctrl_get_align_front_right_mm(void);
 
 /* 横の壁が近すぎるか（探索の横壁合わせ。config/run_params.h の SIDE_*）と、その記録 */
 bool wall_ctrl_is_left_too_close(void);

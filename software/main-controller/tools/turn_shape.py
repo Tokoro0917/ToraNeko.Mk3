@@ -47,7 +47,7 @@ BIG180_STRAIGHT_MM = 3.0        # BIG180_PRE_MM・BIG180_POST_MM
 # ---- 機体の値(config/robot_params.h、config/ctrl_gains.h、drv/motor.c) ----
 FF_SPEED_V_PER_MM_S = 0.000845
 FF_TURN_V_PER_DEG_S = 0.00018435          # ターンの角速度の分(2026-12-15 に ctrl_gains.h に分けた。トレッド幅 25mm で計算していた値と同じ)
-FF_TURN_ACCEL_V_PER_DEG_S2 = 0.000015272  # ターンの角加速度の分(同じく、25mm と FF_ACCEL 0.00007 で計算していた値と同じ)
+FF_TURN_ACCEL_V_PER_DEG_S2 = 0.0000229    # ターンの角加速度の分(2026-12-15 に 0.000015272 から 1.5 倍にした。config/ctrl_gains.h)
 FF_FRICTION_V = 0.15
 FF_SUCTION_FRICTION_V = 0.3
 FF_SUCTION_SLALOM_V_PER_DEG_S = 0.000175

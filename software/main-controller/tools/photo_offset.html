@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>写真でターンのずれを測る</title>
+<!--
+  写真から、ターンのあとに止まった位置のずれを mm で出すページ（2026-12-18。作者の依頼「画像を送ってターンのずれを自動計算したい」）。
+  モード3（ターンの調整）で止まった機体を真上から撮った写真を読み込み、
+  柱を 4 つ、タイヤを 2 つクリックすると、止まるはずの点からのずれを出す。
+  定規で測るかわりに使う（MODES.md のモード3 の節の「東が +、北が +」と同じ決まりで出す）。
+  ネットは使わない。Windows + Chrome / Edge で、このファイルを開いて使う（viewer.html の上のリンクからも開ける）。
+  iPhone の HEIC 写真も開ける（2026-12-18）。Chrome・Edge は HEIC をそのままでは開けないので、同じフォルダの
+  heic-to.js（LGPL-3.0 のライブラリ。heic-to.README.txt）で JPEG に直してから表示する。
+
+  ■ 計算のしかた
+  1. クリックした 4 つの柱のまん中（写真の上の点）と、その柱の本当の位置（mm）から、
+     「写真の上の点 → 床の上の位置 [mm]」に直す式（射影変換。8 つの係数）を求める。
+     斜めから撮った写真でも、ゆがみごと直せる。
+  2. 左右のタイヤのまん中を、その式で床の上の位置に直す。
+     2 つのまん中が「タイヤの軸のまん中」、左 → 右の向きを左に 90° 回したのが機体の前の向き。
+  3. 止まるはずの点・向きとの差を出す。
+
+  ■ 座標の決まり（MODES.md のモード3 の節と同じ）
+  走り始めたときの機体の前を北（写真の上でなくてよい）とし、東（右）が x の +、北が y の +。
+  クリックする 4 つの柱は、止まるはずの区画の「南西 → 南東 → 北東 → 北西」の順。
+  南西の柱のまん中を (0, 0) とし、区画は 1 辺 45mm（ハーフサイズ）。
+-->
+<style>
+:root {
+  --page: #f9f9f7; --surface: #fcfcfb; --surface-2: #f2f1ed; --ink: #0b0b0b; --ink-2: #52514e;
+  --muted: #898781; --border: rgba(11,11,11,0.10); --s1: #2a78d6; --good: #006300; --bad: #c62828;
+  --sans: system-ui, -apple-system, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.6 var(--sans); }
+button, select, input { font: inherit; }
+button { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+button:hover { background: var(--surface-2); }
+button.primary { background: var(--s1); color: #fff; border-color: transparent; }
+header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+header h1 { font-size: 16px; margin: 0 12px 0 0; }
+.main { display: grid; grid-template-columns: 1fr 320px; gap: 16px; padding: 16px; }
+.photo { position: relative; background: #222; border-radius: 8px; overflow: hidden; min-height: 300px; }
+.photo canvas { display: block; width: 100%; cursor: crosshair; }
+.side { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+.card h2 { font-size: 15px; margin: 0 0 8px; }
+.step { color: var(--ink-2); }
+.step.now { color: var(--s1); font-weight: 600; }
+.step.done { color: var(--good); }
+.note { font-size: 12px; color: var(--muted); }
+.big { font-size: 20px; font-variant-numeric: tabular-nums; }
+.warn { color: var(--bad); }
+#lens { width: 100%; aspect-ratio: 1; border-radius: 6px; background: #222; }
+code { font: 13px var(--mono); background: var(--surface-2); padding: 2px 6px; border-radius: 4px; }
+ol { margin: 4px 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>写真でターンのずれを測る</h1>
+  <button id="bOpen" class="primary">写真を開く</button>
+  <input id="fOpen" type="file" accept="image/*,.heic,.heif" hidden>
+  <span id="loadStatus" class="note"></span>
+  <label>止まるはずの点
+    <select id="target"></select>
+  </label>
+  <button id="bUndo">1 つ戻す</button>
+  <button id="bReset">クリックをやり直す</button>
+</header>
+<div class="main">
+  <div class="photo"><canvas id="photo" width="800" height="600"></canvas></div>
+  <div class="side">
+    <div class="card">
+      <h2>クリックする順</h2>
+      <ol id="steps"></ol>
+      <div class="note">走り始めたときの機体の前を「北」とします（写真の上でなくてよい）。
+        柱は、上から見た四角のまん中をクリックします。タイヤは、横から見て車軸があるところ（タイヤのまん中）です。</div>
+    </div>
+    <div class="card">
+      <h2>拡大</h2>
+      <canvas id="lens" width="240" height="240"></canvas>
+      <div class="note">写真の上でマウスを動かすと、まわりを 4 倍にして出します。十字のまん中がクリックする点です。</div>
+    </div>
+    <div class="card">
+      <h2>ずれ</h2>
+      <div id="result" class="note">写真を開いて、6 つの点をクリックしてください。</div>
+    </div>
+    <div class="card note">
+      <b>うまく測るには</b>
+      <ol>
+        <li>スマホをなるべく高く（40cm 以上）上げて、ズームで寄せて、真上から撮る。
+          柱の上（壁の高さ）とタイヤ（床の近く）は高さが違うので、斜めから撮ると、そのぶんずれて出る</li>
+        <li>止まるはずの区画が、写真のまん中に来るように撮る</li>
+        <li>同じ写真で 2 回クリックして、ずれの値が 1mm くらいしか変わらなければ、クリックはうまくできている</li>
+      </ol>
+    </div>
+  </div>
+</div>
+<script src="heic-to.js"></script>
+<script>
+"use strict";
+
+/* ================= 決まった値 ================= */
+
+const CELL_MM = 45.0;  /* ハーフサイズの区画の 1 辺 [mm]（柱のまん中どうしの間隔） */
+
+/* クリックする点の名前（この順にクリックする）。world は、柱の本当の位置 [mm]（南西の柱が (0, 0)、東が x の +、北が y の +） */
+const POINTS = [
+  { name: "南西の柱", world: { x: 0, y: 0 } },
+  { name: "南東の柱", world: { x: CELL_MM, y: 0 } },
+  { name: "北東の柱", world: { x: CELL_MM, y: CELL_MM } },
+  { name: "北西の柱", world: { x: 0, y: CELL_MM } },
+  { name: "左のタイヤのまん中", world: null },
+  { name: "右のタイヤのまん中", world: null },
+];
+
+/* 止まるはずの点と向き。x・y は、クリックする区画の南西の柱からの位置 [mm]。heading_deg は北を 0°、左回り（西へ回る向き）を +。
+ * モード3 の No.1〜7（sys/turn_test.c の先頭のコメント「置き方と、どこで止まれば合っているか」）。
+ * どれも、止まるはずの点がある区画の柱 4 つをクリックする（辺で止まるものは、その辺をふくむ区画） */
+const TARGETS = [
+  { label: "モード3 No.1 大回り 90°：(−2, 2) のまん中で西向き", x: 22.5, y: 22.5, heading_deg: 90 },
+  { label: "モード3 No.2 大回り 180°：(−1, 0) のまん中で南向き", x: 22.5, y: 22.5, heading_deg: 180 },
+  { label: "モード3 No.3 斜め入り 45°：(−1, 2) の北の辺で北西向き", x: 22.5, y: 45.0, heading_deg: 45 },
+  { label: "モード3 No.4 斜め入り 135°：(−1, 1) の西の辺で南西向き", x: 0.0, y: 22.5, heading_deg: 135 },
+  { label: "モード3 No.5 斜め出 45°：(1, 2) のまん中で北向き", x: 22.5, y: 22.5, heading_deg: 0 },
+  { label: "モード3 No.6 斜め出 135°：(−1, 1) のまん中で西向き", x: 22.5, y: 22.5, heading_deg: 90 },
+  { label: "モード3 No.7 V90°：(0, 1) の北の辺で北西向き", x: 22.5, y: 45.0, heading_deg: 45 },
+  { label: "区画のまん中で北向き", x: 22.5, y: 22.5, heading_deg: 0 },
+  { label: "区画のまん中で西向き", x: 22.5, y: 22.5, heading_deg: 90 },
+  { label: "区画のまん中で南向き", x: 22.5, y: 22.5, heading_deg: 180 },
+  { label: "区画のまん中で東向き", x: 22.5, y: 22.5, heading_deg: -90 },
+];
+
+/* ================= ページの部品 ================= */
+
+const photoCanvas = document.getElementById("photo");
+const photoContext = photoCanvas.getContext("2d");
+const lensCanvas = document.getElementById("lens");
+const lensContext = lensCanvas.getContext("2d");
+const targetSelect = document.getElementById("target");
+const resultBox = document.getElementById("result");
+const stepList = document.getElementById("steps");
+
+let image = null;     /* 読み込んだ写真（Image）。まだなら null */
+let clicks = [];      /* クリックした点（写真の上の位置。写真の画素で { x, y }）。POINTS の順 */
+let mouse = null;     /* いまのマウスの位置（写真の画素）。写真の外なら null */
+
+/* 「止まるはずの点」の選択肢を作る */
+for (let i = 0; i < TARGETS.length; i++) {
+  const option = document.createElement("option");
+  option.value = String(i);
+  option.textContent = TARGETS[i].label;
+  targetSelect.appendChild(option);
+}
+targetSelect.value = "3";  /* はじめは No.4 斜め入り 135°（2026-12-18 に確かめたいターン） */
+
+/* ================= 写真を読む ================= */
+
+document.getElementById("bOpen").addEventListener("click", function () {
+  document.getElementById("fOpen").click();
+});
+
+const loadStatus = document.getElementById("loadStatus");
+
+/* ファイルが HEIC（iPhone の写真）か。名前の終わりか、ファイルの種類で見る */
+function isHeic(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".heic") || name.endsWith(".heif")) {
+    return true;
+  }
+  if (file.type === "image/heic" || file.type === "image/heif") {
+    return true;
+  }
+  return false;
+}
+
+/* 写真のデータ（Blob）を表示する */
+function showPhoto(blob) {
+  const loaded = new Image();
+  loaded.onload = function () {
+    image = loaded;
+    /* キャンバスの画素を写真と同じにする（表示の大きさは CSS で幅いっぱいにする） */
+    photoCanvas.width = image.naturalWidth;
+    photoCanvas.height = image.naturalHeight;
+    clicks = [];
+    loadStatus.textContent = "";
+    redraw();
+  };
+  loaded.onerror = function () {
+    loadStatus.textContent = "この写真は開けませんでした";
+  };
+  loaded.src = URL.createObjectURL(blob);
+}
+
+/* HEIC を JPEG に直してから表示する（heic-to.js の HeicTo を使う。数秒かかる）。
+ * HeicTo は、変換が終わると then の関数を呼ぶ（それまでページは止まらない） */
+function showHeic(file) {
+  if (typeof HeicTo === "undefined") {
+    loadStatus.textContent = "HEIC を開くには、同じフォルダに heic-to.js が要ります";
+    return;
+  }
+  loadStatus.textContent = "HEIC を変換しています…";
+  HeicTo({ blob: file, type: "image/jpeg", quality: 0.95 })
+    .then(function (converted) {
+      showPhoto(converted);
+    })
+    .catch(function (error) {
+      loadStatus.textContent = "HEIC を変換できませんでした（" + error.message + "）";
+    });
+}
+
+document.getElementById("fOpen").addEventListener("change", function (event) {
+  const file = event.target.files[0];
+  if (!file) {
+    return;
+  }
+  if (isHeic(file)) {
+    showHeic(file);
+  } else {
+    showPhoto(file);
+  }
+  event.target.value = "";  /* 同じファイルをもう一度選んでも読み直すように */
+});
+
+/* ================= クリック ================= */
+
+/* マウスの位置（画面の上）を、写真の画素の位置に直す（キャンバスは縮めて表示しているため） */
+function toImagePoint(event) {
+  const box = photoCanvas.getBoundingClientRect();
+  const scale = photoCanvas.width / box.width;
+  return {
+    x: (event.clientX - box.left) * scale,
+    y: (event.clientY - box.top) * scale,
+  };
+}
+
+photoCanvas.addEventListener("click", function (event) {
+  if (image === null) {
+    return;
+  }
+  if (clicks.length >= POINTS.length) {
+    return;  /* 6 つともクリックしてある。やり直すときは「クリックをやり直す」 */
+  }
+  clicks.push(toImagePoint(event));
+  redraw();
+});
+
+photoCanvas.addEventListener("mousemove", function (event) {
+  mouse = toImagePoint(event);
+  drawLens();
+});
+
+photoCanvas.addEventListener("mouseleave", function () {
+  mouse = null;
+  drawLens();
+});
+
+document.getElementById("bUndo").addEventListener("click", function () {
+  clicks.pop();
+  redraw();
+});
+
+document.getElementById("bReset").addEventListener("click", function () {
+  clicks = [];
+  redraw();
+});
+
+targetSelect.addEventListener("change", redraw);
+
+/* ================= 射影変換（写真の上の点 → 床の上の位置） ================= */
+
+/* 連立方程式 matrix · answer = values を解く（ガウスの消去法。matrix は n×n）。解けなければ null */
+function solveLinear(matrix, values) {
+  const n = values.length;
+  /* 元の表をこわさないように写す */
+  const a = [];
+  for (let row = 0; row < n; row++) {
+    a.push(matrix[row].slice());
+    a[row].push(values[row]);
+  }
+  for (let col = 0; col < n; col++) {
+    /* この列でいちばん大きい行を上に持ってくる（割り算で誤差が大きくならないように） */
+    let best = col;
+    for (let row = col + 1; row < n; row++) {
+      if (Math.abs(a[row][col]) > Math.abs(a[best][col])) {
+        best = row;
+      }
+    }
+    if (Math.abs(a[best][col]) < 1e-12) {
+      return null;  /* 点が一直線に並んでいるなど、解けない */
+    }
+    const swap = a[col];
+    a[col] = a[best];
+    a[best] = swap;
+    /* この列を、下の行から消す */
+    for (let row = col + 1; row < n; row++) {
+      const ratio = a[row][col] / a[col][col];
+      for (let k = col; k <= n; k++) {
+        a[row][k] = a[row][k] - ratio * a[col][k];
+      }
+    }
+  }
+  /* 下から順に答えを出す */
+  const answer = new Array(n).fill(0);
+  for (let row = n - 1; row >= 0; row--) {
+    let sum = a[row][n];
+    for (let k = row + 1; k < n; k++) {
+      sum = sum - a[row][k] * answer[k];
+    }
+    answer[row] = sum / a[row][row];
+  }
+  return answer;
+}
+
+/* 4 組の点 from[i] → to[i] から、射影変換の 8 つの係数を求める。解けなければ null。
+ *   to.x = (h0·x + h1·y + h2) / (h6·x + h7·y + 1)
+ *   to.y = (h3·x + h4·y + h5) / (h6·x + h7·y + 1)
+ * を、分母を払って 1 次の式 2 本にし、4 組で 8 本の式を解く */
+function makeHomography(from, to) {
+  const matrix = [];
+  const values = [];
+  for (let i = 0; i < 4; i++) {
+    const x = from[i].x;
+    const y = from[i].y;
+    const u = to[i].x;
+    const v = to[i].y;
+    matrix.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+    values.push(u);
+    matrix.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+    values.push(v);
+  }
+  return solveLinear(matrix, values);
+}
+
+/* 係数 h で、点 point を変換する */
+function applyHomography(h, point) {
+  const denominator = h[6] * point.x + h[7] * point.y + 1;
+  return {
+    x: (h[0] * point.x + h[1] * point.y + h[2]) / denominator,
+    y: (h[3] * point.x + h[4] * point.y + h[5]) / denominator,
+  };
+}
+
+/* 角度を −180〜180° に直す */
+function wrapDegrees(angle) {
+  let result = angle;
+  while (result > 180) {
+    result = result - 360;
+  }
+  while (result < -180) {
+    result = result + 360;
+  }
+  return result;
+}
+
+/* 柱の本当の位置（4 つ）のリスト */
+function pillarWorldPoints() {
+  const list = [];
+  for (let i = 0; i < 4; i++) {
+    list.push(POINTS[i].world);
+  }
+  return list;
+}
+
+/* 6 つクリックしてあれば、ずれを計算する。まだなら null */
+function measure() {
+  if (clicks.length < POINTS.length) {
+    return null;
+  }
+  const pillarsInPhoto = clicks.slice(0, 4);
+  const toFloor = makeHomography(pillarsInPhoto, pillarWorldPoints());
+  if (toFloor === null) {
+    return null;
+  }
+  const left = applyHomography(toFloor, clicks[4]);
+  const right = applyHomography(toFloor, clicks[5]);
+
+  /* タイヤの軸のまん中 */
+  const center = { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
+  /* 機体の前の向き：左 → 右の向き（東向きなら 0°）を左に 90° 回したもの。北を 0°、左回りを + に直す */
+  const leftToRightDeg = Math.atan2(right.y - left.y, right.x - left.x) * 180 / Math.PI;
+  const forwardMathDeg = leftToRightDeg + 90;           /* 東を 0°、左回り + の向き */
+  const headingDeg = wrapDegrees(forwardMathDeg - 90);   /* 北を 0°、左回り + の向き */
+  const treadMm = Math.hypot(right.x - left.x, right.y - left.y);
+
+  const target = TARGETS[Number(targetSelect.value)];
+  const eastMm = center.x - target.x;
+  const northMm = center.y - target.y;
+  const headingErrorDeg = wrapDegrees(headingDeg - target.heading_deg);
+
+  /* 止まるはずの向きから見た、前後（行き過ぎが +）と左右（右が +）のずれ */
+  const targetMathRad = (target.heading_deg + 90) * Math.PI / 180;  /* 東を 0°、左回り + の向き */
+  const forwardX = Math.cos(targetMathRad);
+  const forwardY = Math.sin(targetMathRad);
+  const aheadMm = eastMm * forwardX + northMm * forwardY;
+  const rightMm = eastMm * forwardY - northMm * forwardX;
+
+  return {
+    toFloor: toFloor,
+    center: center,
+    headingDeg: headingDeg,
+    treadMm: treadMm,
+    eastMm: eastMm,
+    northMm: northMm,
+    headingErrorDeg: headingErrorDeg,
+    aheadMm: aheadMm,
+    rightMm: rightMm,
+    target: target,
+  };
+}
+
+/* ================= 描く ================= */
+
+/* 数を「+1.2」「-0.5」の形にする */
+function signed(value, digits) {
+  let text = value.toFixed(digits);
+  if (value >= 0) {
+    text = "+" + text;
+  }
+  return text;
+}
+
+/* 向きの名前（東西・前後・左右）を付けて、ずれを言葉にする */
+function describe(value, plusName, minusName) {
+  if (value >= 0) {
+    return plusName + "に " + value.toFixed(1) + "mm";
+  }
+  return minusName + "に " + (-value).toFixed(1) + "mm";
+}
+
+/* 写真の上に点を描く（丸と名前） */
+function drawMark(point, color, label) {
+  const size = Math.max(photoCanvas.width, photoCanvas.height) / 150;  /* 写真の大きさによらず、同じくらいに見えるように */
+  photoContext.strokeStyle = color;
+  photoContext.lineWidth = size / 3;
+  photoContext.beginPath();
+  photoContext.arc(point.x, point.y, size, 0, Math.PI * 2);
+  photoContext.stroke();
+  photoContext.beginPath();
+  photoContext.moveTo(point.x - size * 2, point.y);
+  photoContext.lineTo(point.x + size * 2, point.y);
+  photoContext.moveTo(point.x, point.y - size * 2);
+  photoContext.lineTo(point.x, point.y + size * 2);
+  photoContext.stroke();
+  photoContext.fillStyle = color;
+  photoContext.font = (size * 2.5) + "px sans-serif";
+  photoContext.fillText(label, point.x + size * 1.5, point.y - size * 1.5);
+}
+
+/* 床の上の 2 点を結ぶ線を、写真の上に描く（toPhoto は 床 → 写真 の変換の係数） */
+function drawFloorLine(toPhoto, from, to, color, width) {
+  const a = applyHomography(toPhoto, from);
+  const b = applyHomography(toPhoto, to);
+  photoContext.strokeStyle = color;
+  photoContext.lineWidth = width;
+  photoContext.beginPath();
+  photoContext.moveTo(a.x, a.y);
+  photoContext.lineTo(b.x, b.y);
+  photoContext.stroke();
+}
+
+/* 床の上の点 point から、北を 0°・左回り + の向き heading_deg に、長さ length_mm の矢印を描く */
+function drawFloorArrow(toPhoto, point, headingDeg, lengthMm, color, width) {
+  const mathRad = (headingDeg + 90) * Math.PI / 180;
+  const tip = { x: point.x + Math.cos(mathRad) * lengthMm, y: point.y + Math.sin(mathRad) * lengthMm };
+  drawFloorLine(toPhoto, point, tip, color, width);
+  const dot = applyHomography(toPhoto, tip);
+  photoContext.fillStyle = color;
+  photoContext.beginPath();
+  photoContext.arc(dot.x, dot.y, width * 1.5, 0, Math.PI * 2);
+  photoContext.fill();
+}
+
+/* 写真・クリックした点・結果を描き直す */
+function redraw() {
+  drawSteps();
+  if (image === null) {
+    return;
+  }
+  photoContext.drawImage(image, 0, 0);
+  for (let i = 0; i < clicks.length; i++) {
+    let color = "#ffcc00";
+    if (i >= 4) {
+      color = "#00e0ff";
+    }
+    drawMark(clicks[i], color, String(i + 1));
+  }
+  const result = measure();
+  drawResult(result);
+  if (result === null) {
+    return;
+  }
+  /* 床 → 写真 の変換（区画の線と、止まるはずの点を写真の上に描くため） */
+  const toPhoto = makeHomography(pillarWorldPoints(), clicks.slice(0, 4));
+  if (toPhoto === null) {
+    return;
+  }
+  const width = Math.max(photoCanvas.width, photoCanvas.height) / 400;
+  const corners = pillarWorldPoints();
+  for (let i = 0; i < 4; i++) {
+    let next = i + 1;
+    if (next >= 4) {
+      next = 0;
+    }
+    drawFloorLine(toPhoto, corners[i], corners[next], "rgba(255,204,0,0.8)", width);
+  }
+  /* 止まるはずの点（緑）と、止まった点（赤） */
+  const target = result.target;
+  drawFloorArrow(toPhoto, { x: target.x, y: target.y }, target.heading_deg, 15, "#00d060", width * 1.5);
+  drawFloorArrow(toPhoto, result.center, result.headingDeg, 15, "#ff3030", width * 1.5);
+}
+
+/* クリックする順の一覧を描く（済んだもの・次のもの） */
+function drawSteps() {
+  stepList.innerHTML = "";
+  for (let i = 0; i < POINTS.length; i++) {
+    const item = document.createElement("li");
+    item.textContent = POINTS[i].name;
+    item.className = "step";
+    if (i < clicks.length) {
+      item.className = "step done";
+    }
+    if (i === clicks.length && image !== null) {
+      item.className = "step now";
+      item.textContent = POINTS[i].name + "（次）";
+    }
+    stepList.appendChild(item);
+  }
+}
+
+/* 結果を右の欄に書く */
+function drawResult(result) {
+  if (image === null) {
+    resultBox.textContent = "写真を開いて、6 つの点をクリックしてください。";
+    return;
+  }
+  if (result === null) {
+    resultBox.textContent = "あと " + (POINTS.length - clicks.length) + " つクリックしてください。";
+    return;
+  }
+  const memo = "x=" + result.eastMm.toFixed(1) + " y=" + result.northMm.toFixed(1);
+  let html = "";
+  html += "<div class='big'>東西 " + signed(result.eastMm, 1) + " mm　南北 " + signed(result.northMm, 1) + " mm</div>";
+  html += "<div>" + describe(result.eastMm, "東", "西") + "、" + describe(result.northMm, "北", "南") + "（東が +、北が +）</div>";
+  html += "<div>止まるはずの向きから見ると：" + describe(result.aheadMm, "前（行き過ぎ）", "後ろ（足りない）")
+        + "、" + describe(result.rightMm, "右", "左") + "</div>";
+  html += "<div>向き：" + signed(result.headingErrorDeg, 1) + "°（+ は左回りに回りすぎ）</div>";
+  html += "<div style='margin-top:8px'>ビューアのメモ：<code id='memoText'>" + memo + "</code> <button id='bCopy'>写す</button></div>";
+  /* 左右のタイヤのまん中の間隔。ふだんの機体の値から大きく外れていれば、クリックか写真がおかしい */
+  html += "<div class='note' style='margin-top:8px'>左右のタイヤのまん中の間隔：" + result.treadMm.toFixed(1)
+        + " mm（毎回ほぼ同じになるはず。大きく変わったら、クリックし直すか、真上から撮り直す）</div>";
+  resultBox.innerHTML = html;
+  document.getElementById("bCopy").addEventListener("click", function () {
+    navigator.clipboard.writeText(memo);
+  });
+}
+
+/* マウスのまわりを 4 倍にして、拡大の欄に描く */
+function drawLens() {
+  lensContext.fillStyle = "#222";
+  lensContext.fillRect(0, 0, lensCanvas.width, lensCanvas.height);
+  if (image === null || mouse === null) {
+    return;
+  }
+  const zoom = 4;
+  const sourceSize = lensCanvas.width / zoom;  /* 写真から切り出す大きさ [画素] */
+  lensContext.imageSmoothingEnabled = false;
+  /* クリックした点も見えるように、写真ではなく、点を描いたあとのキャンバスから切り出す */
+  lensContext.drawImage(photoCanvas,
+    mouse.x - sourceSize / 2, mouse.y - sourceSize / 2, sourceSize, sourceSize,
+    0, 0, lensCanvas.width, lensCanvas.height);
+  /* まん中の十字 */
+  lensContext.strokeStyle = "#ff3030";
+  lensContext.lineWidth = 1;
+  lensContext.beginPath();
+  lensContext.moveTo(lensCanvas.width / 2, 0);
+  lensContext.lineTo(lensCanvas.width / 2, lensCanvas.height);
+  lensContext.moveTo(0, lensCanvas.height / 2);
+  lensContext.lineTo(lensCanvas.width, lensCanvas.height / 2);
+  lensContext.stroke();
+}
+
+drawSteps();
+</script>
+</body>
+</html>
