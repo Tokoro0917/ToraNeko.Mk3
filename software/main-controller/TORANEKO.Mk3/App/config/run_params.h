@@ -195,7 +195,10 @@
  *   V90 左 2.9〜6.1mm、V90 右 9.4・9.8mm、斜め出 右 45° 17.8・19.7mm、斜め出 左 45°（ジグザグのあとでないもの）13.8〜17.0mm */
 #define PILLAR_ADJUST_ENABLE         1      /* 1：柱に合わせる、0：合わせない（決めた前距離で曲がる。柱を通りすぎてからの距離は記録する） */
 #define PILLAR_TARGET_V90_LEFT_MM    5.0f   /* V90 左の目標 [mm] */
-#define PILLAR_TARGET_V90_RIGHT_MM   9.5f   /* V90 右の目標 [mm] */
+/* V90 右の目標 [mm]。はじめは 9.5 にしていた。logs/20261218-212228 で、斜め入り左 135° のあとの V90 右が、目標どおり
+ * 柱から 9.7mm で曲がり始めたのに、出口で左に寄り（左センサの山 3070。1 回目の V90 右は 2400 前後）、斜めの直進に入って
+ * すぐ左の柱に当たった。曲がり始めを早くすると出口は右に寄るので、作者の了承で 2mm 短くした */
+#define PILLAR_TARGET_V90_RIGHT_MM   7.5f
 #define PILLAR_TARGET_OUT45_LEFT_MM  15.0f  /* 斜め出 左 45° の目標 [mm] */
 #define PILLAR_TARGET_OUT45_RIGHT_MM 19.0f  /* 斜め出 右 45° の目標 [mm] */
 #define PILLAR_RECENT_MM    40.0f  /* 曲がる柱を通りすぎたとみなす、通りすぎてからの距離の上限 [mm]（うまくいったものは 25mm まで、1 本手前は 48mm から） */
