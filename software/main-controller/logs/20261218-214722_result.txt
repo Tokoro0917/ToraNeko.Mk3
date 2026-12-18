@@ -1,0 +1,29 @@
+#BEGIN RESULT
+Wall edge: 7 times (search applied=1, shortest applied=1)
+edge 1: right, wall end, traveled 101 mm, speed 800 mm/s, error -4.1 mm, lag 2.8 mm, used
+edge 2: right, wall end, traveled 686 mm, speed 600 mm/s, error 9.4 mm, lag 3.1 mm, used
+edge 3: right, wall end, traveled 1077 mm, speed 600 mm/s, error 6.0 mm, lag 2.7 mm, used
+edge 4: left, wall end, traveled 1383 mm, speed 800 mm/s, error -4.2 mm, lag 3.6 mm, used
+edge 5: left, wall end, traveled 1857 mm, speed 832 mm/s, error -13.5 mm, lag 2.8 mm, used
+edge 6: left, wall end, traveled 2463 mm, speed 600 mm/s, error 1.7 mm, lag 2.2 mm, used
+edge 7: right, wall end, traveled 2911 mm, speed 800 mm/s, error -7.5 mm, lag 2.6 mm, not used
+Pillar pass: 5 times (diagonal turns, adjust=1)
+pass 1: out135, left, traveled 425 mm, speed 600 mm/s, 17.3 mm after pillar, changed -10.0 mm
+pass 2: out45, left, traveled 977 mm, speed 600 mm/s, 18.7 mm after pillar, changed -10.0 mm
+pass 3: out45, left, traveled 2367 mm, speed 600 mm/s, 20.4 mm after pillar, changed -10.0 mm
+pass 4: V90, right, traveled 2625 mm, speed 600 mm/s, 7.7 mm after pillar, changed +5.7 mm
+pass 5: out45, right, traveled 2823 mm, speed 800 mm/s, 19.3 mm after pillar, changed +8.2 mm
+Turn pre: 11 times (straight-entry turns, applied=1)
+pre 1: big90, right, traveled 101 mm, speed 800 mm/s, changed -1.6 mm, front edge
+pre 2: in45, left, traveled 255 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 3: in135, right, traveled 693 mm, speed 600 mm/s, changed +9.4 mm, front edge, waited
+pre 4: big180, right, traveled 1093 mm, speed 600 mm/s, changed +6.0 mm, front edge
+pre 5: big90, left, traveled 1384 mm, speed 800 mm/s, changed -0.8 mm, front edge
+pre 6: big90, right, traveled 1535 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 7: big90, left, traveled 1858 mm, speed 800 mm/s, changed -4.8 mm, no front edge
+pre 8: big90, left, traveled 2006 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 9: in45, right, traveled 2248 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 10: in135, left, traveled 2470 mm, speed 600 mm/s, changed +1.7 mm, front edge
+pre 11: big90, right, traveled 2915 mm, speed 800 mm/s, changed +0.0 mm, front edge
+Front align: 2 times, not aligned 1, longest 1500 ms, worst distance 1.5 mm, worst angle 0.1 mm
+#END RESULT
