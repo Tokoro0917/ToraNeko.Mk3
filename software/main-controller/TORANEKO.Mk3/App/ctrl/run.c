@@ -155,7 +155,7 @@ static bool s_pass_found[EVENT_LIST_MAX];            /* 走り始めてから、
 static float s_pass_before_turn_mm[EVENT_LIST_MAX];  /* 柱を通りすぎてから、曲がり始めるまでに進んだ距離 [mm] */
 static float s_pass_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
 static float s_pass_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
-static float s_pass_waited_mm[EVENT_LIST_MAX];       /* 柱を待って、前距離より多く進んだ距離 [mm]（待たなければ 0。wait_for_turn_pillar()） */
+static float s_pass_waited_mm[EVENT_LIST_MAX];       /* 柱に合わせて、前距離を変えた量 [mm]（+ なら長くした。変えなければ 0。run_pre_with_pillar()） */
 
 /* いちばん長かった待ち時間 [µs] */
 uint32_t run_get_longest_wait_us(void)
@@ -451,7 +451,7 @@ static float distance_since_pillar_mm(bool is_left)
 }
 
 /* 斜めから入るターン turn（左なら is_left が true）を曲がり始めるときに呼ぶ。曲がる側の柱を、いちばん新しく通りすぎた位置から、
- * 今までに進んだ距離と、柱を待って多く進んだ距離 waited_mm を記録する（最初の EVENT_LIST_MAX 回まで。ctrl/pillar_pass.c） */
+ * 今までに進んだ距離と、柱に合わせて前距離を変えた量 waited_mm（+ なら長くした）を記録する（最初の EVENT_LIST_MAX 回まで。ctrl/pillar_pass.c） */
 static void record_pillar_pass(run_fast_turn_t turn, bool is_left, float waited_mm)
 {
   if (s_pass_count >= EVENT_LIST_MAX) {
@@ -469,36 +469,85 @@ static void record_pillar_pass(run_fast_turn_t turn, bool is_left, float waited_
   s_pass_count = s_pass_count + 1;
 }
 
-/* 柱を待つか（最短走行では true。ターンの調整では、広いところで柱がないので false。run_fast_start()・run_fast_start_open_area()） */
+/* 斜めから入るターンの前距離を、柱に合わせるか（最短走行では true。ターンの調整では、広いところで柱がないので false。
+ * run_fast_start()・run_fast_start_open_area()） */
 static bool s_pillar_wait = false;
 
-/* 斜めから入るターンの前距離を走り終えたときに呼ぶ。曲がる側（左なら is_left が true）の柱をまだ通りすぎていなければ、
- * 通りすぎてから PILLAR_AFTER_MM 進むまで、速さ speed_mm_s のまま まっすぐ進む（PILLAR_WAIT_MAX_MM まで。
- * config/run_params.h の「斜めから入るターンの、曲がる側の柱を待つ」）。前距離より多く進んだ距離 [mm] を返す（待たなければ 0） */
-static float wait_for_turn_pillar(bool is_left, float speed_mm_s)
+/* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm]
+ * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値） */
+static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
 {
-  if (PILLAR_WAIT_ENABLE != 1 || !s_pillar_wait) {
-    return 0.0f;
+  if (kind == RUN_FAST_TURN_V90) {
+    if (is_left) {
+      return PILLAR_TARGET_V90_LEFT_MM;
+    }
+    return PILLAR_TARGET_V90_RIGHT_MM;
   }
-  if (distance_since_pillar_mm(is_left) < PILLAR_RECENT_MM) {
-    return 0.0f;  /* もう通りすぎている */
+  /* 斜め出 45°（RUN_FAST_TURN_OUT45） */
+  if (is_left) {
+    return PILLAR_TARGET_OUT45_LEFT_MM;
   }
-  float start_mm = odometry_get_distance_mm();
-  int count_at_start = pillar_pass_get_count(is_left);
-  bool found = false;
-  trajectory_start_straight(PILLAR_WAIT_MAX_MM, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
+  return PILLAR_TARGET_OUT45_RIGHT_MM;
+}
+
+/* 斜めから入るターン kind の前距離 pre_mm を、速さ speed_mm_s で、曲がる側（左なら is_left が true）の柱に合わせて走る
+ * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」）。
+ * use_target が true（組 1 の斜め出 45°・V90）なら、柱を通りすぎてから目標の距離（pillar_target_mm()）で終わるように、
+ * 前距離を長くも短くもする。false（組 2・3、斜め出 135°）なら、柱をまだ通りすぎていないときだけ、通りすぎてから
+ * PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
+ *
+ * 流れ：
+ *   1. 前距離の直進を始める。そのとき、決めた前距離で終わる位置（エンコーダの走った距離）を覚えておく
+ *   2. 走っているあいだ、曲がる側で、柱を通りすぎてから PILLAR_RECENT_MM より進んでいないか（＝曲がる柱を通りすぎたか）を見る。
+ *      前のターンのあいだに、もう通りすぎていることもある（斜め出 45° の前の柱は、前の V90 で曲がっているあいだに来る）
+ *   3. 通りすぎていたら、終わりたい位置（通りすぎた位置 ＋ 目標）と、決めた前距離で終わる位置の差だけ、直進の長さを変える
+ *      （短くするのは PILLAR_SHORTEN_MAX_MM、長くするのは PILLAR_WAIT_MAX_MM まで）。1 回だけ
+ *   4. 通りすぎないまま、決めた前距離の終わりに来たら、PILLAR_WAIT_MAX_MM だけ長くして待つ（その中で通りすぎたら 3 をする） */
+static float run_pre_with_pillar(float pre_mm, float speed_mm_s, bool is_left, run_fast_turn_t kind, bool use_target)
+{
+  float target_mm = PILLAR_AFTER_MM;
+  if (use_target) {
+    target_mm = pillar_target_mm(kind, is_left);
+  }
+  /* 1. 直進は「前の動きが終わってから進んでしまった分」を引いて始まるので、エンコーダで数えた終わりの位置は、
+   *    今の位置 ＋ 前距離 − 進んでしまった分 */
+  float planned_goal_mm = pre_mm - trajectory_get_overrun_mm();  /* 直進の長さ（直進の中で数えた距離） */
+  float planned_end_mm = odometry_get_distance_mm() + planned_goal_mm;
+  float added_mm = 0.0f;   /* 直進の長さを、ここまでに変えた量 */
+  bool adjusted = false;   /* 3 をしたか */
+  bool extended = false;   /* 4 をしたか */
+  trajectory_start_straight(pre_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
   /* 着くまで、休まずに柱を見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
-    if (!found && pillar_pass_get_count(is_left) != count_at_start) {
-      found = true;
-      /* 通りすぎた位置から PILLAR_AFTER_MM 先で終わるように、直進の長さを直す。
-       * 直進は start_mm から数えて PILLAR_WAIT_MAX_MM のつもりなので、終わりたい位置（start_mm から数えて）との差だけ足す
-       * （もう過ぎていたら、trajectory_add_distance() がすぐ終わる長さにする） */
-      float end_from_start_mm = latest_pillar_pass_mm(is_left) + PILLAR_AFTER_MM - start_mm;
-      trajectory_add_distance(end_from_start_mm - PILLAR_WAIT_MAX_MM);
+    if (adjusted) {
+      continue;  /* もう合わせた。あとは着くのを待つ */
+    }
+    /* 2・3. 曲がる柱を通りすぎたか */
+    if (distance_since_pillar_mm(is_left) < PILLAR_RECENT_MM) {
+      adjusted = true;
+      float change_mm = latest_pillar_pass_mm(is_left) + target_mm - planned_end_mm;  /* 決めた前距離から変えたい量 */
+      if (!use_target && change_mm < 0.0f) {
+        change_mm = 0.0f;  /* 待つだけのときは、短くしない */
+      }
+      if (change_mm < -PILLAR_SHORTEN_MAX_MM) {
+        change_mm = -PILLAR_SHORTEN_MAX_MM;
+      }
+      if (change_mm > PILLAR_WAIT_MAX_MM) {
+        change_mm = PILLAR_WAIT_MAX_MM;
+      }
+      /* 今までに変えた量（4 で長くした分）を差し引いて、変えたい量にする。trajectory_add_distance() は、本当に変えた量を返す
+       * （もう過ぎていたら、すぐ終わる長さまでしか短くできない） */
+      added_mm = added_mm + trajectory_add_distance(change_mm - added_mm);
+      continue;
+    }
+    /* 4. 通りすぎないまま、終わりの 1mm 手前まで来たら、長くして待つ */
+    float remaining_mm = planned_goal_mm + added_mm - trajectory_get_distance_mm();
+    if (!extended && remaining_mm < 1.0f) {
+      extended = true;
+      added_mm = added_mm + trajectory_add_distance(PILLAR_WAIT_MAX_MM);
     }
   }
-  return odometry_get_distance_mm() - start_mm;
+  return added_mm;
 }
 
 /* 機体が本当にいる位置 [mm]：目標の位置 target_mm から、制御の位置のずれ（目標より遅れている分）を引く（先頭のコメント） */
@@ -1013,7 +1062,7 @@ void run_fast_start(void)
    * ジャイロが 1 秒に約 0.14° 流れた（モード6 No.3。30 秒で 4°）ので、数秒の最短走行でも入れる */
   control_set_heading_auto_reset(true);
   s_open_area = false;
-  s_pillar_wait = true;  /* 斜めから入るターンで、曲がる側の柱を待つ（wait_for_turn_pillar()） */
+  s_pillar_wait = true;  /* 斜めから入るターンの前距離を、曲がる側の柱に合わせる（run_pre_with_pillar()） */
 }
 
 /* ターンの調整（sys/turn_test.c）で、壁のない広いところで走る最短走行を始める。run_fast_start() と同じだが、
@@ -1024,7 +1073,7 @@ void run_fast_start_open_area(bool start_on_diagonal)
 {
   run_fast_start();
   s_open_area = true;
-  s_pillar_wait = false;  /* 広いところには柱がないので、待たない */
+  s_pillar_wait = false;  /* 広いところには柱がないので、合わせない */
   if (start_on_diagonal) {
     control_turn_heading_reference(45.0f);  /* 迷路の北は、置いた向きより 45° 左 */
   }
@@ -1123,7 +1172,7 @@ static float heading_fix_for_turn_deg(void)
  * 速さが足りないときなど）は、最高角速度を k 倍、角加速度を k² 倍にする（k = 速さ ÷ そのターンの速さ）。
  * こうすると、曲がる形はまったく同じで、かかる時間だけが 1/k 倍になるので、前距離・後距離はそのまま使える
  * （KOGUMA の最初のターンと同じ考え方） */
-static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, run_fast_turn_t kind)
+static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, run_fast_turn_t kind, bool use_pillar_target)
 {
   if (failsafe_is_stopped()) {
     return;
@@ -1136,19 +1185,22 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   float pre_mm = turn.pre_mm;
   float post_mm = turn.post_mm;
   control_set_wall_control(false);
-  trajectory_start_straight(pre_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
-  wait_until_done();
+  bool diagonal_entry = kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90;
+  if (diagonal_entry && PILLAR_ADJUST_ENABLE == 1 && s_pillar_wait) {
+    /* 斜めから入るターンは、前距離を曲がる側の柱に合わせて走る（run_pre_with_pillar()）。
+     * 柱に合わせて決めた目標は、組 1 の斜め出 45°・V90 にしかないので、ほかは「まだ通りすぎていなければ待つ」だけにする */
+    bool use_target = use_pillar_target && kind != RUN_FAST_TURN_OUT135;
+    float changed_mm = run_pre_with_pillar(pre_mm, speed_mm_s, is_left, kind, use_target);
+    record_pillar_pass(kind, is_left, changed_mm);
+  } else {
+    trajectory_start_straight(pre_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
+    wait_until_done();
+    if (diagonal_entry) {
+      record_pillar_pass(kind, is_left, 0.0f);  /* 合わせないときも、柱を通りすぎてから曲がり始めるまでは記録する */
+    }
+  }
   if (failsafe_is_stopped()) {
     return;
-  }
-  /* 斜めから入るターンなら、曲がる側の柱をまだ通りすぎていなければ待ち、通りすぎてからここまでに進んだ距離を記録する
-   * （ctrl/pillar_pass.c） */
-  if (kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90) {
-    float waited_mm = wait_for_turn_pillar(is_left, speed_mm_s);
-    record_pillar_pass(kind, is_left, waited_mm);
-    if (failsafe_is_stopped()) {
-      return;
-    }
   }
   /* 曲がる角度を、今の目標の向きの迷路の向きからのずれの分だけ直して、ターンが迷路の向きでちょうど終わるようにする
    * （config/turn_params.h の TURN_HEADING_FIX_LIMIT_DEG。KOGUMA-Mk4 の App/ctrl/run.c の fast_turn() から）。
@@ -1378,7 +1430,9 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
 {
-  fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn);
+  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、組 1 で測った値なので、組 1 のときだけ使う */
+  bool use_pillar_target = s_turn_set == 1;
+  fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn, use_pillar_target);
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで左 90° */
