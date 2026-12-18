@@ -71,6 +71,7 @@
  * ■ 前壁合わせ
  * 止まっているところから発進するとき（U ターンや、止まって計算したあと）、前に壁があれば、
  * 前の壁を使って位置と向きを、合うまで（上限 ALIGN_TIME_MAX_MS）直してから、向きを変える（run_front_align()・ctrl/control.c）。
+ * 前後に動いてよい距離の端で止められて、それ以上直せないときは、上限を待たずにあきらめる（2026-12-18）。
  * U ターンでは、1 回目の 90° のあとにも、前（もとの横）に壁があれば、もう一度合わせる。
  * 行き止まりなら、前の壁で前後と向き、横の壁で左右と向きが直る
  *
@@ -140,7 +141,8 @@ static run_front_detail_t s_front_details[EVENT_LIST_MAX];  /* 1 回ごとの、
 
 /* 前壁合わせの記録（走り始めるたびに 0 に戻す。2026-12-16。run_front_align()） */
 static int s_align_count = 0;                  /* 前壁合わせをした回数 */
-static int s_align_timeout_count = 0;          /* そのうち、ALIGN_TIME_MAX_MS たっても合わずに終わった回数 */
+static int s_align_timeout_count = 0;          /* そのうち、合わずに終わった回数（時間切れと、端で止まってあきらめたもの） */
+static int s_align_limit_count = 0;            /* そのうち、動いてよい距離の端で止まって、あきらめた回数（2026-12-18） */
 static uint32_t s_align_longest_ms = 0;        /* いちばん長くかかった時間 [ms] */
 static float s_align_worst_distance_mm = 0.0f;  /* 終わったときの、前の壁との距離のずれのいちばん大きいもの [mm] */
 static float s_align_worst_angle_mm = 0.0f;     /* 終わったときの、左前と右前の距離の差のずれのいちばん大きいもの [mm] */
@@ -333,6 +335,7 @@ void run_clear_align_record(void)
 {
   s_align_count = 0;
   s_align_timeout_count = 0;
+  s_align_limit_count = 0;
   s_align_longest_ms = 0;
   s_align_worst_distance_mm = 0.0f;
   s_align_worst_angle_mm = 0.0f;
@@ -347,6 +350,11 @@ int run_get_align_count(void)
 int run_get_align_timeout_count(void)
 {
   return s_align_timeout_count;
+}
+
+int run_get_align_limit_count(void)
+{
+  return s_align_limit_count;
 }
 
 uint32_t run_get_align_longest_ms(void)
@@ -890,7 +898,7 @@ static bool is_front_aligned(void)
   return true;
 }
 
-/* 前壁合わせで、合っている状態が続き始めたときの位置（start_distance_mm）と向き（start_angle_deg）から、
+/* 前壁合わせで、ある状態が続き始めたときの位置（start_distance_mm）と向き（start_angle_deg）から、
  * 動いていないか（前後に ALIGN_STILL_MOVE_MM、向きに ALIGN_STILL_ANGLE_DEG より動いていなければ true） */
 static bool has_stayed_still(float start_distance_mm, float start_angle_deg)
 {
@@ -905,59 +913,35 @@ static bool has_stayed_still(float start_distance_mm, float start_angle_deg)
   return true;
 }
 
-/* 前の壁で、位置と向きを、合うまで直す（止まっているときに呼ぶ。2026-12-16 に「0.5 秒で必ず終わる」から変えた）。
- * 流れ：
- *   1. 前壁合わせを始める（目標の速さ・角速度は、割り込みの中で ctrl/control.c が前の壁から決める）
- *   2. 1ms ごとに「合っているか」を見る。合っている状態が、動かないまま ALIGN_STILL_TIME_MS 続いたら終わる
- *      （合っている状態が続き始めたときの位置と向きを覚えておき、そこから動いたら、そこから数え直す）
- *      （ただし、始めてから ALIGN_MIN_TIME_MS たつまでは終わらない）
- *   3. ALIGN_TIME_MAX_MS たっても合わなければ、あきらめて終わる（合わなかった回数を数える）
- * 合ったら true を返す */
-bool run_front_align(void)
-{
-  if (failsafe_is_stopped()) {
-    return false;
-  }
-  control_set_front_align(true);
-  uint32_t start_ms = timebase_get_ms();
-  uint32_t aligned_since_ms = start_ms;  /* 「合っていて止まっている」が続き始めた時刻 */
-  float aligned_since_mm = 0.0f;         /* そのときの走った距離 [mm] */
-  float aligned_since_deg = 0.0f;        /* そのときの向き [deg] */
-  bool was_aligned = false;              /* 1 つ前に見たとき、合っていたか */
-  bool is_done = false;
-  while (true) {
-    if (failsafe_is_stopped()) {
-      break;
-    }
-    uint32_t now_ms = timebase_get_ms();
-    uint32_t elapsed_ms = now_ms - start_ms;
-    if (elapsed_ms >= ALIGN_TIME_MAX_MS) {
-      break;  /* 上限まで続けても合わなかった */
-    }
-    if (is_front_aligned()) {
-      /* 合い始めたとき、または合ったまま動いてしまったときは、今の時刻・位置・向きから数え直す */
-      if (!was_aligned || !has_stayed_still(aligned_since_mm, aligned_since_deg)) {
-        aligned_since_ms = now_ms;
-        aligned_since_mm = odometry_get_distance_mm();
-        aligned_since_deg = imu_get_angle_deg();
-        was_aligned = true;
-      }
-      uint32_t aligned_ms = now_ms - aligned_since_ms;
-      if (elapsed_ms >= ALIGN_MIN_TIME_MS && aligned_ms >= ALIGN_STILL_TIME_MS) {
-        is_done = true;
-        break;
-      }
-    } else {
-      was_aligned = false;
-    }
-    timebase_wait_ms(1);
-  }
-  control_set_front_align(false);
+/* 前壁合わせのあいだの状態（run_front_align()） */
+typedef enum {
+  ALIGN_STATE_MOVING,    /* まだ合っていない（直している途中） */
+  ALIGN_STATE_ALIGNED,   /* 距離も向きも合っている */
+  ALIGN_STATE_AT_LIMIT   /* 向きは合っているが、距離が合わないまま、動いてよい距離の端で止められている（これ以上は直せない） */
+} align_state_t;
 
-  /* 回数と、合わなかった回数・かかった時間・終わったときのずれを覚える（モード7 No.1 の結果に出す） */
+/* 前壁合わせの、今の状態 */
+static align_state_t get_align_state(void)
+{
+  if (is_front_aligned()) {
+    return ALIGN_STATE_ALIGNED;
+  }
+  if (control_is_front_align_at_limit() && fabsf(wall_ctrl_get_front_angle_error()) <= ALIGN_DONE_ANGLE_MM) {
+    return ALIGN_STATE_AT_LIMIT;
+  }
+  return ALIGN_STATE_MOVING;
+}
+
+/* 前壁合わせを 1 回終えたときに、回数・合わなかった回数・かかった時間・終わったときのずれを覚える（モード7 No.1 の結果に出す）。
+ * end_state は終わったときの状態（ALIGN_STATE_MOVING なら、ALIGN_TIME_MAX_MS の時間切れか、フェイルセーフで止まった） */
+static void record_align_result(align_state_t end_state, uint32_t start_ms)
+{
   s_align_count = s_align_count + 1;
-  if (!is_done) {
+  if (end_state != ALIGN_STATE_ALIGNED) {
     s_align_timeout_count = s_align_timeout_count + 1;
+  }
+  if (end_state == ALIGN_STATE_AT_LIMIT) {
+    s_align_limit_count = s_align_limit_count + 1;
   }
   uint32_t used_ms = timebase_get_ms() - start_ms;
   if (used_ms > s_align_longest_ms) {
@@ -971,7 +955,69 @@ bool run_front_align(void)
   if (angle_error_mm > s_align_worst_angle_mm) {
     s_align_worst_angle_mm = angle_error_mm;
   }
-  return is_done;
+}
+
+/* 前の壁で、位置と向きを、合うまで直す（止まっているときに呼ぶ。2026-12-16 に「0.5 秒で必ず終わる」から変えた）。
+ * 流れ：
+ *   1. 前壁合わせを始める（目標の速さ・角速度は、割り込みの中で ctrl/control.c が前の壁から決める）
+ *   2. 1ms ごとに、今の状態（get_align_state()）を見る。
+ *      「合っている」が、動かないまま ALIGN_STILL_TIME_MS 続いたら、合ったとして終わる
+ *      「端で止められている」（向きは合っているが、距離が合わないまま、前後に動いてよい距離の端に来た）が、
+ *      動かないまま ALIGN_LIMIT_GIVE_UP_MS 続いたら、これ以上は直せないので、あきらめて終わる（2026-12-18。
+ *      それまでは、端に来ても ALIGN_TIME_MAX_MS まで待っていた。待っても動けないので、終わったときの位置と向きは同じ）
+ *      （その状態になり始めたときの位置と向きを覚えておき、そこから動いたら、そこから数え直す）
+ *      （ただし、始めてから ALIGN_MIN_TIME_MS たつまでは終わらない）
+ *   3. ALIGN_TIME_MAX_MS たっても終わらなければ、あきらめて終わる（合わなかった回数を数える）
+ * 合ったら true を返す */
+bool run_front_align(void)
+{
+  if (failsafe_is_stopped()) {
+    return false;
+  }
+  control_set_front_align(true);
+  uint32_t start_ms = timebase_get_ms();
+  align_state_t last_state = ALIGN_STATE_MOVING;  /* 1 つ前に見たときの状態 */
+  uint32_t state_since_ms = start_ms;            /* 今の状態が続き始めた時刻 */
+  float state_since_mm = 0.0f;                   /* そのときの走った距離 [mm] */
+  float state_since_deg = 0.0f;                  /* そのときの向き [deg] */
+  align_state_t end_state = ALIGN_STATE_MOVING;  /* 終わったときの状態（MOVING のままなら時間切れ） */
+  while (true) {
+    if (failsafe_is_stopped()) {
+      break;
+    }
+    uint32_t now_ms = timebase_get_ms();
+    uint32_t elapsed_ms = now_ms - start_ms;
+    if (elapsed_ms >= ALIGN_TIME_MAX_MS) {
+      break;  /* 上限まで続けても合わなかった */
+    }
+    align_state_t state = get_align_state();
+    if (state != ALIGN_STATE_MOVING) {
+      /* その状態になり始めたとき、またはその状態のまま動いてしまったときは、今の時刻・位置・向きから数え直す */
+      if (state != last_state || !has_stayed_still(state_since_mm, state_since_deg)) {
+        state_since_ms = now_ms;
+        state_since_mm = odometry_get_distance_mm();
+        state_since_deg = imu_get_angle_deg();
+      }
+      /* その状態が、どれだけ続いたら終わるか（合ったときと、端であきらめるときで違う） */
+      uint32_t need_ms = ALIGN_STILL_TIME_MS;
+      if (state == ALIGN_STATE_AT_LIMIT) {
+        need_ms = ALIGN_LIMIT_GIVE_UP_MS;
+      }
+      uint32_t state_ms = now_ms - state_since_ms;
+      if (elapsed_ms >= ALIGN_MIN_TIME_MS && state_ms >= need_ms) {
+        end_state = state;
+        break;
+      }
+    }
+    last_state = state;
+    timebase_wait_ms(1);
+  }
+  control_set_front_align(false);
+  record_align_result(end_state, start_ms);
+  if (end_state == ALIGN_STATE_ALIGNED) {
+    return true;
+  }
+  return false;
 }
 
 /* 前の壁で、位置と向きを直す（止まっているときに呼ぶ） */

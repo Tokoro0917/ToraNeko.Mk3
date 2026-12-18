@@ -24,6 +24,9 @@ void control_set_front_align(bool on);
 void control_set_open_loop_forward(bool on, float voltage_v);
 bool control_is_running(void);
 
+/* 前壁合わせで、動いてよい距離の端（前へ ALIGN_FORWARD_LIMIT_MM・後ろへ ALIGN_BACKWARD_LIMIT_MM）で止めているか（2026-12-18） */
+bool control_is_front_align_at_limit(void);
+
 /* 制御を始めてからの位置のずれ [mm] と、角度のずれ [deg]（目標の向き − ジャイロの角度）。動作確認用 */
 float control_get_position_error_mm(void);
 float control_get_angle_error_deg(void);

@@ -408,16 +408,17 @@ static void print_pre_list(void)
 }
 
 /* 前壁合わせの回数と、合わずに終わった回数・いちばん長くかかった時間・終わったときのずれのいちばん大きいものを 1 行出す（2026-12-16）。
- * 1 行の形：  Front align: 5 times, not aligned 0, longest 230 ms, worst distance 0.6 mm, worst angle 0.8 mm */
+ * 合わずに終わった回数のうち、動いてよい距離の端で止まってあきらめた回数を、行の終わりに足した（2026-12-18。at limit）。
+ * 1 行の形：  Front align: 5 times, not aligned 1, longest 230 ms, worst distance 0.6 mm, worst angle 0.8 mm, at limit 1 */
 static void print_align_record(void)
 {
   if (run_get_align_count() == 0) {
     return;
   }
   uart_wait_free(RESULT_LINE_LENGTH_MAX);
-  printf("Front align: %d times, not aligned %d, longest %lu ms, worst distance %.1f mm, worst angle %.1f mm\r\n",
+  printf("Front align: %d times, not aligned %d, longest %lu ms, worst distance %.1f mm, worst angle %.1f mm, at limit %d\r\n",
          run_get_align_count(), run_get_align_timeout_count(), run_get_align_longest_ms(),
-         run_get_align_worst_distance_mm(), run_get_align_worst_angle_mm());
+         run_get_align_worst_distance_mm(), run_get_align_worst_angle_mm(), run_get_align_limit_count());
 }
 
 /* 探索で、区画の入口に着いてから次の動きを頼まれるまでの、いちばん長かった時間と、前壁補正の量・壁切れの位置を出す（探索を走らせていれば） */

@@ -83,6 +83,8 @@
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
  * 前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
+ * 目標の速さを 0 にしているあいだは「端で止めている」とし、control_is_front_align_at_limit() で答える
+ * （ctrl/run.c の run_front_align() が、端で止まったまま向きも合っていれば、1.5 秒を待たずにあきらめるのに使う。2026-12-18）。
  * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだは、
  * 左前・右前のセンサから求めた前の壁までの距離 [mm] を入れる（どれも区画のまん中で 42mm）。
  * 斜め（phase 2）のあいだは、左前・右前のセンサの値をそのまま入れる（mm ではない。下の record_log()）。
@@ -137,6 +139,7 @@ static volatile bool s_front_align = false;         /* 前壁合わせをして�
 static volatile float s_align_speed_mm_s = 0.0f;    /* 前壁合わせの目標の速さ（ログ用） */
 static volatile float s_align_omega_deg_s = 0.0f;   /* 前壁合わせの目標の角速度（ログ用） */
 static volatile float s_align_start_mm = 0.0f;      /* 前壁合わせを始めたときの、走った距離 [mm] */
+static volatile bool s_align_at_limit = false;      /* 前壁合わせで、動いてよい距離の端で止めているか（limit_align_distance()） */
 static volatile float s_wall_error = 0.0f;          /* 横の壁からのずれ（ゆれを減らしたもの。ログ用） */
 static volatile float s_wall_error_rate = 0.0f;     /* ずれの変わる速さ [1/s] */
 static volatile float s_wall_omega_deg_s = 0.0f;    /* 補正で曲げた角速度（ログ用） */
@@ -311,7 +314,14 @@ void control_set_front_align(bool on)
   s_align_start_mm = odometry_get_distance_mm();
   s_align_speed_mm_s = 0.0f;   /* 止まっているところから、少しずつ目標を上げる（update_align_target()） */
   s_align_omega_deg_s = 0.0f;
+  s_align_at_limit = false;
   s_front_align = on;
+}
+
+/* 前壁合わせで、動いてよい距離の端で止めているか（その先へ動きたいのに、目標の速さを 0 にしているか）。ctrl/run.c が使う */
+bool control_is_front_align_at_limit(void)
+{
+  return s_align_at_limit;
 }
 
 /* value を -limit〜limit の中にする */
@@ -359,7 +369,14 @@ static void update_align_target(void)
   float speed_mm_s = -wall_ctrl_get_front_distance_error() * ALIGN_SPEED_GAIN;
   float omega_deg_s = wall_ctrl_get_front_angle_error() * ALIGN_OMEGA_GAIN;
   speed_mm_s = limit_value(speed_mm_s, ALIGN_SPEED_LIMIT_MM_S);
-  speed_mm_s = limit_align_distance(speed_mm_s);
+  /* 端で止めたか：動きたい速さがあるのに、limit_align_distance() で 0 にされたら、端で止めている */
+  float limited_mm_s = limit_align_distance(speed_mm_s);
+  if (speed_mm_s != 0.0f && limited_mm_s == 0.0f) {
+    s_align_at_limit = true;
+  } else {
+    s_align_at_limit = false;
+  }
+  speed_mm_s = limited_mm_s;
   omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
   s_align_speed_mm_s = move_toward(s_align_speed_mm_s, speed_mm_s, ALIGN_ACCEL_MM_S2 * CTRL_PERIOD_S);
   s_align_omega_deg_s = move_toward(s_align_omega_deg_s, omega_deg_s, ALIGN_ALPHA_DEG_S2 * CTRL_PERIOD_S);
