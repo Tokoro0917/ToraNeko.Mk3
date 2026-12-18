@@ -77,7 +77,7 @@
  * 2026-11-02 に、センサを付け直してから、3 枚とも壁ありの区画のまん中で、センサ値の記録（モード5 No.2）で 1 秒の平均を測った値
  * （左前 3333.7、右前 3391.8。付け直す前は 3244・3240）。
  * 2026-11-21 の大会の会場で、作者が 3289・3304 に直した（ビルドし直した）。
- * 2026-12-15 から、会場では、区画の中心に置いて測った値を目標にできる（モード7 No.5。下の front_reference_left()。2026-12-16 から、そのときは倍率で割らないそのままの値で比べる）。
+ * 2026-12-15 から、会場では、区画の中心に置いて測った値を目標にできる（モード7 No.4。下の front_reference_left()。2026-12-16 から、そのときは倍率で割らないそのままの値で比べる）。
  * ここの値は、会場で測っていないときに使う、家の迷路の値 */
 #define FRONT_LEFT_REFERENCE  WALL_HOME_CENTER_FRONT_LEFT   /* 3289（ctrl/wall_ctrl.h） */
 #define FRONT_RIGHT_REFERENCE WALL_HOME_CENTER_FRONT_RIGHT  /* 3304 */
@@ -178,7 +178,7 @@ static float wall_reference_right(void)
 }
 
 /* 前壁合わせの目標（wall_ctrl.h の front_reference_t）。会場で測った値（そのままの値）。横の壁の目標と同じく、
- * メインの処理（モード7 No.5、電源を入れたとき）で書き、制御周期の割り込みでも読むので volatile にする */
+ * メインの処理（モード7 No.4、電源を入れたとき）で書き、制御周期の割り込みでも読むので volatile にする */
 static volatile bool s_front_reference_is_set = false;
 static volatile float s_front_reference_left_raw = 0.0f;
 static volatile float s_front_reference_right_raw = 0.0f;
@@ -202,7 +202,7 @@ front_reference_t wall_ctrl_get_front_reference(void)
 }
 
 /* 前壁合わせで使う、目標の値と今の値（左前・右前）。
- * 会場で測った目標（モード7 No.5）があるときは、目標も今の値も、倍率で割らない「そのままの値」で比べる。
+ * 会場で測った目標（モード7 No.4）があるときは、目標も今の値も、倍率で割らない「そのままの値」で比べる。
  * 同じ会場・同じ機体で測った値どうしなので、倍率で直す必要がないため。
  * 2026-12-16 まではどちらも倍率で割っていたが、倍率合わせ（モード7 No.2）は区画のまん中より遠いところの値で倍率を決めるので、
  * 前の壁に近いまん中の値では合わないことがある。家で右前の倍率が 0.9332 になっていたとき、目標 3332 ÷ 0.9332 = 3570 が
@@ -590,7 +590,7 @@ int wall_ctrl_get_diag_used(void)
 /* 左前のセンサで見た、前の壁が目標より近い分 [mm]（+ なら近すぎる）。
  * 2026-12-16 から、センサの値ではなく距離 [mm] で比べる（KOGUMA の Align_Use_mm と同じ）。区画のまん中あたりでは、
  * 前のセンサの値は 1mm に約 20 しか変わらない（ctrl/wall_dist.c の表の 40〜46mm）ので、値の差のままだと直す力が弱かった。
- * 目標の値も同じ表で距離に直してから引くので、会場で測った目標（モード7 No.5）の位置で、ずれは 0 になる */
+ * 目標の値も同じ表で距離に直してから引くので、会場で測った目標（モード7 No.4）の位置で、ずれは 0 になる */
 static float front_left_error_mm(void)
 {
   int32_t reference_value = front_reference_left();  /* 表は整数の値で引くので、小数は切り捨てる */
