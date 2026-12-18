@@ -338,7 +338,8 @@ static const char *fast_turn_name(run_fast_turn_t turn)
 }
 
 /* 斜めから入るターンの、曲がる側の柱を通りすぎてから曲がり始めるまでの距離を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/pillar_pass.c）。
- * 1 行の形：  pass 1: V90, right, traveled 2014 mm, speed 600 mm/s, 11.6 mm after pillar
+ * 1 行の形：  pass 1: V90, right, traveled 2014 mm, speed 600 mm/s, 11.6 mm after pillar, waited 0.0 mm
+ * （waited は、柱を待って前距離より多く進んだ距離。ctrl/run.c の wait_for_turn_pillar()）。
  * 走り始めてから、曲がる側で柱を 1 回も見つけていなければ「no pillar」 */
 static void print_pass_list(void)
 {
@@ -347,7 +348,7 @@ static void print_pass_list(void)
     return;
   }
   uart_wait_free(RESULT_LINE_LENGTH_MAX);
-  printf("Pillar pass: %d times (diagonal turns, measure only)\r\n", count);
+  printf("Pillar pass: %d times (diagonal turns, wait=%d)\r\n", count, PILLAR_WAIT_ENABLE);
   for (int i = 0; i < count; i++) {
     const char *side = "right";
     if (run_get_pass_is_left(i)) {
@@ -355,9 +356,9 @@ static void print_pass_list(void)
     }
     uart_wait_free(RESULT_LINE_LENGTH_MAX);
     if (run_get_pass_found(i)) {
-      printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, %.1f mm after pillar\r\n", i + 1,
+      printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, %.1f mm after pillar, waited %.1f mm\r\n", i + 1,
              fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i),
-             run_get_pass_before_turn_mm(i));
+             run_get_pass_before_turn_mm(i), run_get_pass_waited_mm(i));
     } else {
       printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, no pillar\r\n", i + 1,
              fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i));

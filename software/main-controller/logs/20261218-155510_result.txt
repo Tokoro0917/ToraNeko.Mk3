@@ -1,0 +1,12 @@
+#BEGIN RESULT
+Wall edge: 1 times (search applied=1, shortest applied=1)
+edge 1: left, wall end, traveled 1059 mm, speed 854 mm/s, error 0.9 mm, lag 5.2 mm, used
+Pillar pass: 6 times (diagonal turns, measure only)
+pass 1: V90, left, traveled 207 mm, speed 600 mm/s, 4.7 mm after pillar
+pass 2: out45, right, traveled 335 mm, speed 600 mm/s, 24.7 mm after pillar
+pass 3: V90, right, traveled 597 mm, speed 600 mm/s, 286.7 mm after pillar
+pass 4: out45, left, traveled 724 mm, speed 600 mm/s, 14.2 mm after pillar
+pass 5: out45, left, traveled 1757 mm, speed 600 mm/s, 18.1 mm after pillar
+pass 6: V90, right, traveled 2011 mm, speed 600 mm/s, 63.0 mm after pillar
+Failsafe: much slower than target (hit something)
+#END RESULT

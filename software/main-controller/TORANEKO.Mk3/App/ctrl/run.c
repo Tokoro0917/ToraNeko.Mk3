@@ -155,6 +155,7 @@ static bool s_pass_found[EVENT_LIST_MAX];            /* 走り始めてから、
 static float s_pass_before_turn_mm[EVENT_LIST_MAX];  /* 柱を通りすぎてから、曲がり始めるまでに進んだ距離 [mm] */
 static float s_pass_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
 static float s_pass_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
+static float s_pass_waited_mm[EVENT_LIST_MAX];       /* 柱を待って、前距離より多く進んだ距離 [mm]（待たなければ 0。wait_for_turn_pillar()） */
 
 /* いちばん長かった待ち時間 [µs] */
 uint32_t run_get_longest_wait_us(void)
@@ -421,30 +422,83 @@ float run_get_pass_speed_mm_s(int index)
   return s_pass_speed_mm_s[index];
 }
 
-/* 斜めから入るターン turn（左なら is_left が true）を曲がり始めるときに呼ぶ。曲がる側の柱を、いちばん新しく通りすぎた位置から、
- * 今までに進んだ距離を記録する（最初の EVENT_LIST_MAX 回まで。ctrl/pillar_pass.c） */
-static void record_pillar_pass(run_fast_turn_t turn, bool is_left)
+float run_get_pass_waited_mm(int index)
 {
-  if (s_pass_count >= EVENT_LIST_MAX) {
-    s_pass_count = s_pass_count + 1;
-    return;
-  }
-  /* 記録は割り込みが書くので、読んでいるあいだに書き換わっていないかを、数を読み直して確かめる
-   * （書き換わっていたら、もう一度読む。ctrl/pillar_pass.c の先頭のコメント） */
+  return s_pass_waited_mm[index];
+}
+
+/* is_left 側（左なら true）で、いちばん新しく柱を通りすぎた位置（走った距離） [mm]。
+ * 記録は割り込みが書くので、読んでいるあいだに書き換わっていないかを、数を読み直して確かめる
+ * （書き換わっていたら、もう一度読む。ctrl/pillar_pass.c の先頭のコメント） */
+static float latest_pillar_pass_mm(bool is_left)
+{
   int count = pillar_pass_get_count(is_left);
   float pass_mm = pillar_pass_get_distance_mm(is_left);
   while (pillar_pass_get_count(is_left) != count) {
     count = pillar_pass_get_count(is_left);
     pass_mm = pillar_pass_get_distance_mm(is_left);
   }
+  return pass_mm;
+}
+
+/* is_left 側で、いちばん新しく柱を通りすぎてから、今までに進んだ距離 [mm]。走り始めてから 1 回も見つけていなければ、とても大きい値 */
+static float distance_since_pillar_mm(bool is_left)
+{
+  if (pillar_pass_get_count(is_left) == 0) {
+    return 100000.0f;
+  }
+  return odometry_get_distance_mm() - latest_pillar_pass_mm(is_left);
+}
+
+/* 斜めから入るターン turn（左なら is_left が true）を曲がり始めるときに呼ぶ。曲がる側の柱を、いちばん新しく通りすぎた位置から、
+ * 今までに進んだ距離と、柱を待って多く進んだ距離 waited_mm を記録する（最初の EVENT_LIST_MAX 回まで。ctrl/pillar_pass.c） */
+static void record_pillar_pass(run_fast_turn_t turn, bool is_left, float waited_mm)
+{
+  if (s_pass_count >= EVENT_LIST_MAX) {
+    s_pass_count = s_pass_count + 1;
+    return;
+  }
   float now_mm = odometry_get_distance_mm();
   s_pass_turn[s_pass_count] = turn;
   s_pass_is_left[s_pass_count] = is_left;
-  s_pass_found[s_pass_count] = count > 0;
-  s_pass_before_turn_mm[s_pass_count] = now_mm - pass_mm;
+  s_pass_found[s_pass_count] = pillar_pass_get_count(is_left) > 0;
+  s_pass_before_turn_mm[s_pass_count] = now_mm - latest_pillar_pass_mm(is_left);
   s_pass_traveled_mm[s_pass_count] = now_mm - s_search_start_mm;
   s_pass_speed_mm_s[s_pass_count] = trajectory_get_speed_mm_s();
+  s_pass_waited_mm[s_pass_count] = waited_mm;
   s_pass_count = s_pass_count + 1;
+}
+
+/* 柱を待つか（最短走行では true。ターンの調整では、広いところで柱がないので false。run_fast_start()・run_fast_start_open_area()） */
+static bool s_pillar_wait = false;
+
+/* 斜めから入るターンの前距離を走り終えたときに呼ぶ。曲がる側（左なら is_left が true）の柱をまだ通りすぎていなければ、
+ * 通りすぎてから PILLAR_AFTER_MM 進むまで、速さ speed_mm_s のまま まっすぐ進む（PILLAR_WAIT_MAX_MM まで。
+ * config/run_params.h の「斜めから入るターンの、曲がる側の柱を待つ」）。前距離より多く進んだ距離 [mm] を返す（待たなければ 0） */
+static float wait_for_turn_pillar(bool is_left, float speed_mm_s)
+{
+  if (PILLAR_WAIT_ENABLE != 1 || !s_pillar_wait) {
+    return 0.0f;
+  }
+  if (distance_since_pillar_mm(is_left) < PILLAR_RECENT_MM) {
+    return 0.0f;  /* もう通りすぎている */
+  }
+  float start_mm = odometry_get_distance_mm();
+  int count_at_start = pillar_pass_get_count(is_left);
+  bool found = false;
+  trajectory_start_straight(PILLAR_WAIT_MAX_MM, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
+  /* 着くまで、休まずに柱を見る（休まずに待つ理由は wait_until_done() と同じ） */
+  while (!trajectory_is_done() && !failsafe_is_stopped()) {
+    if (!found && pillar_pass_get_count(is_left) != count_at_start) {
+      found = true;
+      /* 通りすぎた位置から PILLAR_AFTER_MM 先で終わるように、直進の長さを直す。
+       * 直進は start_mm から数えて PILLAR_WAIT_MAX_MM のつもりなので、終わりたい位置（start_mm から数えて）との差だけ足す
+       * （もう過ぎていたら、trajectory_add_distance() がすぐ終わる長さにする） */
+      float end_from_start_mm = latest_pillar_pass_mm(is_left) + PILLAR_AFTER_MM - start_mm;
+      trajectory_add_distance(end_from_start_mm - PILLAR_WAIT_MAX_MM);
+    }
+  }
+  return odometry_get_distance_mm() - start_mm;
 }
 
 /* 機体が本当にいる位置 [mm]：目標の位置 target_mm から、制御の位置のずれ（目標より遅れている分）を引く（先頭のコメント） */
@@ -959,6 +1013,7 @@ void run_fast_start(void)
    * ジャイロが 1 秒に約 0.14° 流れた（モード6 No.3。30 秒で 4°）ので、数秒の最短走行でも入れる */
   control_set_heading_auto_reset(true);
   s_open_area = false;
+  s_pillar_wait = true;  /* 斜めから入るターンで、曲がる側の柱を待つ（wait_for_turn_pillar()） */
 }
 
 /* ターンの調整（sys/turn_test.c）で、壁のない広いところで走る最短走行を始める。run_fast_start() と同じだが、
@@ -969,6 +1024,7 @@ void run_fast_start_open_area(bool start_on_diagonal)
 {
   run_fast_start();
   s_open_area = true;
+  s_pillar_wait = false;  /* 広いところには柱がないので、待たない */
   if (start_on_diagonal) {
     control_turn_heading_reference(45.0f);  /* 迷路の北は、置いた向きより 45° 左 */
   }
@@ -1085,14 +1141,19 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (failsafe_is_stopped()) {
     return;
   }
+  /* 斜めから入るターンなら、曲がる側の柱をまだ通りすぎていなければ待ち、通りすぎてからここまでに進んだ距離を記録する
+   * （ctrl/pillar_pass.c） */
+  if (kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90) {
+    float waited_mm = wait_for_turn_pillar(is_left, speed_mm_s);
+    record_pillar_pass(kind, is_left, waited_mm);
+    if (failsafe_is_stopped()) {
+      return;
+    }
+  }
   /* 曲がる角度を、今の目標の向きの迷路の向きからのずれの分だけ直して、ターンが迷路の向きでちょうど終わるようにする
    * （config/turn_params.h の TURN_HEADING_FIX_LIMIT_DEG。KOGUMA-Mk4 の App/ctrl/run.c の fast_turn() から）。
    * たとえば左を向いて（+1.5°）いて左に 90° 曲がるときは、88.5° だけ曲がる */
   float heading_fix_deg = heading_fix_for_turn_deg();
-  /* 斜めから入るターンなら、曲がる側の柱を通りすぎてから、ここまでに進んだ距離を記録する（ctrl/pillar_pass.c。今は測るだけ） */
-  if (kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90) {
-    record_pillar_pass(kind, is_left);
-  }
   trajectory_start_slalom(angle_deg - heading_fix_deg, speed_mm_s, turn.omega_deg_s * ratio, turn.alpha_deg_s2 * ratio * ratio);
   wait_until_done();
   if (failsafe_is_stopped()) {

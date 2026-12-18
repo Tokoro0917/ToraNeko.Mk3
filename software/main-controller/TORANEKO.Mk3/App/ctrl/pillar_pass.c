@@ -1,6 +1,6 @@
 /*
  * pillar_pass.c
- * 横のセンサで、柱の横を通りすぎたところ（値が PASS_THRESHOLD を下回ったところ）の位置を覚える（2026-12-18）。
+ * 横のセンサで、柱の横を通りすぎたところ（値がしきい値を下回ったところ）の位置を覚える（2026-12-18）。
  * 斜めから入るターン（斜め出 45°・135°、V90）で、曲がる側の柱を通りすぎてから何 mm で曲がり始めたかを測るのに使う（ctrl/run.c）。
  * KOGUMA の Motor_Wallcut_ST_NANAME() と同じ考え方（曲がる側の横センサが、決めた値を下回るのを見る）。
  *
@@ -12,9 +12,9 @@
  * 柱を見てから曲がれば、前のずれに左右されない。まずは測るだけにして、値がそろっていたら、前距離を直すのに使う。
  *
  * ■ 流れ（pillar_pass_update() を制御周期ごとに呼ぶ。ctrl/control.c）
- *   1. 左右それぞれ、1 つ前の値が PASS_THRESHOLD 以上で、今の値が PASS_THRESHOLD より下なら、通りすぎたとする
- *   2. 通りすぎた位置は、1 つ前と今の位置を直線でつないで、ちょうど PASS_THRESHOLD になるところにする
- *   3. 一度見つけたら、値が PASS_REARM_VALUE より上がるまで、次を見つけない（1 つの柱で 2 回見つけないように）
+ *   1. 左右それぞれ、1 つ前の値がしきい値（PASS_THRESHOLD_*）以上で、今の値がしきい値より下なら、通りすぎたとする
+ *   2. 通りすぎた位置は、1 つ前と今の位置を直線でつないで、ちょうどしきい値になるところにする
+ *   3. 一度見つけたら、値が PASS_REARM_* より上がるまで、次を見つけない（1 つの柱で 2 回見つけないように）
  * ターンのあいだも止めずに見る（斜め出 45° の前の柱は、前の V90 で曲がっているあいだに通りすぎることがあるため）。
  *
  * ■ 割り込みと、メインの処理
@@ -24,10 +24,15 @@
  */
 #include "ctrl/pillar_pass.h"
 
-/* ---- 値（2026-12-18。logs/20261218-152626 の、斜めのターンの前の横センサの値を見て決めた。
- *      曲がる側の柱の山は 1023〜2457、柱を通りすぎたあとは 100〜400） ---- */
-#define PASS_THRESHOLD    700  /* これより下がったら、柱を通りすぎたとする */
-#define PASS_REARM_VALUE  800  /* 見つけたあと、これより上がったら、次を見つけられるようにする */
+/* ---- 値（2026-12-18。logs/20261218-152626・1551〜1555 の、斜めのターンの前の横センサの値を見て決めた） ----
+ * 左：曲がる側の柱の山は 1600〜2457。何もないときは 160〜600
+ * 右：曲がる側の柱の山は 773〜2116（斜めの直進のあとの V90 の前では 773〜836 と低い）。何もないときは 90〜400。
+ *     はじめは左と同じ 700・800 にしていたが、山が 773 のときに次を見つけられるようにならず、見落とした
+ *     （logs/20261218-155207・155510 の pass 3）。右のセンサは、縦横の壁でも左の 6 割くらいの値なので、低くした */
+#define PASS_THRESHOLD_LEFT    700  /* 左がこれより下がったら、柱を通りすぎたとする */
+#define PASS_REARM_LEFT        800  /* 左で見つけたあと、これより上がったら、次を見つけられるようにする */
+#define PASS_THRESHOLD_RIGHT   450  /* 右の、同じ値 */
+#define PASS_REARM_RIGHT       550
 
 /* 片側（左か右）の記録 */
 typedef struct {
@@ -52,22 +57,23 @@ static void reset_side(pass_side_t *side)
   side->pass_distance_mm = 0.0f;
 }
 
-/* 片側に、今の値 value（走った距離 distance_mm）を渡す。通りすぎたら記録する（先頭のコメントの流れ） */
-static void process_side(pass_side_t *side, int32_t value, float distance_mm)
+/* 片側に、今の値 value（走った距離 distance_mm）を渡す。通りすぎたら記録する（先頭のコメントの流れ）。
+ * threshold はしきい値、rearm_value は次を見つけられるようにする値 */
+static void process_side(pass_side_t *side, int32_t value, float distance_mm, int32_t threshold, int32_t rearm_value)
 {
   if (side->has_last) {
     /* 1・2. 通りすぎたか */
-    bool crossed = side->last_value >= PASS_THRESHOLD && value < PASS_THRESHOLD;
+    bool crossed = side->last_value >= threshold && value < threshold;
     if (side->armed && crossed) {
-      float above = side->last_value - PASS_THRESHOLD;  /* 1 つ前の値が、PASS_THRESHOLD よりどれだけ上か */
-      float drop = side->last_value - value;            /* 1 つ前から今までに、どれだけ下がったか */
-      float ratio = above / drop;                       /* 前の点から、どれだけ先で PASS_THRESHOLD を切ったか（0〜1） */
+      float above = side->last_value - threshold;  /* 1 つ前の値が、しきい値よりどれだけ上か */
+      float drop = side->last_value - value;       /* 1 つ前から今までに、どれだけ下がったか */
+      float ratio = above / drop;                  /* 前の点から、どれだけ先でしきい値を切ったか（0〜1） */
       side->pass_distance_mm = side->last_distance_mm + ratio * (distance_mm - side->last_distance_mm);
       side->count = side->count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい記録とみなす） */
       side->armed = false;
     }
     /* 3. 次を見つけられるようにする */
-    if (!side->armed && value > PASS_REARM_VALUE) {
+    if (!side->armed && value > rearm_value) {
       side->armed = true;
     }
   }
@@ -86,8 +92,8 @@ void pillar_pass_reset(void)
 /* 制御周期ごとに呼ぶ。distance_mm は今の走った距離（エンコーダ）、left_value・right_value は左右の横のセンサの値 */
 void pillar_pass_update(float distance_mm, int32_t left_value, int32_t right_value)
 {
-  process_side(&s_left, left_value, distance_mm);
-  process_side(&s_right, right_value, distance_mm);
+  process_side(&s_left, left_value, distance_mm, PASS_THRESHOLD_LEFT, PASS_REARM_LEFT);
+  process_side(&s_right, right_value, distance_mm, PASS_THRESHOLD_RIGHT, PASS_REARM_RIGHT);
 }
 
 /* is_left が true なら左、false なら右の記録 */
