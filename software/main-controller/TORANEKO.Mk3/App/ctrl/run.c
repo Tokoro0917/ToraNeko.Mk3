@@ -45,6 +45,9 @@
  *            直前の直進、または区画のまん中で終わるターンの後距離から、見張りを続けて、前距離の長さを直す
  *            （config/run_params.h の TURN_EDGE_*）
  * いちばん近い境目からのずれが WALL_EDGE_WINDOW_MM より大きければ、読み違いとして使わない。
+ * 最短走行では、ターン（スラローム）が終わってすぐに見つけた端も、読み違いとして使わない（edge_untrusted_after_turn()。
+ * 縦横の直進と、正面から入るターンの前距離の両方。config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM）。
+ * 探索の 1 区画の直進では見ない（ターンのすぐあとの読み違いは、境目から 34〜46mm ずれて見えるので、WALL_EDGE_WINDOW_MM で落ちる）
  * 直したら、そのぶん「思っている位置」もずらす（1 本の直進で 2 つ目からは、直したあとの位置で比べる。2026-11-04 に直した。
  * 前は、1 つ目で直した分を差し引かずに 2 つ目でまた直していた）。同じ境目を左右で見つけたら、2 つ目はずれの半分だけ直し、
  * 2 つの平均にする（機体が横にずれたり、向きがずれたりすると、左右で見える位置が逆向きにずれるので、平均で打ち消す。
@@ -792,6 +795,26 @@ static bool use_found_edge(bool is_left, int enable, bool skip_start_cell)
   return used;
 }
 
+/* 見つけた端（new_edge_found() のあと）が、ターン（スラローム）が終わってすぐの、信用できない端なら true
+ * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM）。最短走行の縦横の直進（run_fast_straight()）と、
+ * 正面から入るターンの前距離（use_edge_in_pre()）の両方で使う。
+ * 曲がっているあいだは、壁切れの計算（ctrl/side_edge.c）が値を捨てるので、曲がっているあいだから下がり始めていた値は、
+ * 下がっている途中を山とみなしてしまい、端の位置がずれる（12-18 の最短走行で、−12〜−17mm の端が出ていた）。
+ * ただし、壁の終わりで、山が TURN_EDGE_AFTER_TURN_PEAK_* 以上なら、下がり始める前から見ているので、信用する（false） */
+static bool edge_untrusted_after_turn(bool is_left)
+{
+  int32_t trust_peak = TURN_EDGE_AFTER_TURN_PEAK_RIGHT;
+  if (is_left) {
+    trust_peak = TURN_EDGE_AFTER_TURN_PEAK_LEFT;
+  }
+  bool just_after_turn = s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM;
+  bool peak_seen = !s_found_is_pillar && s_found_peak_value >= trust_peak;
+  if (just_after_turn && !peak_seen) {
+    return true;
+  }
+  return false;
+}
+
 /* 探索で 1 区画まっすぐ進む（走っている → 次の区画の入口の辺へ）。進むあいだ、壁切れを探す（先頭のコメント）。
  * 使うのは 1 区画で 1 回だけ（左右どちらか先に見つかったほう） */
 static void go_straight_one_cell(void)
@@ -1253,6 +1276,18 @@ void run_fast_open_straight(float distance_mm, float max_speed_mm_s, float end_s
   control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
 }
 
+/* 縦横の直進のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う。
+ * ターンが終わってすぐの、信用できない端（edge_untrusted_after_turn()）なら、記録だけして使わない（not used と出る）。
+ * skip_start_cell は use_found_edge() と同じ */
+static void use_edge_in_straight(bool is_left, bool skip_start_cell)
+{
+  if (edge_untrusted_after_turn(is_left)) {
+    record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
+    return;
+  }
+  use_found_edge(is_left, FAST_WALL_EDGE_ENABLE, skip_start_cell);
+}
+
 /* distance_mm まっすぐ進む。max_speed_mm_s まで速くしてから、end_speed_mm_s（次のターンの速さ）まで遅くして戻る。
  * 横の壁に沿って走る補正を入れる。進むあいだ、壁切れを探す（先頭のコメントの「■ 壁切れ」）。
  * start_in_cell_mm は、直進を始める位置が、うしろの区画の境目から何 mm 先か（区画のまん中なら 45、境目なら 0。
@@ -1273,10 +1308,10 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
   /* 着くまで、休まずに端を見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
     if (new_edge_found(true)) {
-      use_found_edge(true, FAST_WALL_EDGE_ENABLE, from_start_cell);
+      use_edge_in_straight(true, from_start_cell);
     }
     if (new_edge_found(false)) {
-      use_found_edge(false, FAST_WALL_EDGE_ENABLE, from_start_cell);
+      use_edge_in_straight(false, from_start_cell);
     }
   }
   /* 次が正面から入るターンなら、その前距離で、この見張りの続きを見る（run_pre_with_edges()） */
@@ -1345,17 +1380,11 @@ static void record_turn_pre(run_fast_turn_t turn, bool is_left, float changed_mm
 static bool use_edge_in_pre(bool is_left, int front_cell)
 {
   /* ターンが終わってすぐの端は、山の高さがわからないまま見つけたものなので、記録だけして使わない
-   * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM）。
+   * （edge_untrusted_after_turn()。縦横の直進と同じ判定）。
    * ただし、ターンが終わったときにまだ壁の高い値が見えていた（山が TURN_EDGE_AFTER_TURN_PEAK_* 以上）なら、
    * 下がり始める前から見ているので、ふつうの端と同じように使う（2026-12-18。斜め入り 135° の前の、左の壁の終わり） */
-  int32_t trust_peak = TURN_EDGE_AFTER_TURN_PEAK_RIGHT;
-  if (is_left) {
-    trust_peak = TURN_EDGE_AFTER_TURN_PEAK_LEFT;
-  }
-  bool just_after_turn = s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM;
-  bool peak_seen = !s_found_is_pillar && s_found_peak_value >= trust_peak;
   int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
-  if (just_after_turn && !peak_seen) {
+  if (edge_untrusted_after_turn(is_left)) {
     s_last_edge_changed_mm = 0.0f;
     record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
     /* 位置は信用できないので直さないが、曲がる区画の前の境目の端をもう通りすぎたことは確か。
@@ -1528,7 +1557,8 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (failsafe_is_stopped()) {
     return;
   }
-  /* ターンが終わった位置を覚える（終わってから、もう進んでしまった分を引く。run_pre_with_edges() で、すぐあとの端を使わないため） */
+  /* ターンが終わった位置を覚える（終わってから、もう進んでしまった分を引く。前距離と縦横の直進で、すぐあとの端を使わないため。
+   * edge_untrusted_after_turn()） */
   s_turn_end_mm = odometry_get_distance_mm() - trajectory_get_overrun_mm();
   /* 区画のまん中で終わるターンは、後距離のあいだから壁切れの見張りを始める。次が正面から入るターンなら、
    * その前距離で続きを見る（ターンが続くとき。run_pre_with_edges()）。後距離を始める位置は、区画のまん中の post_mm 手前 */
