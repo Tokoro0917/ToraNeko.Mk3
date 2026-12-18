@@ -1,0 +1,25 @@
+#BEGIN RESULT
+Wall edge: 4 times (search applied=1, shortest applied=1)
+edge 1: right, wall end, traveled 905 mm, speed 800 mm/s, error -5.9 mm, lag 5.7 mm, used
+edge 2: left, wall end, traveled 1060 mm, speed 854 mm/s, error 0.0 mm, lag 6.3 mm, used
+edge 3: left, wall end, traveled 1841 mm, speed 600 mm/s, error -5.5 mm, lag 4.7 mm, not used
+edge 4: left, wall end, traveled 2297 mm, speed 800 mm/s, error -12.2 mm, lag 7.6 mm, not used
+Pillar pass: 7 times (diagonal turns, adjust=1)
+pass 1: V90, left, traveled 207 mm, speed 600 mm/s, 5.3 mm after pillar, changed +0.3 mm
+pass 2: out45, right, traveled 333 mm, speed 600 mm/s, 19.2 mm after pillar, changed -0.4 mm
+pass 3: V90, right, traveled 597 mm, speed 600 mm/s, 9.6 mm after pillar, changed +0.5 mm
+pass 4: out45, left, traveled 724 mm, speed 600 mm/s, 15.1 mm after pillar, changed +0.7 mm
+pass 5: out45, left, traveled 1750 mm, speed 600 mm/s, 15.1 mm after pillar, changed -6.9 mm
+pass 6: V90, right, traveled 2007 mm, speed 600 mm/s, 9.6 mm after pillar, changed +6.2 mm
+pass 7: out45, right, traveled 2211 mm, speed 800 mm/s, 214.2 mm after pillar, changed +15.0 mm
+Turn pre: 8 times (straight-entry turns, applied=0)
+pre 1: in45, right, traveled 99 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 2: in45, right, traveled 422 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 3: big90, right, traveled 905 mm, speed 800 mm/s, changed +0.0 mm, front edge
+pre 4: big90, left, traveled 1235 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 5: big90, left, traveled 1389 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 6: in45, right, traveled 1630 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 7: in135, left, traveled 1852 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 8: big90, right, traveled 2301 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+Front align: 1 times, not aligned 1, longest 1500 ms, worst distance 4.8 mm, worst angle 0.2 mm
+#END RESULT
