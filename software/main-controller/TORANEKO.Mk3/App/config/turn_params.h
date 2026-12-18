@@ -160,8 +160,9 @@
  * そのあと 3 本走らせたら、3 本とも左（内側）に 3mm、前後は合っていた（logs/20261218-151350_*・151621_*・151647_*）。
  * 3 本とも、曲がり始めで機体が目標より 5.2〜5.4mm 遅れていた（家で合わせた 12-15 のモード3 では 2mm くらい。
  * 直す前の 1 本〈150221〉は 0mm だった）。毎回同じ遅れなので、この遅れのまま合うように、外側へ 3mm 戻した：
- * 前距離 +3×√2 = +4.2mm（止まる位置が外側へ 3mm・後ろへ 3mm）、後距離 +3mm（後ろへ動いた分を戻す）。0.0 / 3.1 → 4.2 / 6.1 */
-#define IN135_PRE_ADJUST_MM   4.2f
+ * 前距離 +3×√2 = +4.2mm（止まる位置が外側へ 3mm・後ろへ 3mm）、後距離 +3mm（後ろへ動いた分を戻す）。0.0 / 3.1 → 4.2 / 6.1。
+ * 同じ日に、作者の判断で前距離をもう 1mm 増やした（4.2 → 5.2） */
+#define IN135_PRE_ADJUST_MM   5.2f
 #define IN135_POST_ADJUST_MM  6.1f
 #define OUT45_PRE_ADJUST_MM   0.0f
 #define OUT45_POST_ADJUST_MM  2.5f
@@ -242,9 +243,9 @@
 #define SET2_BIG180_POST_ADJUST_MM 20.0f
 #define SET2_IN45_PRE_ADJUST_MM    -0.2f
 #define SET2_IN45_POST_ADJUST_MM   3.9f
-/* 斜め入り 135° は、2026-12-18 に組 1 を −7.1 / −5.0、そのあと +4.2 / +3.0 直したので、組 2 も同じだけ直した
- * （8.6 / 10.5 → 5.7 / 8.5。組 2 は組 1 から計算した値のため。実機ではまだ確かめていない） */
-#define SET2_IN135_PRE_ADJUST_MM   5.7f
+/* 斜め入り 135° は、2026-12-18 に組 1 を −7.1 / −5.0、そのあと +4.2 / +3.0、前距離をもう +1.0 直したので、組 2 も同じだけ直した
+ * （8.6 / 10.5 → 6.7 / 8.5。組 2 は組 1 から計算した値のため。実機ではまだ確かめていない） */
+#define SET2_IN135_PRE_ADJUST_MM   6.7f
 #define SET2_IN135_POST_ADJUST_MM  8.5f
 #define SET2_OUT45_PRE_ADJUST_MM   -0.2f
 #define SET2_OUT45_POST_ADJUST_MM  3.9f
@@ -331,8 +332,8 @@
 #define SET3_BIG180_POST_ADJUST_MM 20.0f
 #define SET3_IN45_PRE_ADJUST_MM    -0.3f
 #define SET3_IN45_POST_ADJUST_MM   4.7f
-/* 斜め入り 135° は、2026-12-18 に組 1 と同じだけ直した（9.4 / 11.6 → 6.5 / 9.6。組 2 のコメント。実機ではまだ） */
-#define SET3_IN135_PRE_ADJUST_MM   6.5f
+/* 斜め入り 135° は、2026-12-18 に組 1 と同じだけ直した（9.4 / 11.6 → 7.5 / 9.6。組 2 のコメント。実機ではまだ） */
+#define SET3_IN135_PRE_ADJUST_MM   7.5f
 #define SET3_IN135_POST_ADJUST_MM  9.6f
 #define SET3_OUT45_PRE_ADJUST_MM   -0.3f
 #define SET3_OUT45_POST_ADJUST_MM  4.7f
