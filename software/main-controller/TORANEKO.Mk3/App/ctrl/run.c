@@ -644,6 +644,8 @@ static float s_last_edge_changed_mm = 0.0f;  /* use_found_edge() で、直進の
 static float s_edge_unapplied_mm = 0.0f;     /* いちばん新しく使った端で、直したかったのに直しきれなかった量 [mm]
                                                 （直進の終わり近くで見つけたとき。次のターンの前距離で直す。run_pre_with_edges()） */
 static bool s_watch_skip_start_cell = false; /* 今の見張りで、スタート区画の出口の境目を使わないか */
+static float s_found_edge_mm = 0.0f;         /* new_edge_found() で見つけた端そのものの、走った距離（エンコーダ） [mm] */
+static float s_turn_end_mm = -100000.0f;     /* いちばん新しいターン（スラローム）が終わったときの、走った距離（エンコーダ） [mm] */
 
 /* 直進を始めるときに呼ぶ。start_mm は、直進を始める目標の位置（うしろの区画の境目から [mm]） */
 static void watch_edges_start(float start_mm)
@@ -671,10 +673,12 @@ static bool new_edge_found(bool is_left)
    * （書き換わっていたら、もう一度読む。ctrl/side_edge.c の先頭のコメント） */
   float boundary_mm = side_edge_get_boundary_mm(is_left);
   bool is_pillar = side_edge_is_pillar(is_left);
+  float edge_mm = side_edge_get_distance_mm(is_left);
   while (side_edge_get_count(is_left) != count) {
     count = side_edge_get_count(is_left);
     boundary_mm = side_edge_get_boundary_mm(is_left);
     is_pillar = side_edge_is_pillar(is_left);
+    edge_mm = side_edge_get_distance_mm(is_left);
   }
   if (is_left) {
     s_watch_seen_left = count;
@@ -683,6 +687,7 @@ static bool new_edge_found(bool is_left)
   }
   s_found_boundary_mm = s_watch_origin_mm + boundary_mm;
   s_found_is_pillar = is_pillar;
+  s_found_edge_mm = edge_mm;
   return true;
 }
 
@@ -1138,6 +1143,7 @@ void run_fast_start(void)
   s_pillar_wait = true;  /* 斜めから入るターンの前距離を、曲がる側の柱に合わせる（run_pre_with_pillar()） */
   s_turn_edge_on = true; /* 正面から入るターンの前距離を、壁切れで直す（run_pre_with_edges()） */
   s_watch_continues = false;
+  s_turn_end_mm = -100000.0f;  /* まだターンしていない */
 }
 
 /* ターンの調整（sys/turn_test.c）で、壁のない広いところで走る最短走行を始める。run_fast_start() と同じだが、
@@ -1267,6 +1273,13 @@ static void record_turn_pre(run_fast_turn_t turn, bool is_left, float changed_mm
  * s_last_edge_changed_mm）。使えて、しかもそれが front_cell 番目の境目（曲がる区画の前の境目）の端なら true */
 static bool use_edge_in_pre(bool is_left, int front_cell)
 {
+  /* ターンが終わってすぐの端は、山の高さがわからないまま見つけたものなので、記録だけして使わない
+   * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM） */
+  if (s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM) {
+    s_last_edge_changed_mm = 0.0f;
+    record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
+    return false;
+  }
   bool used = use_found_edge(is_left, TURN_EDGE_ENABLE, s_watch_skip_start_cell);
   int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
   if (used && cell == front_cell) {
@@ -1406,6 +1419,8 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (failsafe_is_stopped()) {
     return;
   }
+  /* ターンが終わった位置を覚える（終わってから、もう進んでしまった分を引く。run_pre_with_edges() で、すぐあとの端を使わないため） */
+  s_turn_end_mm = odometry_get_distance_mm() - trajectory_get_overrun_mm();
   /* 区画のまん中で終わるターンは、後距離のあいだから壁切れの見張りを始める。次が正面から入るターンなら、
    * その前距離で続きを見る（ターンが続くとき。run_pre_with_edges()）。後距離を始める位置は、区画のまん中の post_mm 手前 */
   if (orthogonal_exit && s_turn_edge_on) {
