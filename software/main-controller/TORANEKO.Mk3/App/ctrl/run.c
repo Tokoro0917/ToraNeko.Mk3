@@ -1383,7 +1383,8 @@ static bool use_edge_in_pre(bool is_left, int front_cell)
  *   3. 走っているあいだ、左右の端を見て、見つけたら直進と同じように前距離の残りを直す（use_found_edge()）。
  *      前に進みすぎていれば短くなり（0 まで）、遅れていれば長くなる
  *   4. 前距離が長いターン（TURN_EDGE_WAIT_MIN_PRE_MM 以上）は、曲がる区画の前の境目の端を見つけないまま、
- *      前距離の終わりの 1mm 手前まで来たら、TURN_EDGE_WAIT_MAX_MM だけ長くして待つ（機体が遅れているとき）
+ *      前距離の終わりの 1mm 手前まで来たら、TURN_EDGE_WAIT_MAX_MM だけ長くして待つ（機体が遅れているとき）。
+ *      直前の直進でその端をもう使っていたら（機体が前に進みすぎていたとき）、見つけたとして待たない
  *   5. 待っているあいだにその端を見つけたら、3 で端に合わせたうえで、4 で長くした分を戻す
  *   6. 曲がり始めるときに、前距離を変えた量などを記録する（record_turn_pre()） */
 static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run_fast_turn_t kind, bool continue_watch)
