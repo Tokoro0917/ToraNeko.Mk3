@@ -77,6 +77,7 @@
 #include "config/turn_params.h"
 #include "ctrl/control.h"
 #include "ctrl/odometry.h"
+#include "ctrl/pillar_pass.h"
 #include "ctrl/side_edge.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
@@ -144,6 +145,16 @@ static float s_edge_lag_mm[EVENT_LIST_MAX];        /* そのときの、目標�
 static bool s_edge_is_left[EVENT_LIST_MAX];        /* 左のセンサで見つけたか */
 static bool s_edge_is_pillar[EVENT_LIST_MAX];      /* 柱だけか（false なら壁の終わり） */
 static bool s_edge_used[EVENT_LIST_MAX];           /* 位置を直すのに使えたか（範囲の外・スタート区画の出口なら false） */
+
+/* 斜めから入るターン（斜め出 45°・135°、V90）の、曲がる側の柱を通りすぎてから曲がり始めるまでの距離の記録
+ * （2026-12-18。ctrl/pillar_pass.c。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで）。今は測るだけ */
+static int s_pass_count = 0;                         /* 記録した回数 */
+static run_fast_turn_t s_pass_turn[EVENT_LIST_MAX];  /* どのターンか */
+static bool s_pass_is_left[EVENT_LIST_MAX];          /* 左に曲がったか（見たのは曲がる側のセンサ） */
+static bool s_pass_found[EVENT_LIST_MAX];            /* 走り始めてから、曲がる側で柱を通りすぎたのを 1 回でも見つけていたか */
+static float s_pass_before_turn_mm[EVENT_LIST_MAX];  /* 柱を通りすぎてから、曲がり始めるまでに進んだ距離 [mm] */
+static float s_pass_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
+static float s_pass_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
 
 /* いちばん長かった待ち時間 [µs] */
 uint32_t run_get_longest_wait_us(void)
@@ -371,6 +382,69 @@ bool run_get_edge_is_pillar(int index)
 bool run_get_edge_used(int index)
 {
   return s_edge_used[index];
+}
+
+/* 斜めから入るターンの、柱を通りすぎてから曲がり始めるまでの記録（モード7 No.1 で出す）：覚えている数と、index 番目の
+ * ターン・左か・見つけていたか・距離・走った距離・速さ */
+int run_get_pass_count(void)
+{
+  return list_count(s_pass_count);
+}
+
+run_fast_turn_t run_get_pass_turn(int index)
+{
+  return s_pass_turn[index];
+}
+
+bool run_get_pass_is_left(int index)
+{
+  return s_pass_is_left[index];
+}
+
+bool run_get_pass_found(int index)
+{
+  return s_pass_found[index];
+}
+
+float run_get_pass_before_turn_mm(int index)
+{
+  return s_pass_before_turn_mm[index];
+}
+
+float run_get_pass_traveled_mm(int index)
+{
+  return s_pass_traveled_mm[index];
+}
+
+float run_get_pass_speed_mm_s(int index)
+{
+  return s_pass_speed_mm_s[index];
+}
+
+/* 斜めから入るターン turn（左なら is_left が true）を曲がり始めるときに呼ぶ。曲がる側の柱を、いちばん新しく通りすぎた位置から、
+ * 今までに進んだ距離を記録する（最初の EVENT_LIST_MAX 回まで。ctrl/pillar_pass.c） */
+static void record_pillar_pass(run_fast_turn_t turn, bool is_left)
+{
+  if (s_pass_count >= EVENT_LIST_MAX) {
+    s_pass_count = s_pass_count + 1;
+    return;
+  }
+  /* 記録は割り込みが書くので、読んでいるあいだに書き換わっていないかを、数を読み直して確かめる
+   * （書き換わっていたら、もう一度読む。ctrl/pillar_pass.c の先頭のコメント） */
+  int count = pillar_pass_get_count(is_left);
+  float pass_mm = pillar_pass_get_distance_mm(is_left);
+  while (pillar_pass_get_count(is_left) != count) {
+    count = pillar_pass_get_count(is_left);
+    pass_mm = pillar_pass_get_distance_mm(is_left);
+  }
+  float now_mm = odometry_get_distance_mm();
+  s_pass_turn[s_pass_count] = turn;
+  s_pass_is_left[s_pass_count] = is_left;
+  s_pass_found[s_pass_count] = count > 0;
+  s_pass_before_turn_mm[s_pass_count] = now_mm - pass_mm;
+  s_pass_traveled_mm[s_pass_count] = now_mm - s_search_start_mm;
+  s_pass_speed_mm_s[s_pass_count] = trajectory_get_speed_mm_s();
+  s_pass_count = s_pass_count + 1;
 }
 
 /* 機体が本当にいる位置 [mm]：目標の位置 target_mm から、制御の位置のずれ（目標より遅れている分）を引く（先頭のコメント） */
@@ -682,6 +756,7 @@ static void start_control(void)
   s_search_start_angle_deg = imu_get_angle_deg();
   wall_ctrl_clear_too_close();
   s_edge_count = 0;
+  s_pass_count = 0;
   run_clear_align_record();
   side_edge_reset_spacing();  /* 壁切れの端どうしの間隔の記録も消す（ctrl/side_edge.c。モード7 No.1 で出す） */
   log_start(SEARCH_LOG_INTERVAL_MS);
@@ -984,14 +1059,15 @@ static float heading_fix_for_turn_deg(void)
   return error_deg;
 }
 
-/* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。
+/* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。kind はどのターンか
+ * （斜めから入るターンなら、柱を通りすぎてから曲がり始めるまでを記録する。record_pillar_pass()）。
  * 前距離・後距離はまっすぐで、入ってくる速さが speed_mm_s と同じなら速さは変わらないので、加速度は何でもよい
  * （今の呼ぶところは、どれも speed_mm_s で入ってくる）。横の壁に沿って走る補正は入れない。
  * そのターンの速さ（turn.design_speed_mm_s）より遅いとき（最短走行で 500mm/s で曲がるとき、スタートの直後で
  * 速さが足りないときなど）は、最高角速度を k 倍、角加速度を k² 倍にする（k = 速さ ÷ そのターンの速さ）。
  * こうすると、曲がる形はまったく同じで、かかる時間だけが 1/k 倍になるので、前距離・後距離はそのまま使える
  * （KOGUMA の最初のターンと同じ考え方） */
-static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left)
+static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, run_fast_turn_t kind)
 {
   if (failsafe_is_stopped()) {
     return;
@@ -1013,6 +1089,10 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left)
    * （config/turn_params.h の TURN_HEADING_FIX_LIMIT_DEG。KOGUMA-Mk4 の App/ctrl/run.c の fast_turn() から）。
    * たとえば左を向いて（+1.5°）いて左に 90° 曲がるときは、88.5° だけ曲がる */
   float heading_fix_deg = heading_fix_for_turn_deg();
+  /* 斜めから入るターンなら、曲がる側の柱を通りすぎてから、ここまでに進んだ距離を記録する（ctrl/pillar_pass.c。今は測るだけ） */
+  if (kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90) {
+    record_pillar_pass(kind, is_left);
+  }
   trajectory_start_slalom(angle_deg - heading_fix_deg, speed_mm_s, turn.omega_deg_s * ratio, turn.alpha_deg_s2 * ratio * ratio);
   wait_until_done();
   if (failsafe_is_stopped()) {
@@ -1237,7 +1317,7 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
 {
-  fast_turn(speed_mm_s, fast_turn_values(turn), is_left);
+  fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn);
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで左 90° */

@@ -148,6 +148,17 @@ bool run_get_edge_is_left(int index);
 bool run_get_edge_is_pillar(int index);
 bool run_get_edge_used(int index);
 
+/* 斜めから入るターン（斜め出 45°・135°、V90）の、曲がる側の柱を通りすぎてから曲がり始めるまでの記録（2026-12-18。今は測るだけ。
+ * 最初の 40 回まで。モード7 No.1 で出す）：どのターンか、左に曲がったか、柱を見つけていたか、柱を通りすぎてから曲がり始めるまでに
+ * 進んだ距離 [mm]、曲がり始めたときまでに走った距離 [mm]（走り始めてから）、そのときの目標の速さ [mm/s] */
+int run_get_pass_count(void);
+run_fast_turn_t run_get_pass_turn(int index);
+bool run_get_pass_is_left(int index);
+bool run_get_pass_found(int index);
+float run_get_pass_before_turn_mm(int index);
+float run_get_pass_traveled_mm(int index);
+float run_get_pass_speed_mm_s(int index);
+
 /* 前壁補正を測ったときの、くわしい様子（1 回ごと。最初の 40 回まで）。2026-11-03 に足した。
  * 止めて測ると合っているのに、走っていると大きくずれる場所があったので、そのとき何が起きていたかを見る */
 typedef struct {

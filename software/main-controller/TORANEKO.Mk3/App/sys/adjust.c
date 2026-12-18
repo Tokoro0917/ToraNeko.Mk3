@@ -322,6 +322,49 @@ static void print_edge_list(void)
   print_edge_spacing();
 }
 
+/* ターン turn の名前（結果の行に出す） */
+static const char *fast_turn_name(run_fast_turn_t turn)
+{
+  if (turn == RUN_FAST_TURN_OUT45) {
+    return "out45";
+  }
+  if (turn == RUN_FAST_TURN_OUT135) {
+    return "out135";
+  }
+  if (turn == RUN_FAST_TURN_V90) {
+    return "V90";
+  }
+  return "other";
+}
+
+/* 斜めから入るターンの、曲がる側の柱を通りすぎてから曲がり始めるまでの距離を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/pillar_pass.c）。
+ * 1 行の形：  pass 1: V90, right, traveled 2014 mm, speed 600 mm/s, 11.6 mm after pillar
+ * 走り始めてから、曲がる側で柱を 1 回も見つけていなければ「no pillar」 */
+static void print_pass_list(void)
+{
+  int count = run_get_pass_count();
+  if (count == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Pillar pass: %d times (diagonal turns, measure only)\r\n", count);
+  for (int i = 0; i < count; i++) {
+    const char *side = "right";
+    if (run_get_pass_is_left(i)) {
+      side = "left";
+    }
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    if (run_get_pass_found(i)) {
+      printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, %.1f mm after pillar\r\n", i + 1,
+             fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i),
+             run_get_pass_before_turn_mm(i));
+    } else {
+      printf("  pass %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, no pillar\r\n", i + 1,
+             fast_turn_name(run_get_pass_turn(i)), side, run_get_pass_traveled_mm(i), run_get_pass_speed_mm_s(i));
+    }
+  }
+}
+
 /* 前壁合わせの回数と、合わずに終わった回数・いちばん長くかかった時間・終わったときのずれのいちばん大きいものを 1 行出す（2026-12-16）。
  * 1 行の形：  Front align: 5 times, not aligned 0, longest 230 ms, worst distance 0.6 mm, worst angle 0.8 mm */
 static void print_align_record(void)
@@ -356,6 +399,7 @@ static void print_search_wait(void)
            wall_ctrl_get_too_close_count(), wall_ctrl_get_too_close_min_mm(), SIDE_ALIGN_ENABLE);
   }
   print_edge_list();
+  print_pass_list();
   print_align_record();
 }
 
@@ -459,7 +503,7 @@ static void print_failsafe_reason(void)
 void adjust_print_last_result(void)
 {
   if (s_result.kind == RESULT_NONE && run_get_longest_wait_us() == 0 && run_get_front_correction_count() == 0
-      && run_get_edge_count() == 0 && wall_ctrl_get_too_close_count() == 0 && run_get_align_count() == 0
+      && run_get_edge_count() == 0 && run_get_pass_count() == 0 && wall_ctrl_get_too_close_count() == 0 && run_get_align_count() == 0
       && control_get_failsafe_reason() == CONTROL_FAILSAFE_NONE) {
     return;
   }

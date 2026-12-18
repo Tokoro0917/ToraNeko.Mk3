@@ -109,6 +109,7 @@
 #include "config/ctrl_gains.h"
 #include "config/robot_params.h"
 #include "ctrl/odometry.h"
+#include "ctrl/pillar_pass.h"
 #include "ctrl/side_edge.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
@@ -177,6 +178,7 @@ static void start_common(void)
   s_wall_error_restart = true;  /* 走り出しは、横の壁からのずれを測り直す（前の走りの値を使わない） */
   wall_ctrl_reset_end_check(odometry_get_distance_mm());
   side_edge_reset();
+  pillar_pass_reset();
   s_slow_ticks = 0;
   s_stall_ticks = 0;
   s_failsafe_reason = CONTROL_FAILSAFE_NONE;
@@ -817,6 +819,8 @@ void control_update(void)
    * 覚えた値を捨てる） */
   bool orthogonal_straight = trajectory_get_kind() == TRAJECTORY_STRAIGHT && !s_on_diagonal && !s_front_align;
   side_edge_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right(), orthogonal_straight);
+  /* 柱の横を通りすぎたところを見つける（ctrl/pillar_pass.c）。斜めから入るターンの前に、曲がる側の柱を見るため。いつも見る */
+  pillar_pass_update(odometry_get_distance_mm(), wall_ctrl_get_left(), wall_ctrl_get_right());
   float forward_v = forward_voltage();
   float turn_v = turn_voltage();
   s_left_voltage_v = forward_v - turn_v;
