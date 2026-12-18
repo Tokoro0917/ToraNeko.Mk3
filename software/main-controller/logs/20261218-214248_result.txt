@@ -1,0 +1,27 @@
+#BEGIN RESULT
+Wall edge: 5 times (search applied=1, shortest applied=1)
+edge 1: right, wall end, traveled 682 mm, speed 600 mm/s, error -1.0 mm, lag 4.3 mm, used
+edge 2: right, pillar, traveled 1064 mm, speed 600 mm/s, error -14.0 mm, lag 3.7 mm, not used
+edge 3: right, pillar, traveled 1526 mm, speed 800 mm/s, error -14.1 mm, lag 4.5 mm, not used
+edge 4: left, wall end, traveled 1693 mm, speed 878 mm/s, error 7.0 mm, lag 4.5 mm, used
+edge 5: left, wall end, traveled 2480 mm, speed 600 mm/s, error -2.9 mm, lag 2.9 mm, used
+Pillar pass: 5 times (diagonal turns, adjust=1)
+pass 1: out135, left, traveled 431 mm, speed 600 mm/s, 13.4 mm after pillar, changed +0.0 mm
+pass 2: out45, left, traveled 974 mm, speed 600 mm/s, 15.8 mm after pillar, changed -7.3 mm
+pass 3: out45, left, traveled 2387 mm, speed 600 mm/s, 15.0 mm after pillar, changed -5.3 mm
+pass 4: V90, right, traveled 2635 mm, speed 600 mm/s, 7.6 mm after pillar, changed -0.5 mm
+pass 5: out45, right, traveled 2815 mm, speed 800 mm/s, 19.7 mm after pillar, changed -10.0 mm
+Turn pre: 11 times (straight-entry turns, applied=1)
+pre 1: big90, right, traveled 102 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 2: in45, left, traveled 250 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 3: in135, right, traveled 688 mm, speed 600 mm/s, changed -1.0 mm, front edge
+pre 4: big180, right, traveled 1085 mm, speed 600 mm/s, changed +0.0 mm, front edge
+pre 5: big90, left, traveled 1376 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 6: big90, right, traveled 1529 mm, speed 800 mm/s, changed +0.0 mm, front edge
+pre 7: big90, left, traveled 1869 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 8: big90, left, traveled 2025 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+pre 9: in45, right, traveled 2266 mm, speed 600 mm/s, changed +0.0 mm, no front edge
+pre 10: in135, left, traveled 2486 mm, speed 600 mm/s, changed -2.9 mm, front edge
+pre 11: big90, right, traveled 2906 mm, speed 800 mm/s, changed +0.0 mm, no front edge
+Front align: 2 times, not aligned 0, longest 270 ms, worst distance 0.2 mm, worst angle 0.2 mm
+#END RESULT
