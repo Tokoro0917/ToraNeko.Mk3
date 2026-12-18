@@ -13,15 +13,27 @@
  *
  * ■ 流れ（side_edge_update() を制御周期ごとに呼ぶ。ctrl/control.c）
  *   1. 1mm 進むごとに、左右の値と、そのときの走った距離を覚える（いちばん新しい EDGE_HISTORY_COUNT 個）
- *   2. 覚えた中のいちばん高い値 H と、何もないときの値 open のまん中を「半分」mid とする
+ *   2. 新しいほうから EDGE_PEAK_COUNT 個の中のいちばん高い値 H と、何もないときの値 open のまん中を「半分」mid とする
  *   3. 前の値が mid 以上で、今の値が mid より下なら、そのあいだ（直線でつないだところ）を下がる端とする。
  *      ただし、H が open より EDGE_MIN_RISE 以上高いとき（壁か柱があったとき）だけ
- *   4. H が EDGE_PILLAR_MAX_* より低ければ「柱だけ」、高ければ「壁の終わり」とする（柱の山は、壁の半分くらいの高さしかない。
- *      山の幅は 40〜70mm と広く、長さでは見分けられなかった）
+ *   4. 柱だけか、壁の終わりかを、「H の 0.75 倍以上の値が続いた長さ」で決める（下の「■ 柱だけか、壁の終わりか」）
  *   5. 区画の境目 ＝ 下がる端 ＋ 種類ごとの距離（EDGE_*_TO_BOUNDARY_MM。横のセンサは斜め前を見るので、境目より手前で下がる）
  *   6. 一度見つけたら、値が mid ＋ EDGE_REARM_MARGIN より上がるまで、次を見つけない（1 つの柱で 2 回見つけないように）
  * 直進でないとき（ターン・その場旋回）は、覚えた値を捨てる（回るとセンサが壁をなめて、端でない変化が出る）。
  * 覚え直してから EDGE_MIN_FILLED mm 進むまでは見つけないので、ターンのすぐあとも見ない。
+ *
+ * ■ 柱だけか、壁の終わりか（2026-12-18 に、山の高さから「続いた長さ」に変えた）
+ * 端を見つけたら、覚えた値を新しいほうからさかのぼって、H の 0.75 倍（EDGE_PLATEAU_RATIO）以上の値が
+ * 何 mm 続いていたかを数える（measure_plateau()）。KOGUMA の Edge_Plateau_Wall と同じ考え方。
+ *   ・柱だけの山は細い：0.75H 以上は 10〜20mm（12-08〜12-18 のログで、山の始まりから見えていた柱 22 個が 10.5〜19.7mm。
+ *     11-04 のモード5 No.4〜6 でも 11.6〜17.9mm）
+ *   ・壁は 1 区画（90mm）以上続く：山の始まりから見えていた壁 7 個が 92.7〜99.6mm
+ *   そこで、EDGE_PLATEAU_WALL_MM（30mm）以上続いていたら「壁の終わり」、短ければ「柱だけ」とする。
+ * 前は山の高さ（左 900・右 550 より低ければ柱）で決めていたが、柱の山と壁の山の高さは、壁との距離や迷路で重なる
+ * （logs/20261218-141737 の edge 10 は、左の柱の山が 962 で「壁の終わり」とまちがえ、境目を 6.5mm 先に置いた）。
+ * 長さで見るのは、山の全部の幅（40〜70mm。何もないときの値より上のところ）ではなく、H の 0.75 倍より上のところだけ。
+ * ただし、直進を始める前から（ターンのあいだから）高い値が続いていたときは、山の始まりを見ていないので、長さはわからない。
+ * そのときは、数えた長さが EDGE_PLATEAU_WALL_MM 以上なら壁の終わり、短ければ前と同じく山の高さで決める（decide_is_pillar()）。
  *
  * ■ 端どうしの間隔で、走った距離の倍率を見る（2026-12-16）
  * 柱・壁の終わりは、本当は 90mm ごとにある。1 本の直進のあいだに、同じ側・同じ種類（柱どうし、壁の終わりどうし）の端を
@@ -42,15 +54,20 @@
 
 /* ---- 値（2026-11-04。モード5 No.4〜6 の 6 回のログを、PC で、このファイルと同じ計算に読ませて決めた。
  *      test/test_wall_ctrl.c の --replay） ---- */
-#define EDGE_HISTORY_COUNT   16      /* 覚えておく値の数（1mm ごとに 1 つ。いちばん高い値を、直前 15mm から探す） */
+#define EDGE_HISTORY_COUNT   48      /* 覚えておく値の数（1mm 以上進むごとに 1 つ）。続いた長さを 30mm より先まで数えるため、
+                                        2026-12-18 に 16 → 48 にした（速いときは 1 つが 1〜2mm になるので、48 個で 48mm 以上） */
+#define EDGE_PEAK_COUNT      16      /* いちばん高い値 H は、新しいほうからこの数の中で探す（直前 15mm くらい。前と同じ） */
 #define EDGE_OPEN_LEFT       115     /* 左の、何もないときの値（モード5 No.4〜6 で 113〜118） */
 #define EDGE_OPEN_RIGHT      100     /* 右の、何もないときの値（同じく 74〜150。場所でちがうので、あいだをとった） */
 #define EDGE_MIN_RISE        100     /* 何もないときより、これだけ高い山があったときだけ、端とする */
 #define EDGE_REARM_MARGIN    30      /* 端を見つけたあと、mid よりこれだけ上がったら、次の端を見つけられるようにする */
 #define EDGE_MIN_FILLED      6       /* 覚え直してから、これだけ覚えたら（6mm 進んだら）見つけ始める（スタート区画の壁の終わりは、
                                         走り始めて 15mm くらいで来るので、15mm 待つと間に合わない） */
-#define EDGE_PILLAR_MAX_LEFT  900    /* 左の山がこれより低ければ柱だけ（柱 552〜562、壁 1376〜1414） */
-#define EDGE_PILLAR_MAX_RIGHT 550    /* 右の山がこれより低ければ柱だけ（柱 317〜366、壁 804〜829） */
+#define EDGE_PLATEAU_RATIO    0.75f  /* H のこの割合以上の値が続いた長さで、柱だけか壁の終わりかを見る（KOGUMA と同じ） */
+#define EDGE_PLATEAU_WALL_MM  30.0f  /* 続いた長さがこれ以上なら壁の終わり、短ければ柱だけ [mm]（柱 10.5〜19.7、壁 92.7 以上） */
+/* 山の始まりを見ていない（ターンのすぐあと）ときだけ使う、山の高さでの見分け。左右それぞれ、山がこれより低ければ柱だけ */
+#define EDGE_PILLAR_MAX_LEFT  900    /* 左（11-04 は柱 552〜562、壁 1376〜1414。12-18 は柱 627〜962 もあった） */
+#define EDGE_PILLAR_MAX_RIGHT 550    /* 右（11-04 は柱 317〜366、壁 804〜829） */
 /* 端から、区画の境目まで [mm]。モード5 No.4〜6 の 6 回（2026-11-04 の 160244・160310・160340・160407・160431・160456。
  * 300・800・1000mm/s、左右）で：
  *   壁の終わり：y=180 の境目で 36.9〜38.4mm（平均 37.7）。スタート区画の出口（y=90）だけは 38.8〜41.5mm とずれた
@@ -79,8 +96,11 @@
 /* 片側（左か右）のセンサの、覚えた値と、見つけた端の記録 */
 typedef struct {
   int32_t values[EDGE_HISTORY_COUNT];  /* 1mm ごとに覚えた値 */
+  float distances_mm[EDGE_HISTORY_COUNT];  /* その値を覚えたときの、走った距離（values と同じ場所に入れる） */
   int next_index;                      /* 次に書く場所（端まで来たら 0 に戻す） */
   int filled;                          /* 覚えた数（EDGE_HISTORY_COUNT まで） */
+  float plateau_mm;                    /* measure_plateau() で数えた、0.75H 以上が続いた長さ [mm] */
+  bool plateau_start_seen;             /* measure_plateau() で、続いたところの始まり（0.75H より低い値）まで見えたか */
   int32_t last_value;                  /* 1 つ前に覚えた値 */
   float last_distance_mm;              /* 1 つ前に覚えたときの、走った距離 */
   bool armed;                          /* 次の端を見つけてよいか */
@@ -132,24 +152,94 @@ static void record_spacing(side_t *side, float edge_mm, bool is_pillar)
   side->previous_edge_is_pillar = is_pillar;
 }
 
-/* 覚えた値の中で、いちばん高い値 */
+/* 覚えた値の場所 index の、1 つ古い値の場所（0 の 1 つ古いのは、いちばん後ろ。覚えた値は輪のように使っているため） */
+static int older_index(int index)
+{
+  int older = index - 1;
+  if (older < 0) {
+    older = EDGE_HISTORY_COUNT - 1;
+  }
+  return older;
+}
+
+/* 覚えた値のうち、新しいほうから EDGE_PEAK_COUNT 個の中で、いちばん高い値 */
 static int32_t highest_value(const side_t *side)
 {
-  int32_t highest = side->values[0];
-  for (int i = 1; i < side->filled; i++) {
-    if (side->values[i] > highest) {
-      highest = side->values[i];
+  int count = side->filled;
+  if (count > EDGE_PEAK_COUNT) {
+    count = EDGE_PEAK_COUNT;
+  }
+  int index = older_index(side->next_index);  /* いちばん新しい値の場所 */
+  int32_t highest = side->values[index];
+  for (int i = 1; i < count; i++) {
+    index = older_index(index);
+    if (side->values[index] > highest) {
+      highest = side->values[index];
     }
   }
   return highest;
 }
 
+/* 端（走った距離 edge_mm）を見つけたときに呼ぶ。覚えた値を新しいほうからさかのぼって、
+ * 山の高さ highest の 0.75 倍以上の値が何 mm 続いていたかを数え、side->plateau_mm と side->plateau_start_seen に入れる。
+ * 割り込みの中で呼ぶが、端を見つけたとき（1 区画に 1〜2 回）だけで、さかのぼるのも EDGE_HISTORY_COUNT 個までなので、重くない */
+static void measure_plateau(side_t *side, int32_t highest, float edge_mm)
+{
+  float level = EDGE_PLATEAU_RATIO * highest;
+  int index = side->next_index;  /* older_index() で 1 つ古くすると、いちばん新しい値の場所になる */
+  int checked = 0;               /* 見た値の数 */
+
+  /* 1. 新しいほうの、下がっている途中の値（0.75H より低い）を飛ばす。いちばん新しい値（mid を切った値）も、ここで飛ばす */
+  while (checked < side->filled) {
+    index = older_index(index);
+    checked = checked + 1;
+    if (side->values[index] >= level) {
+      break;
+    }
+  }
+
+  /* 2. 0.75H 以上の値が続くあいだ、さかのぼる。いちばん古い 0.75H 以上の値の距離を start_mm に覚える */
+  float start_mm = side->distances_mm[index];
+  bool start_seen = false;
+  while (checked < side->filled) {
+    index = older_index(index);
+    checked = checked + 1;
+    if (side->values[index] < level) {
+      start_seen = true;  /* 0.75H より低い値まで来た：続いたところの始まりが見えた */
+      break;
+    }
+    start_mm = side->distances_mm[index];
+  }
+  /* 覚えた値のいちばん古いところまで 0.75H 以上だったら、start_seen は false のまま（始まりは、覚える前にあった） */
+
+  side->plateau_mm = edge_mm - start_mm;
+  side->plateau_start_seen = start_seen;
+}
+
+/* measure_plateau() で数えた長さから、柱だけ（true）か壁の終わり（false）かを決める（先頭のコメントの「■ 柱だけか、壁の終わりか」）。
+ * highest は山の高さ、pillar_max は、山の始まりを見ていないときに使う、柱だけとみなす山の高さの上限 */
+static bool decide_is_pillar(const side_t *side, int32_t highest, int32_t pillar_max)
+{
+  if (side->plateau_mm >= EDGE_PLATEAU_WALL_MM) {
+    return false;  /* 長く続いた：壁の終わり */
+  }
+  if (side->plateau_start_seen) {
+    return true;   /* 始まりから見えていて、短い：柱だけ */
+  }
+  /* 始まりを見ていなくて、見えた分は短い（ターンのすぐあと）：長さではわからないので、前と同じく山の高さで決める */
+  if (highest < pillar_max) {
+    return true;
+  }
+  return false;
+}
+
 /* 片側に、1mm 進んだところの値 value（走った距離 distance_mm）を渡す。下がる端を見つけたら記録する（先頭のコメントの流れ）。
- * open_value は何もないときの値、pillar_max は柱だけとみなす山の高さの上限 */
+ * open_value は何もないときの値、pillar_max は、山の始まりを見ていないときに使う、柱だけとみなす山の高さの上限 */
 static void process_side(side_t *side, int32_t value, float distance_mm, int32_t open_value, int32_t pillar_max)
 {
   /* 1. 覚える */
   side->values[side->next_index] = value;
+  side->distances_mm[side->next_index] = distance_mm;
   side->next_index = side->next_index + 1;
   if (side->next_index >= EDGE_HISTORY_COUNT) {
     side->next_index = 0;
@@ -168,7 +258,8 @@ static void process_side(side_t *side, int32_t value, float distance_mm, int32_t
     if (side->armed && crossed && highest - open_value >= EDGE_MIN_RISE) {
       float ratio = (side->last_value - mid) / (side->last_value - value);  /* 前の点から、どれだけ先で切ったか（0〜1） */
       side->edge_distance_mm = side->last_distance_mm + ratio * (distance_mm - side->last_distance_mm);
-      side->edge_is_pillar = highest < pillar_max;
+      measure_plateau(side, highest, side->edge_distance_mm);
+      side->edge_is_pillar = decide_is_pillar(side, highest, pillar_max);
       side->edge_peak_value = highest;
       record_spacing(side, side->edge_distance_mm, side->edge_is_pillar);
       side->count = side->count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい端とみなす） */

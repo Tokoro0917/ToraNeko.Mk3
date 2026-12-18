@@ -17,6 +17,9 @@
  *   8. 何もないところで、値が少しゆれても見つけない
  *   9. 直進でないあいだ（ターン）は見つけず、直進に戻っても 6mm 進むまでは見つけない
  *  10. 同じ直進の、柱どうしの間隔を数え、ターンをはさんだものは数えない（走った距離の倍率を見るため）
+ *  11. 高い柱の山（左 1000。前の高さでの見分けでは壁）でも、0.75H 以上が続いた長さが短ければ「柱だけ」と見分ける（2026-12-18）
+ *  12. ターンのすぐあと（山の始まりを見ていない）で短いときは、前と同じく山の高さで見分ける
+ *  13. 速いとき（1 回に 2mm 進む）でも、続いた長さを覚えた数ではなく mm で数える
  *
  *   ./test_wall_ctrl --replay ファイル…   実機の走行ログ（モード5 No.4〜6。スタート区画から北へ走ったもの）を読ませて、
  *                                       見つけた端と、区画の境目（90mm ごと）までの距離を出す（ctrl/side_edge.c の値を決めるのに使う）。
@@ -120,6 +123,13 @@ static void edge_step(int32_t left, bool is_straight)
   side_edge_update(s_edge_distance_mm, left, 100, is_straight);
 }
 
+/* step_mm 進めて（速く走っているとき）、左の値を left、右の値を 100 にして、直進として side_edge_update() を呼ぶ */
+static void edge_step_mm(int32_t left, float step_mm)
+{
+  s_edge_distance_mm = s_edge_distance_mm + step_mm;
+  side_edge_update(s_edge_distance_mm, left, 100, true);
+}
+
 /* 柱だけの山を 1 つ通る（何もない 20mm、15mm で上がる、15mm で下がる、何もない 40mm。あわせて 90mm） */
 static void edge_pillar_cell(void)
 {
@@ -137,7 +147,7 @@ static void edge_pillar_cell(void)
   }
 }
 
-/* 6〜10 のテスト */
+/* 6〜13 のテスト */
 static void test_side_edge(void)
 {
   printf("[6] 壁の終わりを 1 回だけ見つけ、壁の終わりと見分ける\n");
@@ -178,7 +188,7 @@ static void test_side_edge(void)
   printf("  見つけた数 %d、端 %.1f mm、柱だけ %d、境目 %.1f mm\n", side_edge_get_count(true),
          side_edge_get_distance_mm(true), side_edge_is_pillar(true), side_edge_get_boundary_mm(true));
   check(side_edge_get_count(true) == 1, "柱の山を 1 回だけ見つける");
-  check(side_edge_is_pillar(true), "柱だけと見分ける（山が 900 より低い）");
+  check(side_edge_is_pillar(true), "柱だけと見分ける（0.75H 以上が続いた長さが短い）");
   check(fabsf(side_edge_get_boundary_mm(true) - side_edge_get_distance_mm(true) - 34.0f) < 0.01f,
         "境目は、端 ＋ 柱だけの距離（34.0mm）");
 
@@ -226,6 +236,77 @@ static void test_side_edge(void)
   check(side_edge_get_spacing_count() == 1, "ターンをはさんだ柱どうしは数えない");
   edge_pillar_cell();
   check(side_edge_get_spacing_count() == 2, "ターンのあとの柱どうしは、また数える");
+
+  printf("[11] 高い柱の山（左 1000）でも、続いた長さが短ければ柱だけと見分ける\n");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  for (int i = 0; i < 20; i++) {
+    edge_step(115, true);
+  }
+  for (int i = 1; i <= 15; i++) {
+    edge_step(115 + 59 * i, true);  /* 15mm で 1000 まで上がる（前の高さでの見分けの 900 より高い） */
+  }
+  for (int i = 1; i <= 15; i++) {
+    edge_step(1000 - 59 * i, true);  /* 15mm で 115 まで下がる */
+  }
+  for (int i = 0; i < 20; i++) {
+    edge_step(115, true);
+  }
+  printf("  見つけた数 %d、柱だけ %d\n", side_edge_get_count(true), side_edge_is_pillar(true));
+  check(side_edge_get_count(true) == 1, "高い柱の山を 1 回だけ見つける");
+  check(side_edge_is_pillar(true), "0.75H 以上が 10mm くらいしか続かないので、柱だけと見分ける");
+
+  printf("[12] ターンのすぐあと（山の始まりを見ていない）で短いときは、山の高さで見分ける\n");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  for (int i = 0; i < 20; i++) {
+    edge_step(1400, false);  /* ターンのあいだ、壁が見えている */
+  }
+  for (int i = 0; i < 10; i++) {
+    edge_step(1400, true);  /* 直進に戻って 10mm で壁が終わる */
+  }
+  for (int i = 1; i <= 10; i++) {
+    edge_step(1400 - 130 * i, true);
+  }
+  for (int i = 0; i < 20; i++) {
+    edge_step(110, true);
+  }
+  check(side_edge_get_count(true) == 1, "ターンのすぐあとの壁の終わりを見つける");
+  check(!side_edge_is_pillar(true), "続いた長さは短いが、始まりを見ていないので、山の高さ（1400）で壁の終わりとする");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  for (int i = 0; i < 20; i++) {
+    edge_step(600, false);
+  }
+  for (int i = 0; i < 6; i++) {
+    edge_step(600, true);
+  }
+  for (int i = 1; i <= 10; i++) {
+    edge_step(600 - 50 * i, true);
+  }
+  for (int i = 0; i < 20; i++) {
+    edge_step(100, true);
+  }
+  check(side_edge_get_count(true) == 1, "ターンのすぐあとの低い山を見つける");
+  check(side_edge_is_pillar(true), "始まりを見ていなくて短く、山も低い（600）ので、柱だけとする");
+
+  printf("[13] 速いとき（1 回に 2mm 進む）でも、続いた長さを mm で数える\n");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  for (int i = 0; i < 20; i++) {
+    edge_step_mm(115, 2.0f);
+  }
+  for (int i = 0; i < 20; i++) {
+    edge_step_mm(1400, 2.0f);  /* 覚えた数は 20 個だが、長さは 40mm（壁） */
+  }
+  for (int i = 1; i <= 5; i++) {
+    edge_step_mm(1400 - 260 * i, 2.0f);
+  }
+  for (int i = 0; i < 20; i++) {
+    edge_step_mm(110, 2.0f);
+  }
+  check(side_edge_get_count(true) == 1, "壁の終わりを 1 回だけ見つける");
+  check(!side_edge_is_pillar(true), "40mm 続いたので、壁の終わりと見分ける");
 }
 
 /* --replay：実機の走行ログを読ませて、見つけた端を出す（先頭のコメント）。
