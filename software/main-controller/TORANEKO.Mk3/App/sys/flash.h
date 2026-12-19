@@ -10,9 +10,9 @@
  *   flash_load_sensor_scale()  保存した感度の倍率。保存したことがない・壊れているときは全部 1
  *   flash_save_wall_reference()  壁制御の目標（区画の中心で測った左右の値）を保存する（モード7 No.3。sys/venue.c）
  *   flash_load_wall_reference()  保存した壁制御の目標。保存したことがない・壊れているときは is_set が false
- *   flash_save_front_reference()  前壁合わせの目標（区画の中心で測った左前・右前の値）を保存する（モード7 No.5。sys/venue.c）
+ *   flash_save_front_reference()  前壁合わせの目標（区画の中心で測った左前・右前の値）を保存する（モード7 No.4。sys/venue.c）
  *   flash_load_front_reference()  保存した前壁合わせの目標。保存したことがない・壊れているときは is_set が false
- *   flash_save_venue_values()  倍率と 2 つの目標を一度に保存する（モード7 No.4 で元に戻すとき）
+ *   flash_save_venue_values()  倍率と 2 つの目標を一度に保存する（モード7 No.5 で元に戻すとき）
  *   flash_save_contest_size()  大会の迷路の大きさ（16 か 32）を保存する（モード7 No.13。sys/goal.c）
  *   flash_load_contest_size()  保存した大会の迷路の大きさ。保存したことがない・壊れているときは 16
  * ゴールの場所に保存する関数（flash_save_goal() から flash_save_contest_size() まで）は、消す・書くのが全部うまくいったら true を返す

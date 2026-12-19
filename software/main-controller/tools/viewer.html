@@ -809,7 +809,7 @@ const LOG_GROUPS = [
   { title: "速度", unit: "mm/s", cols: [["v", "速度"], ["v_target", "目標"]] },
   { title: "角速度", unit: "deg/s", cols: [["w", "角速度"], ["w_target", "目標"]] },
   { title: "角度(制御を始めたときが0)", unit: "deg", cols: [["angle", "角度"]] },
-  { title: "横の壁までの距離(区画中心で42。壁合わせのあいだは前センサの値)", unit: "mm", cols: [["dist_L", "左"], ["dist_R", "右"]] },
+  { title: "横の壁までの距離(区画中心で42。壁合わせのあいだは前センサの距離。斜め(phase 2)のあいだは左前・右前のセンサの値で、mm ではない。2026-12-18 22:33 のコミット c36f87d より後のログから)", unit: "mm", cols: [["dist_L", "左"], ["dist_R", "右"]] },
   { title: "横壁制御", unit: "", cols: [["wall_out", "出力"], ["wall_p", "P項"], ["wall_d", "D項"]] },
   { title: "横壁の誤差", unit: "", cols: [["wall_err", "誤差"]] },
   { title: "使った壁(1 左、2 右、3 両方、0 なし)", unit: "", cols: [["wall", "使った壁"]] },
@@ -881,7 +881,7 @@ function addTurnAccel(A) {
 const LOG_HIDDEN = new Set(["t", "x", "phase"]);	//グラフにしない列
 /* 動作の種類(motor.h の LOG_PH_*)。色は区間の帯の色の種類 */
 const PHASES = {
-  0: { name: "そのほか", band: null }, 1: { name: "直線", band: null }, 2: { name: "斜めの直線", band: null },
+  0: { name: "そのほか", band: null }, 1: { name: "直線", band: null }, 2: { name: "斜め(直線。最短走行では斜めのターンの斜めの前距離・後距離も)", band: null },
   3: { name: "前距離", band: "pp" }, 4: { name: "ターン", band: "turn" }, 5: { name: "後距離", band: "pp" },
   6: { name: "斜めからの前距離", band: "pp" }, 7: { name: "斜めへの後距離", band: "pp" },
   8: { name: "その場旋回", band: "turn" }, 9: { name: "止まる", band: "stop" }, 10: { name: "壁合わせ", band: "stop" },

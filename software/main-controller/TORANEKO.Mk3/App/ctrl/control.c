@@ -69,7 +69,9 @@
  * 横のセンサは斜めの直進では使えない（壁が斜めに並ぶので、まん中の値が決まらない）。そのかわり、前のセンサで柱や壁に
  * 近づいたことを見て、離れるように曲げる（control_set_diag_control(true) のときだけ）。
  * 速さに比例させる（KOGUMA と同じ）のは、同じ角度だけ向きを変えても、速いほど早く横にずれるため。
- * 走行ログの dist_L・dist_R の列には、横の壁までの距離のかわりに、左前・右前から求めた距離を残す（logs/README.md）。斜めの補正の値を決めるため
+ * 走行ログの dist_L・dist_R の列には、横の壁までの距離のかわりに、左前・右前のセンサの値をそのまま残す
+ * （2026-12-18 から。前は左前・右前から求めた距離。logs/README.md）。斜めの補正のしきい値を決めるため。
+ * 最短走行では、斜めのターンの斜めの向きで走る前距離・後距離も、ここに入る（ctrl/run.c の fast_turn()。2026-12-18 から）
  *
  * ■ 前壁合わせ（control_set_front_align(true) のあいだ）
  * 目標の速さ・角速度を、ctrl/trajectory.c ではなく、前の壁からのずれで決める（ctrl/wall_ctrl.c）。
@@ -81,8 +83,11 @@
  * 前センサの値が横の壁の光で大きくなっていると、下がっても距離のずれが減らず、下がり続けてしまう
  * （2026-10-24 の U ターンで 44mm 下がった）。なので、合わせ始めた位置から前後に
  * 前へ ALIGN_FORWARD_LIMIT_MM、後ろへ ALIGN_BACKWARD_LIMIT_MM より遠くへは動かさない（それより先へ動く向きの目標の速さは 0 にする）。
- * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだだけ、
+ * 目標の速さを 0 にしているあいだは「端で止めている」とし、control_is_front_align_at_limit() で答える
+ * （ctrl/run.c の run_front_align() が、端で止まったまま向きも合っていれば、1.5 秒を待たずにあきらめるのに使う。2026-12-18）。
+ * ログの dist_L・dist_R の列には、ふだんは横の壁までの距離 [mm]、前壁合わせのあいだは、
  * 左前・右前のセンサから求めた前の壁までの距離 [mm] を入れる（どれも区画のまん中で 42mm）。
+ * 斜め（phase 2）のあいだは、左前・右前のセンサの値をそのまま入れる（mm ではない。下の record_log()）。
  *
  * ■ 電圧を決めたまま進む（control_set_open_loop_forward(true, 電圧) のあいだ。モーターの定数を測るテスト。2026-12-15）
  * 前に進む分の電圧を、目標の速さから決めずに、決めた電圧のままにする。曲がる分（角速度の制御）はふだんどおりなので、まっすぐ進む。
@@ -134,12 +139,13 @@ static volatile bool s_front_align = false;         /* 前壁合わせをして�
 static volatile float s_align_speed_mm_s = 0.0f;    /* 前壁合わせの目標の速さ（ログ用） */
 static volatile float s_align_omega_deg_s = 0.0f;   /* 前壁合わせの目標の角速度（ログ用） */
 static volatile float s_align_start_mm = 0.0f;      /* 前壁合わせを始めたときの、走った距離 [mm] */
+static volatile bool s_align_at_limit = false;      /* 前壁合わせで、動いてよい距離の端で止めているか（limit_align_distance()） */
 static volatile float s_wall_error = 0.0f;          /* 横の壁からのずれ（ゆれを減らしたもの。ログ用） */
 static volatile float s_wall_error_rate = 0.0f;     /* ずれの変わる速さ [1/s] */
 static volatile float s_wall_omega_deg_s = 0.0f;    /* 補正で曲げた角速度（ログ用） */
 static volatile int s_wall_used = 0;                /* 使った壁（ログ用） */
 static volatile bool s_wall_error_restart = true;   /* 次の周期で、横の壁からのずれを測り直すか（ターンのあと・走り出し。update_wall_error） */
-static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログの dist_L・dist_R の列に、前のセンサから求めた距離を残す） */
+static volatile bool s_on_diagonal = false;         /* 斜めの直進をしているか（ログの dist_L・dist_R の列に、左前・右前のセンサの値を残す） */
 static volatile bool s_diag_control = false;        /* 斜めの補正を入れるか */
 static volatile float s_diag_error = 0.0f;          /* 斜めの補正のずれ（+ なら左の柱・壁に近い。ログ用） */
 static volatile float s_diag_omega_deg_s = 0.0f;    /* 斜めの補正で曲げた角速度（ログ用） */
@@ -226,7 +232,7 @@ void control_set_wall_control(bool on)
   s_wall_control = on;
 }
 
-/* 斜めの直進をしている（true）・していない（false）。ログの dist_L・dist_R の列に、前のセンサから求めた距離を残す（ctrl/run.c） */
+/* 斜めの直進をしている（true）・していない（false）。ログの phase を 2 にし、dist_L・dist_R の列に左前・右前のセンサの値を残す（ctrl/run.c） */
 void control_set_on_diagonal(bool on)
 {
   s_on_diagonal = on;
@@ -308,7 +314,14 @@ void control_set_front_align(bool on)
   s_align_start_mm = odometry_get_distance_mm();
   s_align_speed_mm_s = 0.0f;   /* 止まっているところから、少しずつ目標を上げる（update_align_target()） */
   s_align_omega_deg_s = 0.0f;
+  s_align_at_limit = false;
   s_front_align = on;
+}
+
+/* 前壁合わせで、動いてよい距離の端で止めているか（その先へ動きたいのに、目標の速さを 0 にしているか）。ctrl/run.c が使う */
+bool control_is_front_align_at_limit(void)
+{
+  return s_align_at_limit;
 }
 
 /* value を -limit〜limit の中にする */
@@ -356,7 +369,14 @@ static void update_align_target(void)
   float speed_mm_s = -wall_ctrl_get_front_distance_error() * ALIGN_SPEED_GAIN;
   float omega_deg_s = wall_ctrl_get_front_angle_error() * ALIGN_OMEGA_GAIN;
   speed_mm_s = limit_value(speed_mm_s, ALIGN_SPEED_LIMIT_MM_S);
-  speed_mm_s = limit_align_distance(speed_mm_s);
+  /* 端で止めたか：動きたい速さがあるのに、limit_align_distance() で 0 にされたら、端で止めている */
+  float limited_mm_s = limit_align_distance(speed_mm_s);
+  if (speed_mm_s != 0.0f && limited_mm_s == 0.0f) {
+    s_align_at_limit = true;
+  } else {
+    s_align_at_limit = false;
+  }
+  speed_mm_s = limited_mm_s;
   omega_deg_s = limit_value(omega_deg_s, ALIGN_OMEGA_LIMIT_DEG_S);
   s_align_speed_mm_s = move_toward(s_align_speed_mm_s, speed_mm_s, ALIGN_ACCEL_MM_S2 * CTRL_PERIOD_S);
   s_align_omega_deg_s = move_toward(s_align_omega_deg_s, omega_deg_s, ALIGN_ALPHA_DEG_S2 * CTRL_PERIOD_S);
@@ -703,8 +723,12 @@ static void record_log(void)
     values.phase = LOG_PHASE_DIAG;
     /* sensor_L・sensor_R の列は、横のセンサの値のまま（2026-12-18 から。前は左前・右前の値を入れていた）。
      * 斜めの直進のあいだに、横のセンサで柱がどう見えるかを見るため（ctrl/pillar_pass.c） */
-    values.wall_dist_left_mm = wall_ctrl_get_front_left_mm();
-    values.wall_dist_right_mm = wall_ctrl_get_front_right_mm();
+    /* dist_L・dist_R の列には、左前・右前のセンサの値を、距離に直さずそのまま入れる（2026-12-18 から。前は距離 [mm]）。
+     * 距離の表は 109mm より遠い（左前 576・右前 920 より小さい値）と、どれも 109 になってしまい、
+     * 柱を少しだけ見たときの値が残らないため。斜めの補正のしきい値を決めるのに使う（logs/README.md）。
+     * ログには 0.1 きざみの整数で残すので（sys/log.c の SCALE_DIST）、3276 より大きい値は 3276 になる（柱に当たりそうなときだけ） */
+    values.wall_dist_left_mm = wall_ctrl_get_front_left();
+    values.wall_dist_right_mm = wall_ctrl_get_front_right();
     /* 向きを戻しているあいだは、上で入れた向きの値（wall は 0）をそのまま残す（そのとき斜めの補正は 0） */
     if (!s_heading_hold_active) {
       values.wall_used = s_diag_used;

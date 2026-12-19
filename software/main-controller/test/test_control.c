@@ -253,9 +253,10 @@ int wall_ctrl_get_diag_used(void)
   return 0;
 }
 
+static float s_fake_front_distance_error_mm = 0.0f;  /* 仮の、前の壁との距離のずれ [mm]（+ なら近すぎる。前壁合わせのテスト） */
 float wall_ctrl_get_front_distance_error(void)
 {
-  return 0.0f;
+  return s_fake_front_distance_error_mm;
 }
 
 float wall_ctrl_get_front_angle_error(void)
@@ -263,9 +264,10 @@ float wall_ctrl_get_front_angle_error(void)
   return 0.0f;
 }
 
+static float s_logged_target_speed_mm_s = 0.0f;  /* 最後にログに渡された、目標の速さ [mm/s]（前壁合わせのテストで、目標どおりに動かすため） */
 void log_record(log_values_t values)
 {
-  (void)values;
+  s_logged_target_speed_mm_s = values.speed_target_mm_s;
 }
 
 bool failsafe_is_stopped(void)
@@ -710,6 +712,48 @@ static void test_open_loop_forward(void)
   check(fabsf(s_last_left_v) < 0.001f, "始め直すと、決めた電圧は使わない（目標の速さ 0 なので 0V）");
 }
 
+/* 11. 前壁合わせで、動いてよい距離の端で止めているかを答える（2026-12-18。ctrl/run.c が、端であきらめるのに使う） */
+static void test_front_align_limit(void)
+{
+  printf("[11] 前壁合わせの、動いてよい距離の端\n");
+  reset();
+  s_fake_front_distance_error_mm = 20.0f;  /* 前の壁に 20mm 近すぎる（後ろへ 5mm より多く下がりたい） */
+  control_set_front_align(true);
+  check(!control_is_front_align_at_limit(), "始めたときは、端で止めていない");
+  /* 1 つ前の周期の目標の速さ（ログに渡された値）どおりに動いたことにして、1 秒まわす */
+  bool at_limit_before_5mm = false;
+  for (int i = 0; i < 2000; i++) {
+    tick(s_logged_target_speed_mm_s);
+    if (control_is_front_align_at_limit() && s_fake_distance_mm > -ALIGN_BACKWARD_LIMIT_MM) {
+      at_limit_before_5mm = true;
+    }
+  }
+  printf("  下がった距離 %.2f mm\n", s_fake_distance_mm);
+  check(s_fake_distance_mm <= -ALIGN_BACKWARD_LIMIT_MM && s_fake_distance_mm > -ALIGN_BACKWARD_LIMIT_MM - 2.0f,
+        "後ろへ ALIGN_BACKWARD_LIMIT_MM（から 2mm 以内）で止まる");
+  check(control_is_front_align_at_limit(), "そこで「端で止めている」になる");
+  check(!at_limit_before_5mm, "端に来る前は「端で止めている」にならない");
+
+  /* ずれが逆（遠すぎる）になれば、前へは動けるので、端で止めていない */
+  s_fake_front_distance_error_mm = -1.0f;
+  tick(s_logged_target_speed_mm_s);
+  check(!control_is_front_align_at_limit(), "前へ動きたいときは、端で止めていない");
+
+  /* ずれが 0 なら、動きたい速さがないので、端で止めていない */
+  s_fake_front_distance_error_mm = 0.0f;
+  tick(s_logged_target_speed_mm_s);
+  check(!control_is_front_align_at_limit(), "ずれが 0 なら、端で止めていない");
+
+  /* やめて始め直すと、端の印は消える */
+  s_fake_front_distance_error_mm = 20.0f;
+  tick(s_logged_target_speed_mm_s);
+  control_set_front_align(false);
+  control_set_front_align(true);
+  check(!control_is_front_align_at_limit(), "始め直すと、端で止めていない（始めた位置から数え直す）");
+  control_set_front_align(false);
+  s_fake_front_distance_error_mm = 0.0f;
+}
+
 int main(void)
 {
   test_normal();
@@ -722,6 +766,7 @@ int main(void)
   test_target_heading();
   test_heading_error_45();
   test_open_loop_forward();
+  test_front_align_limit();
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

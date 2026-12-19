@@ -475,7 +475,7 @@ wall_reference_t flash_load_wall_reference(void)
   return saved.reference;
 }
 
-/* 前壁合わせの目標（区画の中心で測った左前・右前のそのままの値）を保存する（モード7 No.5）。保存してあるゴール・倍率・壁制御の目標は消えない。
+/* 前壁合わせの目標（区画の中心で測った左前・右前のそのままの値）を保存する（モード7 No.4）。保存してあるゴール・倍率・壁制御の目標は消えない。
  * 消しているあいだ（約 1〜2 秒）は CPU が止まるので、モーターを止めているときだけ呼ぶ */
 bool flash_save_front_reference(front_reference_t front_reference)
 {

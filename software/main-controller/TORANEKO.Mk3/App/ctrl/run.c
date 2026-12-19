@@ -19,9 +19,12 @@
  * ■ 最短走行の動き（モード1 は sys/shortest.c、モード3 は sys/turn_test.c が使う）
  *   発進       ：制御を始めるだけ（動かない）。すぐあとに直進を頼む
  *   直進       ：決めた距離を、最高速まで速くしてから、決めた終わりの速さ（次のターンの速さ）まで遅くして進む
- *   斜めの直進 ：同じ。斜めのあいだは、横の壁に沿って走る補正を入れない（横のセンサが柱や斜めの壁を見るので）
+ *   斜めの直進 ：同じ。斜めのあいだは、横の壁に沿って走る補正を入れない（横のセンサが柱や斜めの壁を見るので）。
+ *                かわりに、前のセンサで柱に近づいたら離れるように曲げる（斜めの補正。ctrl/control.c）
  *   左・右     ：探索と同じスラローム（前距離 → 90° → 後距離）
- *   大回り・斜めのターン：前距離 → スラローム → 後距離。値は config/turn_params.h（ターンの速さで曲がる）
+ *   大回り・斜めのターン：前距離 → スラローム → 後距離。値は config/turn_params.h（ターンの速さで曲がる）。
+ *                斜めの向きで走る前距離（斜め出 45°・135°、V90）・後距離（斜め入り 45°・135°、V90）も、
+ *                斜めの直進と同じく斜めの補正を入れる（2026-12-18。KOGUMA と同じ。config/run_params.h の DIAG_CONTROL_IN_TURN_ENABLE）
  *   止まる     ：決めた距離を進みながら止まり、モーターの出力を 0 にする
  *
  * ■ 前壁補正（config/run_params.h の FRONT_CORRECTION_*）
@@ -42,6 +45,9 @@
  *            直前の直進、または区画のまん中で終わるターンの後距離から、見張りを続けて、前距離の長さを直す
  *            （config/run_params.h の TURN_EDGE_*）
  * いちばん近い境目からのずれが WALL_EDGE_WINDOW_MM より大きければ、読み違いとして使わない。
+ * 最短走行では、ターン（スラローム）が終わってすぐに見つけた端も、読み違いとして使わない（edge_untrusted_after_turn()。
+ * 縦横の直進と、正面から入るターンの前距離の両方。config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM）。
+ * 探索の 1 区画の直進では見ない（ターンのすぐあとの読み違いは、境目から 34〜46mm ずれて見えるので、WALL_EDGE_WINDOW_MM で落ちる）
  * 直したら、そのぶん「思っている位置」もずらす（1 本の直進で 2 つ目からは、直したあとの位置で比べる。2026-11-04 に直した。
  * 前は、1 つ目で直した分を差し引かずに 2 つ目でまた直していた）。同じ境目を左右で見つけたら、2 つ目はずれの半分だけ直し、
  * 2 つの平均にする（機体が横にずれたり、向きがずれたりすると、左右で見える位置が逆向きにずれるので、平均で打ち消す。
@@ -65,6 +71,7 @@
  * ■ 前壁合わせ
  * 止まっているところから発進するとき（U ターンや、止まって計算したあと）、前に壁があれば、
  * 前の壁を使って位置と向きを、合うまで（上限 ALIGN_TIME_MAX_MS）直してから、向きを変える（run_front_align()・ctrl/control.c）。
+ * 前後に動いてよい距離の端で止められて、それ以上直せないときは、上限を待たずにあきらめる（2026-12-18）。
  * U ターンでは、1 回目の 90° のあとにも、前（もとの横）に壁があれば、もう一度合わせる。
  * 行き止まりなら、前の壁で前後と向き、横の壁で左右と向きが直る
  *
@@ -134,7 +141,8 @@ static run_front_detail_t s_front_details[EVENT_LIST_MAX];  /* 1 回ごとの、
 
 /* 前壁合わせの記録（走り始めるたびに 0 に戻す。2026-12-16。run_front_align()） */
 static int s_align_count = 0;                  /* 前壁合わせをした回数 */
-static int s_align_timeout_count = 0;          /* そのうち、ALIGN_TIME_MAX_MS たっても合わずに終わった回数 */
+static int s_align_timeout_count = 0;          /* そのうち、合わずに終わった回数（時間切れと、端で止まってあきらめたもの） */
+static int s_align_limit_count = 0;            /* そのうち、動いてよい距離の端で止まって、あきらめた回数（2026-12-18） */
 static uint32_t s_align_longest_ms = 0;        /* いちばん長くかかった時間 [ms] */
 static float s_align_worst_distance_mm = 0.0f;  /* 終わったときの、前の壁との距離のずれのいちばん大きいもの [mm] */
 static float s_align_worst_angle_mm = 0.0f;     /* 終わったときの、左前と右前の距離の差のずれのいちばん大きいもの [mm] */
@@ -150,7 +158,7 @@ static bool s_edge_is_pillar[EVENT_LIST_MAX];      /* 柱だけか（false な�
 static bool s_edge_used[EVENT_LIST_MAX];           /* 位置を直すのに使えたか（範囲の外・スタート区画の出口なら false） */
 
 /* 斜めから入るターン（斜め出 45°・135°、V90）の、曲がる側の柱を通りすぎてから曲がり始めるまでの距離の記録
- * （2026-12-18。ctrl/pillar_pass.c。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで）。今は測るだけ */
+ * （2026-12-18。ctrl/pillar_pass.c。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで）。モード7 No.1 の Pillar pass の行に出す */
 static int s_pass_count = 0;                         /* 記録した回数 */
 static run_fast_turn_t s_pass_turn[EVENT_LIST_MAX];  /* どのターンか */
 static bool s_pass_is_left[EVENT_LIST_MAX];          /* 左に曲がったか（見たのは曲がる側のセンサ） */
@@ -327,6 +335,7 @@ void run_clear_align_record(void)
 {
   s_align_count = 0;
   s_align_timeout_count = 0;
+  s_align_limit_count = 0;
   s_align_longest_ms = 0;
   s_align_worst_distance_mm = 0.0f;
   s_align_worst_angle_mm = 0.0f;
@@ -341,6 +350,11 @@ int run_get_align_count(void)
 int run_get_align_timeout_count(void)
 {
   return s_align_timeout_count;
+}
+
+int run_get_align_limit_count(void)
+{
+  return s_align_limit_count;
 }
 
 uint32_t run_get_align_longest_ms(void)
@@ -529,15 +543,64 @@ static void record_pillar_pass(run_fast_turn_t turn, bool is_left, float waited_
  * run_fast_start()・run_fast_start_open_area()） */
 static bool s_pillar_wait = false;
 
+/* 大回り・斜めのターンで使う、ターンの値の組（1〜3 のどれか。config/turn_params.h の「■ ターンの組」）。
+ * run_fast_set_turn_set() で変える。はじめは組 1 */
+static int s_turn_set = 1;
+
+/* 組 2 の、斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm] */
+static float pillar_target_set2_mm(run_fast_turn_t kind, bool is_left)
+{
+  if (kind == RUN_FAST_TURN_V90) {
+    if (is_left) {
+      return SET2_PILLAR_TARGET_V90_LEFT_MM;
+    }
+    return SET2_PILLAR_TARGET_V90_RIGHT_MM;
+  }
+  if (kind == RUN_FAST_TURN_OUT135) {
+    return SET2_PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
+  }
+  if (is_left) {
+    return SET2_PILLAR_TARGET_OUT45_LEFT_MM;
+  }
+  return SET2_PILLAR_TARGET_OUT45_RIGHT_MM;
+}
+
+/* 組 3 の、同じ目標 [mm] */
+static float pillar_target_set3_mm(run_fast_turn_t kind, bool is_left)
+{
+  if (kind == RUN_FAST_TURN_V90) {
+    if (is_left) {
+      return SET3_PILLAR_TARGET_V90_LEFT_MM;
+    }
+    return SET3_PILLAR_TARGET_V90_RIGHT_MM;
+  }
+  if (kind == RUN_FAST_TURN_OUT135) {
+    return SET3_PILLAR_TARGET_OUT135_LEFT_MM;
+  }
+  if (is_left) {
+    return SET3_PILLAR_TARGET_OUT45_LEFT_MM;
+  }
+  return SET3_PILLAR_TARGET_OUT45_RIGHT_MM;
+}
+
 /* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm]
- * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値） */
+ * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値。組 2・3 は組 1 から計算した値） */
 static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
 {
+  if (s_turn_set == 2) {
+    return pillar_target_set2_mm(kind, is_left);
+  }
+  if (s_turn_set == 3) {
+    return pillar_target_set3_mm(kind, is_left);
+  }
   if (kind == RUN_FAST_TURN_V90) {
     if (is_left) {
       return PILLAR_TARGET_V90_LEFT_MM;
     }
     return PILLAR_TARGET_V90_RIGHT_MM;
+  }
+  if (kind == RUN_FAST_TURN_OUT135) {
+    return PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
   }
   /* 斜め出 45°（RUN_FAST_TURN_OUT45） */
   if (is_left) {
@@ -548,14 +611,14 @@ static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
 
 /* 斜めから入るターン kind の前距離 pre_mm を、速さ speed_mm_s で、曲がる側（左なら is_left が true）の柱に合わせて走る
  * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」）。
- * use_target が true（組 1 の斜め出 45°・V90）なら、柱を通りすぎてから目標の距離（pillar_target_mm()）で終わるように、
- * 前距離を長くも短くもする。false（組 2・3、斜め出 135°）なら、柱をまだ通りすぎていないときだけ、通りすぎてから
- * PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
+ * use_target が true（目標のあるターン。今は 斜め出 右 135° のほかの全部で、組 2・3 もそう）なら、柱を通りすぎてから
+ * 目標の距離（pillar_target_mm()）で終わるように、前距離を長くも短くもする。false（目標をまだ測っていない 斜め出 右 135°）なら、
+ * 柱をまだ通りすぎていないときだけ、通りすぎてから PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
  *
  * 流れ：
  *   1. 前距離の直進を始める。そのとき、決めた前距離で終わる位置（エンコーダの走った距離）を覚えておく
  *   2. 走っているあいだ、曲がる側で、柱を通りすぎてから PILLAR_RECENT_MM より進んでいないか（＝曲がる柱を通りすぎたか）を見る。
- *      前のターンのあいだに、もう通りすぎていることもある（斜め出 45° の前の柱は、前の V90 で曲がっているあいだに来る）
+ *      前のターンの後距離のあいだに、もう通りすぎていることもある（曲がっているあいだは、ctrl/pillar_pass.c が柱を見ない）
  *   3. 通りすぎていたら、終わりたい位置（通りすぎた位置 ＋ 目標）と、決めた前距離で終わる位置の差だけ、直進の長さを変える
  *      （短くするのは PILLAR_SHORTEN_MAX_MM、長くするのは PILLAR_WAIT_MAX_MM まで）。1 回だけ
  *   4. 通りすぎないまま、決めた前距離の終わりに来たら、PILLAR_WAIT_MAX_MM だけ長くして待つ（その中で通りすぎたら 3 をする） */
@@ -645,6 +708,7 @@ static float s_edge_unapplied_mm = 0.0f;     /* いちばん新しく使った�
                                                 （直進の終わり近くで見つけたとき。次のターンの前距離で直す。run_pre_with_edges()） */
 static bool s_watch_skip_start_cell = false; /* 今の見張りで、スタート区画の出口の境目を使わないか */
 static float s_found_edge_mm = 0.0f;         /* new_edge_found() で見つけた端そのものの、走った距離（エンコーダ） [mm] */
+static int32_t s_found_peak_value = 0;       /* new_edge_found() で見つけた端の、山の高さ */
 static float s_turn_end_mm = -100000.0f;     /* いちばん新しいターン（スラローム）が終わったときの、走った距離（エンコーダ） [mm] */
 
 /* 直進を始めるときに呼ぶ。start_mm は、直進を始める目標の位置（うしろの区画の境目から [mm]） */
@@ -674,11 +738,13 @@ static bool new_edge_found(bool is_left)
   float boundary_mm = side_edge_get_boundary_mm(is_left);
   bool is_pillar = side_edge_is_pillar(is_left);
   float edge_mm = side_edge_get_distance_mm(is_left);
+  int32_t peak_value = side_edge_get_peak_value(is_left);
   while (side_edge_get_count(is_left) != count) {
     count = side_edge_get_count(is_left);
     boundary_mm = side_edge_get_boundary_mm(is_left);
     is_pillar = side_edge_is_pillar(is_left);
     edge_mm = side_edge_get_distance_mm(is_left);
+    peak_value = side_edge_get_peak_value(is_left);
   }
   if (is_left) {
     s_watch_seen_left = count;
@@ -688,6 +754,7 @@ static bool new_edge_found(bool is_left)
   s_found_boundary_mm = s_watch_origin_mm + boundary_mm;
   s_found_is_pillar = is_pillar;
   s_found_edge_mm = edge_mm;
+  s_found_peak_value = peak_value;
   return true;
 }
 
@@ -734,6 +801,26 @@ static bool use_found_edge(bool is_left, int enable, bool skip_start_cell)
    * その端で上書きする（あとの端は、直したあとの位置で比べるので、直しきれなかった分も含んで見える） */
   s_edge_unapplied_mm = correction_mm - changed_mm;
   return used;
+}
+
+/* 見つけた端（new_edge_found() のあと）が、ターン（スラローム）が終わってすぐの、信用できない端なら true
+ * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM）。最短走行の縦横の直進（run_fast_straight()）と、
+ * 正面から入るターンの前距離（use_edge_in_pre()）の両方で使う。
+ * 曲がっているあいだは、壁切れの計算（ctrl/side_edge.c）が値を捨てるので、曲がっているあいだから下がり始めていた値は、
+ * 下がっている途中を山とみなしてしまい、端の位置がずれる（12-18 の最短走行で、−12〜−17mm の端が出ていた）。
+ * ただし、壁の終わりで、山が TURN_EDGE_AFTER_TURN_PEAK_* 以上なら、下がり始める前から見ているので、信用する（false） */
+static bool edge_untrusted_after_turn(bool is_left)
+{
+  int32_t trust_peak = TURN_EDGE_AFTER_TURN_PEAK_RIGHT;
+  if (is_left) {
+    trust_peak = TURN_EDGE_AFTER_TURN_PEAK_LEFT;
+  }
+  bool just_after_turn = s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM;
+  bool peak_seen = !s_found_is_pillar && s_found_peak_value >= trust_peak;
+  if (just_after_turn && !peak_seen) {
+    return true;
+  }
+  return false;
 }
 
 /* 探索で 1 区画まっすぐ進む（走っている → 次の区画の入口の辺へ）。進むあいだ、壁切れを探す（先頭のコメント）。
@@ -811,7 +898,7 @@ static bool is_front_aligned(void)
   return true;
 }
 
-/* 前壁合わせで、合っている状態が続き始めたときの位置（start_distance_mm）と向き（start_angle_deg）から、
+/* 前壁合わせで、ある状態が続き始めたときの位置（start_distance_mm）と向き（start_angle_deg）から、
  * 動いていないか（前後に ALIGN_STILL_MOVE_MM、向きに ALIGN_STILL_ANGLE_DEG より動いていなければ true） */
 static bool has_stayed_still(float start_distance_mm, float start_angle_deg)
 {
@@ -826,59 +913,35 @@ static bool has_stayed_still(float start_distance_mm, float start_angle_deg)
   return true;
 }
 
-/* 前の壁で、位置と向きを、合うまで直す（止まっているときに呼ぶ。2026-12-16 に「0.5 秒で必ず終わる」から変えた）。
- * 流れ：
- *   1. 前壁合わせを始める（目標の速さ・角速度は、割り込みの中で ctrl/control.c が前の壁から決める）
- *   2. 1ms ごとに「合っているか」を見る。合っている状態が、動かないまま ALIGN_STILL_TIME_MS 続いたら終わる
- *      （合っている状態が続き始めたときの位置と向きを覚えておき、そこから動いたら、そこから数え直す）
- *      （ただし、始めてから ALIGN_MIN_TIME_MS たつまでは終わらない）
- *   3. ALIGN_TIME_MAX_MS たっても合わなければ、あきらめて終わる（合わなかった回数を数える）
- * 合ったら true を返す */
-bool run_front_align(void)
-{
-  if (failsafe_is_stopped()) {
-    return false;
-  }
-  control_set_front_align(true);
-  uint32_t start_ms = timebase_get_ms();
-  uint32_t aligned_since_ms = start_ms;  /* 「合っていて止まっている」が続き始めた時刻 */
-  float aligned_since_mm = 0.0f;         /* そのときの走った距離 [mm] */
-  float aligned_since_deg = 0.0f;        /* そのときの向き [deg] */
-  bool was_aligned = false;              /* 1 つ前に見たとき、合っていたか */
-  bool is_done = false;
-  while (true) {
-    if (failsafe_is_stopped()) {
-      break;
-    }
-    uint32_t now_ms = timebase_get_ms();
-    uint32_t elapsed_ms = now_ms - start_ms;
-    if (elapsed_ms >= ALIGN_TIME_MAX_MS) {
-      break;  /* 上限まで続けても合わなかった */
-    }
-    if (is_front_aligned()) {
-      /* 合い始めたとき、または合ったまま動いてしまったときは、今の時刻・位置・向きから数え直す */
-      if (!was_aligned || !has_stayed_still(aligned_since_mm, aligned_since_deg)) {
-        aligned_since_ms = now_ms;
-        aligned_since_mm = odometry_get_distance_mm();
-        aligned_since_deg = imu_get_angle_deg();
-        was_aligned = true;
-      }
-      uint32_t aligned_ms = now_ms - aligned_since_ms;
-      if (elapsed_ms >= ALIGN_MIN_TIME_MS && aligned_ms >= ALIGN_STILL_TIME_MS) {
-        is_done = true;
-        break;
-      }
-    } else {
-      was_aligned = false;
-    }
-    timebase_wait_ms(1);
-  }
-  control_set_front_align(false);
+/* 前壁合わせのあいだの状態（run_front_align()） */
+typedef enum {
+  ALIGN_STATE_MOVING,    /* まだ合っていない（直している途中） */
+  ALIGN_STATE_ALIGNED,   /* 距離も向きも合っている */
+  ALIGN_STATE_AT_LIMIT   /* 向きは合っているが、距離が合わないまま、動いてよい距離の端で止められている（これ以上は直せない） */
+} align_state_t;
 
-  /* 回数と、合わなかった回数・かかった時間・終わったときのずれを覚える（モード7 No.1 の結果に出す） */
+/* 前壁合わせの、今の状態 */
+static align_state_t get_align_state(void)
+{
+  if (is_front_aligned()) {
+    return ALIGN_STATE_ALIGNED;
+  }
+  if (control_is_front_align_at_limit() && fabsf(wall_ctrl_get_front_angle_error()) <= ALIGN_DONE_ANGLE_MM) {
+    return ALIGN_STATE_AT_LIMIT;
+  }
+  return ALIGN_STATE_MOVING;
+}
+
+/* 前壁合わせを 1 回終えたときに、回数・合わなかった回数・かかった時間・終わったときのずれを覚える（モード7 No.1 の結果に出す）。
+ * end_state は終わったときの状態（ALIGN_STATE_MOVING なら、ALIGN_TIME_MAX_MS の時間切れか、フェイルセーフで止まった） */
+static void record_align_result(align_state_t end_state, uint32_t start_ms)
+{
   s_align_count = s_align_count + 1;
-  if (!is_done) {
+  if (end_state != ALIGN_STATE_ALIGNED) {
     s_align_timeout_count = s_align_timeout_count + 1;
+  }
+  if (end_state == ALIGN_STATE_AT_LIMIT) {
+    s_align_limit_count = s_align_limit_count + 1;
   }
   uint32_t used_ms = timebase_get_ms() - start_ms;
   if (used_ms > s_align_longest_ms) {
@@ -892,7 +955,69 @@ bool run_front_align(void)
   if (angle_error_mm > s_align_worst_angle_mm) {
     s_align_worst_angle_mm = angle_error_mm;
   }
-  return is_done;
+}
+
+/* 前の壁で、位置と向きを、合うまで直す（止まっているときに呼ぶ。2026-12-16 に「0.5 秒で必ず終わる」から変えた）。
+ * 流れ：
+ *   1. 前壁合わせを始める（目標の速さ・角速度は、割り込みの中で ctrl/control.c が前の壁から決める）
+ *   2. 1ms ごとに、今の状態（get_align_state()）を見る。
+ *      「合っている」が、動かないまま ALIGN_STILL_TIME_MS 続いたら、合ったとして終わる
+ *      「端で止められている」（向きは合っているが、距離が合わないまま、前後に動いてよい距離の端に来た）が、
+ *      動かないまま ALIGN_LIMIT_GIVE_UP_MS 続いたら、これ以上は直せないので、あきらめて終わる（2026-12-18。
+ *      それまでは、端に来ても ALIGN_TIME_MAX_MS まで待っていた。待っても動けないので、終わったときの位置と向きは同じ）
+ *      （その状態になり始めたときの位置と向きを覚えておき、そこから動いたら、そこから数え直す）
+ *      （ただし、始めてから ALIGN_MIN_TIME_MS たつまでは終わらない）
+ *   3. ALIGN_TIME_MAX_MS たっても終わらなければ、あきらめて終わる（合わなかった回数を数える）
+ * 合ったら true を返す */
+bool run_front_align(void)
+{
+  if (failsafe_is_stopped()) {
+    return false;
+  }
+  control_set_front_align(true);
+  uint32_t start_ms = timebase_get_ms();
+  align_state_t last_state = ALIGN_STATE_MOVING;  /* 1 つ前に見たときの状態 */
+  uint32_t state_since_ms = start_ms;            /* 今の状態が続き始めた時刻 */
+  float state_since_mm = 0.0f;                   /* そのときの走った距離 [mm] */
+  float state_since_deg = 0.0f;                  /* そのときの向き [deg] */
+  align_state_t end_state = ALIGN_STATE_MOVING;  /* 終わったときの状態（MOVING のままなら時間切れ） */
+  while (true) {
+    if (failsafe_is_stopped()) {
+      break;
+    }
+    uint32_t now_ms = timebase_get_ms();
+    uint32_t elapsed_ms = now_ms - start_ms;
+    if (elapsed_ms >= ALIGN_TIME_MAX_MS) {
+      break;  /* 上限まで続けても合わなかった */
+    }
+    align_state_t state = get_align_state();
+    if (state != ALIGN_STATE_MOVING) {
+      /* その状態になり始めたとき、またはその状態のまま動いてしまったときは、今の時刻・位置・向きから数え直す */
+      if (state != last_state || !has_stayed_still(state_since_mm, state_since_deg)) {
+        state_since_ms = now_ms;
+        state_since_mm = odometry_get_distance_mm();
+        state_since_deg = imu_get_angle_deg();
+      }
+      /* その状態が、どれだけ続いたら終わるか（合ったときと、端であきらめるときで違う） */
+      uint32_t need_ms = ALIGN_STILL_TIME_MS;
+      if (state == ALIGN_STATE_AT_LIMIT) {
+        need_ms = ALIGN_LIMIT_GIVE_UP_MS;
+      }
+      uint32_t state_ms = now_ms - state_since_ms;
+      if (elapsed_ms >= ALIGN_MIN_TIME_MS && state_ms >= need_ms) {
+        end_state = state;
+        break;
+      }
+    }
+    last_state = state;
+    timebase_wait_ms(1);
+  }
+  control_set_front_align(false);
+  record_align_result(end_state, start_ms);
+  if (end_state == ALIGN_STATE_ALIGNED) {
+    return true;
+  }
+  return false;
 }
 
 /* 前の壁で、位置と向きを直す（止まっているときに呼ぶ） */
@@ -1114,7 +1239,8 @@ void run_fast_set_diag_correction(bool on)
   s_diag_correction = on;
 }
 
-/* 斜めの直進を始める前・終わったあとに、斜めの直進のしるしと、斜めの補正を入れる・切る（ctrl/control.c）。
+/* 斜めの直進（と、斜めのターンの斜めの向きで走る前距離・後距離）を始める前・終わったあとに、
+ * 斜めの直進のしるしと、斜めの補正を入れる・切る（ctrl/control.c）。
  * 広いところで走っているとき（ターンの調整）は、斜めの直進のあいだ、壁を見ないで向きを戻す */
 static void set_on_diagonal(bool on)
 {
@@ -1127,6 +1253,19 @@ static void set_on_diagonal(bool on)
     control_set_diag_control(false);
     control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
   }
+}
+
+/* 斜めのターンの、斜めの向きで走る前距離・後距離で、斜めの補正を入れるか（config/run_params.h の DIAG_CONTROL_IN_TURN_ENABLE）。
+ * 最短走行のときだけ入れる。ターンの調整（広いところ）では入れない（入れると、ターンのずれと補正が混ざるため） */
+static bool diag_control_in_turn(void)
+{
+  if (DIAG_CONTROL_IN_TURN_ENABLE != 1) {
+    return false;
+  }
+  if (s_open_area) {
+    return false;
+  }
+  return true;
 }
 
 /* 最短走行を始める。ジャイロのゼロ点を測り直して、制御とログを始める（機体はまだ動かない） */
@@ -1183,6 +1322,18 @@ void run_fast_open_straight(float distance_mm, float max_speed_mm_s, float end_s
   control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
 }
 
+/* 縦横の直進のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う。
+ * ターンが終わってすぐの、信用できない端（edge_untrusted_after_turn()）なら、記録だけして使わない（not used と出る）。
+ * skip_start_cell は use_found_edge() と同じ */
+static void use_edge_in_straight(bool is_left, bool skip_start_cell)
+{
+  if (edge_untrusted_after_turn(is_left)) {
+    record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
+    return;
+  }
+  use_found_edge(is_left, FAST_WALL_EDGE_ENABLE, skip_start_cell);
+}
+
 /* distance_mm まっすぐ進む。max_speed_mm_s まで速くしてから、end_speed_mm_s（次のターンの速さ）まで遅くして戻る。
  * 横の壁に沿って走る補正を入れる。進むあいだ、壁切れを探す（先頭のコメントの「■ 壁切れ」）。
  * start_in_cell_mm は、直進を始める位置が、うしろの区画の境目から何 mm 先か（区画のまん中なら 45、境目なら 0。
@@ -1203,10 +1354,10 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
   /* 着くまで、休まずに端を見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
     if (new_edge_found(true)) {
-      use_found_edge(true, FAST_WALL_EDGE_ENABLE, from_start_cell);
+      use_edge_in_straight(true, from_start_cell);
     }
     if (new_edge_found(false)) {
-      use_found_edge(false, FAST_WALL_EDGE_ENABLE, from_start_cell);
+      use_edge_in_straight(false, from_start_cell);
     }
   }
   /* 次が正面から入るターンなら、その前距離で、この見張りの続きを見る（run_pre_with_edges()） */
@@ -1270,18 +1421,27 @@ static void record_turn_pre(run_fast_turn_t turn, bool is_left, float changed_mm
 }
 
 /* 前距離のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う（前距離の残りを直す。直した量は
- * s_last_edge_changed_mm）。使えて、しかもそれが front_cell 番目の境目（曲がる区画の前の境目）の端なら true */
+ * s_last_edge_changed_mm）。それが front_cell 番目の境目（曲がる区画の前の境目）の端なら true
+ * （使えたときと、ターンのすぐあとで使わなかったとき。読み違いとして使わなかったときは false） */
 static bool use_edge_in_pre(bool is_left, int front_cell)
 {
   /* ターンが終わってすぐの端は、山の高さがわからないまま見つけたものなので、記録だけして使わない
-   * （config/run_params.h の TURN_EDGE_SKIP_AFTER_TURN_MM） */
-  if (s_found_edge_mm < s_turn_end_mm + TURN_EDGE_SKIP_AFTER_TURN_MM) {
+   * （edge_untrusted_after_turn()。縦横の直進と同じ判定）。
+   * ただし、ターンが終わったときにまだ壁の高い値が見えていた（山が TURN_EDGE_AFTER_TURN_PEAK_* 以上）なら、
+   * 下がり始める前から見ているので、ふつうの端と同じように使う（2026-12-18。斜め入り 135° の前の、左の壁の終わり） */
+  int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
+  if (edge_untrusted_after_turn(is_left)) {
     s_last_edge_changed_mm = 0.0f;
     record_edge(boundary_error_mm(s_found_boundary_mm), is_left, s_found_is_pillar, false);
+    /* 位置は信用できないので直さないが、曲がる区画の前の境目の端をもう通りすぎたことは確か。
+     * そのときは true を返して、端を待って前距離を長くするのをやめる（2026-12-18。logs/20261218-214006 の大回り右 180° で、
+     * 斜め出左 45° のすぐあとに右の柱の端を見つけていた〈−12.3mm、not used〉のに、見つけていないとして 10mm 待ち、遅れて曲がった） */
+    if (cell == front_cell) {
+      return true;
+    }
     return false;
   }
   bool used = use_found_edge(is_left, TURN_EDGE_ENABLE, s_watch_skip_start_cell);
-  int cell = (int)roundf(s_found_boundary_mm / CELL_MM);  /* 何番目の境目か（整数にする） */
   if (used && cell == front_cell) {
     return true;
   }
@@ -1298,7 +1458,8 @@ static bool use_edge_in_pre(bool is_left, int front_cell)
  *   3. 走っているあいだ、左右の端を見て、見つけたら直進と同じように前距離の残りを直す（use_found_edge()）。
  *      前に進みすぎていれば短くなり（0 まで）、遅れていれば長くなる
  *   4. 前距離が長いターン（TURN_EDGE_WAIT_MIN_PRE_MM 以上）は、曲がる区画の前の境目の端を見つけないまま、
- *      前距離の終わりの 1mm 手前まで来たら、TURN_EDGE_WAIT_MAX_MM だけ長くして待つ（機体が遅れているとき）
+ *      前距離の終わりの 1mm 手前まで来たら、TURN_EDGE_WAIT_MAX_MM だけ長くして待つ（機体が遅れているとき）。
+ *      直前の直進でその端をもう使っていたら（機体が前に進みすぎていたとき）、見つけたとして待たない
  *   5. 待っているあいだにその端を見つけたら、3 で端に合わせたうえで、4 で長くした分を戻す
  *   6. 曲がり始めるときに、前距離を変えた量などを記録する（record_turn_pre()） */
 static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run_fast_turn_t kind, bool continue_watch)
@@ -1317,6 +1478,14 @@ static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run
   float added_mm = 0.0f;       /* 直進の長さを、ここまでに変えた量 */
   float wait_added_mm = 0.0f;  /* 4 で長くした量（5 で戻すため） */
   bool front_found = false;    /* 曲がる区画の前の境目の端を使えたか */
+  /* 直前の直進で、曲がる区画の前の境目の端をもう使っていたら、使えたとする（2026-12-18 のレビューで足した）。
+   * 機体が思っているより 4.5mm より前にいると、その端は直進の終わり近くで見つかり、直進のほうで使われる。
+   * そのときは前距離のあいだに新しい端は来ないので、こうしないと、もう通りすぎた端を待って前距離を
+   * TURN_EDGE_WAIT_MAX_MM 長くし、遅れて曲がってしまう（logs/20261218-214722 の edge 5 と pre 7 で、そうなる手前まで来ていた。
+   * そのときは大回り 90° で、待たないターンだったので遅れなかった） */
+  if (continue_watch && s_last_used_cell == front_cell) {
+    front_found = true;
+  }
   bool waited = false;         /* 4 をしたか */
   bool can_wait = TURN_EDGE_ENABLE == 1 && pre_mm >= TURN_EDGE_WAIT_MIN_PRE_MM;
   trajectory_start_straight(pre_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
@@ -1388,6 +1557,14 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   bool continue_watch = s_watch_continues;
   s_watch_continues = false;
   bool diagonal_entry = kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135 || kind == RUN_FAST_TURN_V90;
+  /* 斜めの向きで終わるターン（後距離も斜めの向きで走る） */
+  bool diagonal_exit = kind == RUN_FAST_TURN_IN45 || kind == RUN_FAST_TURN_IN135 || kind == RUN_FAST_TURN_V90;
+  /* 斜めの向きで走る前距離・後距離で、斜めの補正を入れるか（diag_control_in_turn()） */
+  bool diag_control_pre = diagonal_entry && diag_control_in_turn();
+  bool diag_control_post = diagonal_exit && diag_control_in_turn();
+  if (diag_control_pre) {
+    set_on_diagonal(true);  /* 前距離のあいだは、斜めの直進と同じく斜めの補正を入れる */
+  }
   /* 区画のまん中で、縦横の向きで終わるターン（後距離のあいだも壁切れを見られる） */
   bool orthogonal_exit = kind == RUN_FAST_TURN_BIG90 || kind == RUN_FAST_TURN_BIG180
                          || kind == RUN_FAST_TURN_OUT45 || kind == RUN_FAST_TURN_OUT135;
@@ -1396,8 +1573,12 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     run_pre_with_edges(pre_mm, speed_mm_s, is_left, kind, continue_watch);
   } else if (diagonal_entry && PILLAR_ADJUST_ENABLE == 1 && s_pillar_wait) {
     /* 斜めから入るターンは、前距離を曲がる側の柱に合わせて走る（run_pre_with_pillar()）。
-     * 柱に合わせて決めた目標は、組 1 の斜め出 45°・V90 にしかないので、ほかは「まだ通りすぎていなければ待つ」だけにする */
-    bool use_target = use_pillar_target && kind != RUN_FAST_TURN_OUT135;
+     * 柱に合わせて決めた目標は、斜め出 45°・V90 と、斜め出 左 135° にしかないので、斜め出 右 135° は「まだ通りすぎていなければ待つ」だけにする
+     * （斜め出 右 135° は、まだ走ったログがない） */
+    bool use_target = use_pillar_target;
+    if (kind == RUN_FAST_TURN_OUT135 && !is_left) {
+      use_target = false;
+    }
     float changed_mm = run_pre_with_pillar(pre_mm, speed_mm_s, is_left, kind, use_target);
     record_pillar_pass(kind, is_left, changed_mm);
   } else {
@@ -1406,6 +1587,9 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     if (diagonal_entry) {
       record_pillar_pass(kind, is_left, 0.0f);  /* 合わせないときも、柱を通りすぎてから曲がり始めるまでは記録する */
     }
+  }
+  if (diag_control_pre) {
+    set_on_diagonal(false);  /* 曲がっているあいだは、斜めの補正を入れない（前のとおり） */
   }
   if (failsafe_is_stopped()) {
     return;
@@ -1419,7 +1603,8 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (failsafe_is_stopped()) {
     return;
   }
-  /* ターンが終わった位置を覚える（終わってから、もう進んでしまった分を引く。run_pre_with_edges() で、すぐあとの端を使わないため） */
+  /* ターンが終わった位置を覚える（終わってから、もう進んでしまった分を引く。前距離と縦横の直進で、すぐあとの端を使わないため。
+   * edge_untrusted_after_turn()） */
   s_turn_end_mm = odometry_get_distance_mm() - trajectory_get_overrun_mm();
   /* 区画のまん中で終わるターンは、後距離のあいだから壁切れの見張りを始める。次が正面から入るターンなら、
    * その前距離で続きを見る（ターンが続くとき。run_pre_with_edges()）。後距離を始める位置は、区画のまん中の post_mm 手前 */
@@ -1427,16 +1612,18 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
     watch_edges_start(HALF_CELL_MM - post_mm + trajectory_get_overrun_mm());
     s_watch_skip_start_cell = false;
   }
+  if (diag_control_post) {
+    set_on_diagonal(true);  /* 後距離のあいだも、斜めの直進と同じく斜めの補正を入れる */
+  }
   trajectory_start_straight(post_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
   wait_until_done();
+  if (diag_control_post) {
+    set_on_diagonal(false);
+  }
   if (orthogonal_exit && s_turn_edge_on) {
     s_watch_continues = true;
   }
 }
-
-/* 大回り・斜めのターンで使う、ターンの値の組（1〜3 のどれか。config/turn_params.h の「■ ターンの組」）。
- * run_fast_set_turn_set() で変える。はじめは組 1 */
-static int s_turn_set = 1;
 
 /* 組 1 のターン turn の値を、config/turn_params.h から取り出す（前距離・後距離は、計算の値に実機で足す分を足したもの） */
 static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
@@ -1649,8 +1836,8 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
 {
-  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、組 1 で測った値なので、組 1 のときだけ使う */
-  bool use_pillar_target = s_turn_set == 1;
+  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、どの組にもある（組 2・3 は組 1 から計算した値。2026-12-18 から） */
+  bool use_pillar_target = true;
   fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn, use_pillar_target);
 }
 
