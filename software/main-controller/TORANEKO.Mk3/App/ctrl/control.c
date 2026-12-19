@@ -161,12 +161,15 @@ static volatile float s_heading_error_deg = 0.0f;      /* 目標の向きの、�
 static volatile float s_heading_hold_omega_deg_s = 0.0f;  /* 向きを戻すために足した角速度（ログ用） */
 static volatile int s_slow_ticks = 0;               /* 「目標よりずっと遅い」が続いた制御周期の数 */
 static volatile int s_stall_ticks = 0;              /* 「ほとんど進んでいない」が続いた制御周期の数 */
+static volatile bool s_failsafe_relaxed = false;    /* 「目標よりずっと遅い」を、最短走行用のゆるい値で見るか（control_set_failsafe_relaxed()） */
 static volatile control_failsafe_reason_t s_failsafe_reason = CONTROL_FAILSAFE_NONE;  /* 最後に止めたわけ */
 static volatile bool s_open_loop_forward = false;   /* 前に進む分の電圧を、決めた値のままにしているか（モーターの定数を測る。下の「電圧を決めたまま進む」） */
 static volatile float s_open_loop_forward_v = 0.0f; /* そのときの、前に進む分の電圧 [V] */
 
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
+/* FAST_FAILSAFE_HOLD_MS（最短走行の「目標よりずっと遅い」）を、制御周期の数にしたもの */
+#define FAST_FAILSAFE_HOLD_TICKS (FAST_FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
 
 #define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.1mm ぶん。forward_friction_ff_v） */
 #define ALIGN_TURN_FRICTION_MIN_DEG_S 5.0f  /* 前壁合わせで、回る摩擦の分を足す目標の角速度の下限 [deg/s]（左右の差 約 0.3mm ぶん。turn_voltage。2026-12-16） */
@@ -218,6 +221,13 @@ void control_restart(void)
 void control_set_heading_hold(bool on)
 {
   s_heading_hold_enabled = on;
+}
+
+/* フェイルセーフの「目標よりずっと遅い」（F2）を、最短走行用のゆるい値（config/ctrl_gains.h の FAST_*）で見る（true）・
+ * ふだんの値で見る（false）。最短走行の走っているあいだだけ入れる（sys/shortest.c。2026-12-19） */
+void control_set_failsafe_relaxed(bool on)
+{
+  s_failsafe_relaxed = on;
 }
 
 /* 横の壁の補正・斜めの補正を切っている直進でも、向きを戻す（true）・戻さない（false）。
@@ -758,8 +768,8 @@ static void record_log(void)
   log_record(values);
 }
 
-/* condition が続いた制御周期の数を数える（当てはまらなければ 0 に戻す）。FAILSAFE_HOLD_TICKS に届いたら true */
-static bool held_long_enough(bool condition, volatile int *ticks)
+/* condition が続いた制御周期の数を数える（当てはまらなければ 0 に戻す）。hold_ticks に届いたら true */
+static bool held_long_enough(bool condition, volatile int *ticks, int hold_ticks)
 {
   /* ticks は「数を入れておく変数の場所」。2 つの異常で、同じ数え方を使い回すため */
   if (!condition) {
@@ -767,7 +777,7 @@ static bool held_long_enough(bool condition, volatile int *ticks)
     return false;
   }
   *ticks = *ticks + 1;
-  if (*ticks >= FAILSAFE_HOLD_TICKS) {
+  if (*ticks >= hold_ticks) {
     return true;
   }
   return false;
@@ -780,7 +790,11 @@ static bool held_long_enough(bool condition, volatile int *ticks)
 static bool is_much_slower(void)
 {
   float drop_mm_s = target_speed_mm_s() - odometry_get_speed_mm_s();
-  if (drop_mm_s > SPEED_DROP_LIMIT_MM_S) {
+  float limit_mm_s = SPEED_DROP_LIMIT_MM_S;
+  if (s_failsafe_relaxed) {
+    limit_mm_s = FAST_SPEED_DROP_LIMIT_MM_S;  /* 最短走行のあいだは、ゆるくする */
+  }
+  if (drop_mm_s > limit_mm_s) {
     return true;
   }
   return false;
@@ -811,8 +825,12 @@ static control_failsafe_reason_t find_failsafe_reason(void)
     return CONTROL_FAILSAFE_ANGLE;
   }
   /* 2 つとも毎回数える（片方が当てはまっても、もう片方の数を続けて数えるため） */
-  bool slow = held_long_enough(is_much_slower(), &s_slow_ticks);
-  bool stalled = held_long_enough(is_stalled(), &s_stall_ticks);
+  int slow_hold_ticks = FAILSAFE_HOLD_TICKS;
+  if (s_failsafe_relaxed) {
+    slow_hold_ticks = FAST_FAILSAFE_HOLD_TICKS;  /* 最短走行のあいだは、長く続いたときだけ止める */
+  }
+  bool slow = held_long_enough(is_much_slower(), &s_slow_ticks, slow_hold_ticks);
+  bool stalled = held_long_enough(is_stalled(), &s_stall_ticks, FAILSAFE_HOLD_TICKS);
   if (slow) {
     return CONTROL_FAILSAFE_SLOW;
   }

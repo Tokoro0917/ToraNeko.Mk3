@@ -74,6 +74,7 @@
 #include "config/robot_params.h"
 #include "config/run_params.h"
 #include "config/turn_params.h"
+#include "ctrl/control.h"
 #include "ctrl/run.h"
 #include "ctrl/trajectory.h"
 #include "ctrl/wall_ctrl.h"
@@ -677,6 +678,7 @@ shortest_result_t shortest_run(int number, int goal_x, int goal_y)
     start_suction(number);
   }
   run_fast_set_turn_set(turn_set_of(number));  /* No. ごとの組で曲がる（turn_set_of()） */
+  control_set_failsafe_relaxed(true);  /* 走っているあいだは、フェイルセーフの「目標よりずっと遅い」をゆるくする（config/ctrl_gains.h の FAST_*） */
   run_fast_start();  /* ジャイロのゼロ点を測り直してから、制御を始める（No.4〜10 は、吸ったまま測る） */
   if (uses_diagonal(number)) {
     run_diagonal_path(number);
@@ -690,6 +692,7 @@ shortest_result_t shortest_run(int number, int goal_x, int goal_y)
   }
 
   fan_stop();  /* 吸引を止める（No.1〜3 は回していないので、何も変わらない） */
+  control_set_failsafe_relaxed(false);  /* ゴールで向きを変えるところからは、ふだんの値に戻す */
   run_fast_set_turn_set(1);  /* 組 1 に戻す */
 
   if (failsafe_is_stopped()) {

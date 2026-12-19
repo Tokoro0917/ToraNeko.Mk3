@@ -237,5 +237,10 @@
 #define STALL_TARGET_MIN_MM_S   200.0f  /* F3：加速も減速もせず、目標の速さがこれ以上で走っているはずなのに… */
 #define STALL_SPEED_MAX_MM_S    50.0f   /*     測った速さがこれより遅い（壁を押し続けている）[mm/s] */
 #define FAILSAFE_HOLD_MS        10      /* F4：当てはまった状態がこれだけ続いたら止める [ms] */
+/* 最短走行のあいだだけ使う、ゆるい F2（2026-12-19。作者の指示。sys/shortest.c が control_set_failsafe_relaxed() で切りかえる）。
+ * 最短走行で止まったのは、ほとんどが F2 だった。少し当たっても走り続けられるように、遅れの幅と続く時間を大きくする。
+ * 位置・角度のずれ（上の 30mm・30°）と F3（進まない）は、最短走行でもそのまま（大きくずれたときと、壁を押し続けたときは止める） */
+#define FAST_SPEED_DROP_LIMIT_MM_S 600.0f  /* 最短走行の F2：目標の速さより、これ以上遅い [mm/s]（ふだんは 300） */
+#define FAST_FAILSAFE_HOLD_MS      30      /* 最短走行の F2：これだけ続いたら止める [ms]（ふだんは 10） */
 
 #endif /* CONFIG_CTRL_GAINS_H */

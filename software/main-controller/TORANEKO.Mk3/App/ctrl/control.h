@@ -11,6 +11,7 @@ void control_start(void);
 void control_restart(void);
 void control_set_heading_hold(bool on);
 void control_set_heading_hold_without_walls(bool on);
+void control_set_failsafe_relaxed(bool on);
 void control_stop(void);
 void control_update(void);
 void control_set_wall_control(bool on);
