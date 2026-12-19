@@ -1,0 +1,5 @@
+#BEGIN WALLREF set=1
+sensor,raw,home
+L,1361.1,1460
+R,949.8,815
+#END WALLREF

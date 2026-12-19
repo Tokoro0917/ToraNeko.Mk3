@@ -2873,6 +2873,12 @@ void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_s
   fast_straight(distance_mm, max_speed_mm_s, end_speed_mm_s, accel_mm_s2);
 }
 
+/* フェイルセーフをゆるくする（ctrl/control.c）。このテストでは使わないので、何もしない */
+void control_set_failsafe_relaxed(bool on)
+{
+  (void)on;
+}
+
 /* ターンごとの速さ（ctrl/run.c と同じく、config/turn_params.h の *_SPEED_MM_S） */
 /* ターンの値の組（ctrl/run.c と同じ。1：800・600mm/s、2：吸引 5V で滑り始めの 8 割まで、3：吸引 7V で滑り始めの 8 割まで） */
 static int s_fast_turn_set = 1;

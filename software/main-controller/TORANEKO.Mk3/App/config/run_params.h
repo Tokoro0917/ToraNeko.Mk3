@@ -84,7 +84,7 @@
 #define SHORTEST5_DIAG_MAX_SPEED_MM_S 1200.0f
 #define SHORTEST5_DIAG_ACCEL_MM_S2    6000.0f
 /* No.4〜10 の吸引の電圧 [V]（2026-11-10。No. ごとに変えられるようにした。No.1〜3 は吸引しない）。
- * 上限は drv/fan.c の FAN_LIMIT_V（7.0V）。2026-11-10 の吸引の力のテストで、5V 130g、6V 150g、7V 170g。
+ * 上限は drv/fan.c の FAN_LIMIT_V（7.5V。2026-12-19 に 7.0 から上げた）。2026-11-10 の吸引の力のテストで、5V 130g、6V 150g、7V 170g。
  * 6V・7V はファンのモーターの定格（3.7V）の 2 倍近いので、熱くなりやすい。続けて何回も走らせない。
  * 吸引を強くすると摩擦も増える（config/ctrl_gains.h の FF_SUCTION_FRICTION_V は 5V で決めた値）。
  * ターンの前距離・後距離も、走るときと同じ電圧で合わせる（モード3 は、走らせる組を使う No. の電圧を自動で使う。sys/turn_test.c）。
@@ -93,9 +93,13 @@
 #define SHORTEST5_SUCTION_V 5.0f
 #define SHORTEST6_SUCTION_V 5.0f
 #define SHORTEST7_SUCTION_V 5.0f
-#define SHORTEST8_SUCTION_V 7.0f   /* 組 3 のターンは吸引 7V で決めた速さなので、いちばん強く吸う（続けて走らせない） */
-#define SHORTEST9_SUCTION_V 7.0f   /* No.8 と同じ */
-#define SHORTEST10_SUCTION_V 7.0f  /* No.8 と同じ */
+/* 組 3 のターンは吸引 7V で決めた速さなので、いちばん強く吸う（続けて走らせない）。
+ * 2026-12-19 に、作者の指示で 7.0 → 7.5V にした（No.10 で、斜め出右 45° を 1300mm/s で曲がっているあいだに向きが目標より
+ * 6〜7° 遅れ〈滑っていた〉、右の壁に当たった。logs/20261219-155109_log.txt）。ターンの速さ・前距離・後距離は 7V のまま。
+ * 電池の電圧が 7.5V より低いときは、電池の電圧までしかかからない（drv/fan.c） */
+#define SHORTEST8_SUCTION_V 7.5f
+#define SHORTEST9_SUCTION_V 7.5f   /* No.8 と同じ */
+#define SHORTEST10_SUCTION_V 7.5f  /* No.8 と同じ */
 
 /* ■ 2026-12-14 にターンの組を作り直して、No.6〜12 を No.6〜10 に並べ直した（作者が決めた）。
  *   ターンの組 2・3 は、ターンごとに「滑り始めの 8 割まで」の速さ（config/turn_params.h）。

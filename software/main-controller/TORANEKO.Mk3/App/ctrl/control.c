@@ -50,12 +50,13 @@
  * 同じくらいだった。大回り・斜めのターンの角度合わせ（control_get_heading_error_45_deg()）も目標の向きで見るので、そろえた。
  * 迷路の向きの基準（下の「基準の向き」）は、今までどおりジャイロの角度で決める（壁に合わせたときに、本当に向いている向きなので）
  * 速さに比例させるのは、向きが戻るまでに進む距離を、速さによらずそろえるため（1000 ÷ HEADING_HOLD_GAIN mm で戻る）。
- * 斜めの直進でも、斜めの補正を入れているのに柱や壁が見えていない（前のセンサがしきい値を超えていない）ときは、
- * 同じように戻す。斜めの迷路の向きは、基準の向きから 45° ずらして 90° ごと（45°・135°・−45°・−135°）。
- * 斜めの補正で向きを変えたあと、柱を過ぎたら向きを戻すので、ずれた向きのまま次の柱へ向かって進まない。
+ * 斜めの直進では、斜めの補正を入れているときは戻さない（2026-12-19 から。前は、柱や壁が見えていないときは戻していたが、
+ * 補正で向けた向きを柱と柱のあいだで元に戻してしまい、横にはほとんど戻れていなかった。should_hold_heading() のコメント）。
+ * 斜めの補正を切っているとき（ターンの調整）は、下の「壁を見ないで戻す」で戻す。斜めの迷路の向きは、基準の向きから
+ * 45° ずらして 90° ごと（45°・135°・−45°・−135°）。
  * 壁を見ないで戻す（control_set_heading_hold_without_walls(true)。ターンの調整。2026-11-23）：ターンの調整は、壁のない
  * 広いところで走るので、横の壁の補正も斜めの補正も切っている。そのときも、最短走行と同じように直進のあいだ向きを戻す
- * （補正を切ったまま、いつも戻す。斜めの補正を入れているときは、ふだんと同じく柱や壁が見えていないときだけ）。
+ * （補正を切ったまま、いつも戻す。斜めの補正を入れているときは、斜めでは戻さない）。
  * 基準の向き：
  *   - 制御を始めたときの向き（control_start()。最短走行は、これだけ）
  *   - 壁で姿勢を合わせたとき（前壁合わせ・横壁合わせのあと。ctrl/run.c が control_reset_heading_reference() を呼ぶ）
@@ -160,12 +161,15 @@ static volatile float s_heading_error_deg = 0.0f;      /* 目標の向きの、�
 static volatile float s_heading_hold_omega_deg_s = 0.0f;  /* 向きを戻すために足した角速度（ログ用） */
 static volatile int s_slow_ticks = 0;               /* 「目標よりずっと遅い」が続いた制御周期の数 */
 static volatile int s_stall_ticks = 0;              /* 「ほとんど進んでいない」が続いた制御周期の数 */
+static volatile bool s_failsafe_relaxed = false;    /* 「目標よりずっと遅い」を、最短走行用のゆるい値で見るか（control_set_failsafe_relaxed()） */
 static volatile control_failsafe_reason_t s_failsafe_reason = CONTROL_FAILSAFE_NONE;  /* 最後に止めたわけ */
 static volatile bool s_open_loop_forward = false;   /* 前に進む分の電圧を、決めた値のままにしているか（モーターの定数を測る。下の「電圧を決めたまま進む」） */
 static volatile float s_open_loop_forward_v = 0.0f; /* そのときの、前に進む分の電圧 [V] */
 
 /* FAILSAFE_HOLD_MS を、制御周期の数にしたもの */
 #define FAILSAFE_HOLD_TICKS (FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
+/* FAST_FAILSAFE_HOLD_MS（最短走行の「目標よりずっと遅い」）を、制御周期の数にしたもの */
+#define FAST_FAILSAFE_HOLD_TICKS (FAST_FAILSAFE_HOLD_MS * CTRL_FREQ_HZ / 1000)
 
 #define ALIGN_FRICTION_MIN_SPEED_MM_S 2.0f  /* 前壁合わせで、摩擦の分を足す目標の速さの下限 [mm/s]（前のずれ 約 0.1mm ぶん。forward_friction_ff_v） */
 #define ALIGN_TURN_FRICTION_MIN_DEG_S 5.0f  /* 前壁合わせで、回る摩擦の分を足す目標の角速度の下限 [deg/s]（左右の差 約 0.3mm ぶん。turn_voltage。2026-12-16） */
@@ -217,6 +221,13 @@ void control_restart(void)
 void control_set_heading_hold(bool on)
 {
   s_heading_hold_enabled = on;
+}
+
+/* フェイルセーフの「目標よりずっと遅い」（F2）を、最短走行用のゆるい値（config/ctrl_gains.h の FAST_*）で見る（true）・
+ * ふだんの値で見る（false）。最短走行の走っているあいだだけ入れる（sys/shortest.c。2026-12-19） */
+void control_set_failsafe_relaxed(bool on)
+{
+  s_failsafe_relaxed = on;
 }
 
 /* 横の壁の補正・斜めの補正を切っている直進でも、向きを戻す（true）・戻さない（false）。
@@ -573,8 +584,13 @@ static bool should_hold_heading(float speed_mm_s)
   }
   if (s_on_diagonal) {
     if (s_diag_control) {
-      /* 斜めの補正を入れている：柱や壁が見えていないときだけ */
-      return s_diag_used == 0;
+      /* 斜めの補正を入れている：戻さない（2026-12-19。作者の了承）。
+       * 前は「柱や壁が見えていないときだけ戻す」にしていたが、モード3 No.9 で、左の柱で右へ 2〜3° 向けても、柱が見えなく
+       * なった瞬間に 45deg/s で元の向きに戻してしまい、横にはほとんど戻れず、次の左の柱にまた近づいていた
+       * （logs/20261219-160954・161029・161059）。斜めでは柱が 63.6mm ごとに左右交互に見えるので、補正で向けた向きを残して、
+       * 反対側の柱に押し返してもらう（KOGUMA と同じく、左右の柱の押し合いでまん中に寄せる）。柱が見えないあいだは、
+       * ジャイロで向きを保つだけ */
+      return false;
     }
     /* 斜めの補正を切っている：壁を見ないで戻すとき（ターンの調整）だけ */
     return s_hold_without_walls;
@@ -752,8 +768,8 @@ static void record_log(void)
   log_record(values);
 }
 
-/* condition が続いた制御周期の数を数える（当てはまらなければ 0 に戻す）。FAILSAFE_HOLD_TICKS に届いたら true */
-static bool held_long_enough(bool condition, volatile int *ticks)
+/* condition が続いた制御周期の数を数える（当てはまらなければ 0 に戻す）。hold_ticks に届いたら true */
+static bool held_long_enough(bool condition, volatile int *ticks, int hold_ticks)
 {
   /* ticks は「数を入れておく変数の場所」。2 つの異常で、同じ数え方を使い回すため */
   if (!condition) {
@@ -761,7 +777,7 @@ static bool held_long_enough(bool condition, volatile int *ticks)
     return false;
   }
   *ticks = *ticks + 1;
-  if (*ticks >= FAILSAFE_HOLD_TICKS) {
+  if (*ticks >= hold_ticks) {
     return true;
   }
   return false;
@@ -774,7 +790,11 @@ static bool held_long_enough(bool condition, volatile int *ticks)
 static bool is_much_slower(void)
 {
   float drop_mm_s = target_speed_mm_s() - odometry_get_speed_mm_s();
-  if (drop_mm_s > SPEED_DROP_LIMIT_MM_S) {
+  float limit_mm_s = SPEED_DROP_LIMIT_MM_S;
+  if (s_failsafe_relaxed) {
+    limit_mm_s = FAST_SPEED_DROP_LIMIT_MM_S;  /* 最短走行のあいだは、ゆるくする */
+  }
+  if (drop_mm_s > limit_mm_s) {
     return true;
   }
   return false;
@@ -805,8 +825,12 @@ static control_failsafe_reason_t find_failsafe_reason(void)
     return CONTROL_FAILSAFE_ANGLE;
   }
   /* 2 つとも毎回数える（片方が当てはまっても、もう片方の数を続けて数えるため） */
-  bool slow = held_long_enough(is_much_slower(), &s_slow_ticks);
-  bool stalled = held_long_enough(is_stalled(), &s_stall_ticks);
+  int slow_hold_ticks = FAILSAFE_HOLD_TICKS;
+  if (s_failsafe_relaxed) {
+    slow_hold_ticks = FAST_FAILSAFE_HOLD_TICKS;  /* 最短走行のあいだは、長く続いたときだけ止める */
+  }
+  bool slow = held_long_enough(is_much_slower(), &s_slow_ticks, slow_hold_ticks);
+  bool stalled = held_long_enough(is_stalled(), &s_stall_ticks, FAILSAFE_HOLD_TICKS);
   if (slow) {
     return CONTROL_FAILSAFE_SLOW;
   }
