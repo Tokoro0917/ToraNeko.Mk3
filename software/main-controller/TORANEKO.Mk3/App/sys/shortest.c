@@ -21,7 +21,9 @@
  *      ただし、次のことがあるときは、それより遅い速さで直進を終わり、次のターンをその速さで曲がる
  *      （同じ形のまま遅く曲がる。ctrl/run.c の fast_turn()）
  *        - 短くて上げきれないとき（スタートの直後など）
- *        - ターンが直進をはさまずに続くとき（ターンのあいだは速さを変えられないので、続くターンの遅いほうに合わせる）
+ *        - ターンが直進をはさまずに続くとき：前のターンの後距離で、次のターンの速さに近づけるように加速・減速する
+ *          （2026-12-20。作者の案。config/run_params.h の TURN_POST_SPEED_CHANGE_ENABLE。後距離の中で変えきれない分は、
+ *          前のターンを遅く曲がるか、次のターンを遅く曲がる。前は、続くターンをどれも遅いほうの速さにそろえていた）
  *        - その先の短い直進で、次の次のターンの速さまで遅くしきれないとき
  *      どこまで遅くしておくかは、経路の終わりまで先を見て決める（speed_limit_ahead_mm_s()）
  *   4. ゴールの区画に入ってから、もう 1 区画進んで、その区画のまん中で止まる（下の「■ ゴールで止まるところ」）
@@ -521,11 +523,60 @@ static float diag_distance_mm(int i)
   return s_path.steps[i].half_count * DIAG_STEP_MM;
 }
 
+/* No.4〜10：ターン motion が、斜めの向きで終わるか（斜め入り 45°・135°、V90°。後距離も斜めの向きで走る） */
+static bool turn_ends_diagonal(motion_t motion)
+{
+  run_fast_turn_t kind = fast_turn_kind(motion);
+  if (kind == RUN_FAST_TURN_IN45 || kind == RUN_FAST_TURN_IN135 || kind == RUN_FAST_TURN_V90) {
+    return true;
+  }
+  return false;
+}
+
+/* No.4〜10：ターン motion の後距離で使う加速度 [mm/s²]。縦横の向きで終わるなら縦横の直進の加速度 accel、
+ * 斜めの向きで終わるなら斜めの直進の加速度 diag_accel */
+static float post_accel_for(motion_t motion, float accel, float diag_accel)
+{
+  if (turn_ends_diagonal(motion)) {
+    return diag_accel;
+  }
+  return accel;
+}
+
+/* No.4〜10：経路の i 番目のターンの後距離で、速さを変えるか。すぐあとに、直進をはさまずにターンが続くときだけ変える
+ * （次が直進なら、その直進で速さを変える。config/run_params.h の TURN_POST_SPEED_CHANGE_ENABLE が 0 なら変えない） */
+static bool changes_speed_in_post(int i)
+{
+  if (TURN_POST_SPEED_CHANGE_ENABLE != 1) {
+    return false;
+  }
+  if (i + 1 >= s_path.count) {
+    return false;  /* 最後の動き（ゴールにターンで入る） */
+  }
+  motion_t next = s_path.steps[i + 1].motion;
+  if (next == MOTION_STRAIGHT || next == MOTION_DIAG_STRAIGHT) {
+    return false;
+  }
+  return true;
+}
+
+/* No.4〜10：経路の i 番目のターンの後距離のうち、速さを変える計算に使う長さ [mm]
+ * （後距離から TURN_POST_SPEED_MARGIN_MM を引いたもの。config/run_params.h） */
+static float post_change_mm(int i)
+{
+  float post_mm = run_fast_turn_post_mm(fast_turn_kind(s_path.steps[i].motion)) - TURN_POST_SPEED_MARGIN_MM;
+  if (post_mm < 0.0f) {
+    post_mm = 0.0f;
+  }
+  return post_mm;
+}
+
 /* No.4〜10：経路の first 番目の動きを始めるときに、出していてよい速さの上限 [mm/s]（先頭のコメントの 3）。
  * その先のどのターンも、そのターンの速さ以下で曲がれて、最後に止まれる速さにする。
  * 直進で遅くできる分は「速さの 2 乗」で 2 × 加速度 × 距離（速さ v から、距離 d で遅くできるのは √(v² − 2ad) まで）。
  * なので、あるターンの手前までに遅くできる分を slow_down とすると、今の速さは √(ターンの速さ² ＋ slow_down) までよい。
  * これを経路の終わりまで、ターンごとに計算して、いちばん遅いものにする。
+ * ターンが続くときは、前のターンの後距離でも遅くできる（changes_speed_in_post()。2026-12-20）ので、その分も足す。
  * 直進の最高速（縦横・斜め）は、ここでは見ていない。ターンの速さが、そのあとの直進の最高速より速いと、直進に入ったところで
  * 速さが一度に最高速まで下がる（ctrl/trajectory.c）。なので、ターンの速さ ≦ 直進の最高速 にしておく（config/run_params.h の No.4 の上のコメント） */
 static float speed_limit_ahead_mm_s(int first, float accel, float diag_accel)
@@ -551,6 +602,11 @@ static float speed_limit_ahead_mm_s(int first, float accel, float diag_accel)
       float turn_mm_s = run_fast_turn_speed_mm_s(fast_turn_kind(motion));
       float turn_limit_mm_s = sqrtf(turn_mm_s * turn_mm_s + slow_down_mm2_s2);
       limit_mm_s = slower_mm_s(limit_mm_s, turn_limit_mm_s);
+      if (changes_speed_in_post(i)) {
+        /* 次もターン：このターンの後距離で遅くできる分を足す（run_diagonal_path() で、後距離で速さを変える） */
+        float post_accel = post_accel_for(motion, accel, diag_accel);
+        slow_down_mm2_s2 = slow_down_mm2_s2 + 2.0f * post_accel * post_change_mm(i);
+      }
     }
   }
 
@@ -569,6 +625,21 @@ static float straight_end_speed_mm_s(float start_mm_s, float distance_mm, float 
   float end_mm_s = slower_mm_s(reachable_mm_s, max_speed);
   end_mm_s = slower_mm_s(end_mm_s, limit_mm_s);
   return end_mm_s;
+}
+
+/* No.4〜10：経路の i 番目のターンの、後距離の終わりの速さ [mm/s]（すぐあとにターンが続くとき）。
+ * 速さ speed_mm_s で曲がったあと、次のターンからを見た上限（speed_limit_ahead_mm_s(i + 1)。次のターンの速さ以下）まで、
+ * 後距離の中で加速度 post_accel で変えられるだけ変える。
+ * 遅くするときは、上限まで下げきれる（このターンに入る速さを、後距離で遅くできる分まで見て決めてあるため。speed_limit_ahead_mm_s()）。
+ * 速くするときは、後距離で上げきれる速さまで（上げられる速さは、速いところでモーターの加速度が小さくなる分も入れて出す） */
+static float post_end_speed_mm_s(int i, float speed_mm_s, float post_accel, float accel, float diag_accel)
+{
+  float target_mm_s = speed_limit_ahead_mm_s(i + 1, accel, diag_accel);
+  if (target_mm_s <= speed_mm_s) {
+    return target_mm_s;
+  }
+  float reachable_mm_s = trajectory_reachable_speed_mm_s(speed_mm_s, post_change_mm(i), post_accel, target_mm_s);
+  return slower_mm_s(reachable_mm_s, target_mm_s);
 }
 
 /* No.4〜10：経路を前から順に走る。speed_mm_s は今の速さ（直進が終わった速さで、次のターンを曲がる） */
@@ -602,8 +673,16 @@ static void run_diagonal_path(int number)
       run_fast_diag_straight(distance_mm, diag_max_speed, end_mm_s, diag_accel);
       speed_mm_s = end_mm_s;
     } else {
-      /* ターン：今の速さで曲がる（speed_limit_ahead_mm_s() で、そのターンの速さ以下にしてある） */
-      run_fast_turn(fast_turn_kind(motion), is_left_turn(motion), speed_mm_s);
+      /* ターン：今の速さで曲がる（speed_limit_ahead_mm_s() で、そのターンの速さ以下にしてある）。
+       * すぐあとにターンが続くときは、後距離で、次のターンの速さに近づけるように加速・減速する（2026-12-20）。
+       * 続かないとき（次が直進、または最後のターン）は、後距離では速さを変えない */
+      float post_accel = post_accel_for(motion, accel, diag_accel);
+      float end_mm_s = speed_mm_s;
+      if (changes_speed_in_post(i)) {
+        end_mm_s = post_end_speed_mm_s(i, speed_mm_s, post_accel, accel, diag_accel);
+      }
+      run_fast_turn(fast_turn_kind(motion), is_left_turn(motion), speed_mm_s, end_mm_s, post_accel);
+      speed_mm_s = end_mm_s;
       last_was_turn = true;
     }
     if (failsafe_is_stopped()) {

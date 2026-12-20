@@ -1494,13 +1494,17 @@ static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run
 
 /* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。kind はどのターンか
  * （斜めから入るターンなら、柱を通りすぎてから曲がり始めるまでを記録する。record_pillar_pass()）。
- * 前距離・後距離はまっすぐで、入ってくる速さが speed_mm_s と同じなら速さは変わらないので、加速度は何でもよい
- * （今の呼ぶところは、どれも speed_mm_s で入ってくる）。横の壁に沿って走る補正は入れない。
+ * 前距離とスラロームは speed_mm_s のまま走る（入ってくる速さは speed_mm_s。今の呼ぶところは、どれもそう）。
+ * 後距離は、加速度 post_accel_mm_s2 で、速さを end_speed_mm_s まで変えながら走る（2026-12-20。作者の案。ターンが続くとき、
+ * 次のターンの速さに近づけるため。sys/shortest.c の先頭のコメント）。end_speed_mm_s が speed_mm_s と同じなら、速さは変わらない。
+ * end_speed_mm_s は、後距離の中で変えきれる速さにしておく（呼ぶほうで計算する。変えきれないと、着いたときに速さが飛ぶ）。
+ * 横の壁に沿って走る補正は入れない。
  * そのターンの速さ（turn.design_speed_mm_s）より遅いとき（最短走行で 500mm/s で曲がるとき、スタートの直後で
  * 速さが足りないときなど）は、最高角速度を k 倍、角加速度を k² 倍にする（k = 速さ ÷ そのターンの速さ）。
  * こうすると、曲がる形はまったく同じで、かかる時間だけが 1/k 倍になるので、前距離・後距離はそのまま使える
  * （KOGUMA の最初のターンと同じ考え方） */
-static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, run_fast_turn_t kind, bool use_pillar_target)
+static void fast_turn(float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2, fast_turn_values_t turn, bool is_left,
+                      run_fast_turn_t kind, bool use_pillar_target)
 {
   if (failsafe_is_stopped()) {
     return;
@@ -1575,7 +1579,13 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (diag_control_post) {
     set_on_diagonal(true);  /* 後距離のあいだも、斜めの直進と同じく斜めの補正を入れる */
   }
-  trajectory_start_straight(post_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
+  /* 後距離：速さを end_speed_mm_s まで変えながら進む。直進の最高速には、速いほうを渡す（遅くするときは今の速さ、
+   * 速くするときは end_speed_mm_s。ctrl/trajectory.c は、最高速より上げず、終わりの速さに合わせて加速・減速する） */
+  float post_max_mm_s = speed_mm_s;
+  if (end_speed_mm_s > post_max_mm_s) {
+    post_max_mm_s = end_speed_mm_s;
+  }
+  trajectory_start_straight(post_mm, post_max_mm_s, end_speed_mm_s, post_accel_mm_s2);
   wait_until_done();
   if (diag_control_post) {
     set_on_diagonal(false);
@@ -1793,12 +1803,19 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
 
 /* 大回り・斜めのターンを 1 つ、速さ speed_mm_s で走る（is_left が true なら左）。その速さで走っているところから呼ぶ。
  * 速さは、そのターンの速さ（run_fast_turn_speed_mm_s()）以下にする。遅いときは同じ形で曲がる（fast_turn() のコメント）。
+ * 後距離では、加速度 post_accel_mm_s2 で速さを end_speed_mm_s まで変える（変えないときは end_speed_mm_s に speed_mm_s を渡す）。
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
-void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
+void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2)
 {
   /* 柱に合わせる目標（前距離 ＋ config/run_params.h の PILLAR_OFFSET_*）は、どの組にもある（2026-12-18 から） */
   bool use_pillar_target = true;
-  fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn, use_pillar_target);
+  fast_turn(speed_mm_s, end_speed_mm_s, post_accel_mm_s2, fast_turn_values(turn), is_left, turn, use_pillar_target);
+}
+
+/* 今の組の、ターン turn の後距離 [mm]（config/turn_tuning.h の *_POST_MM。最短走行が、後距離で変えられる速さを計算するのに使う） */
+float run_fast_turn_post_mm(run_fast_turn_t turn)
+{
+  return fast_turn_values(turn).post_mm;
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで左 90° */

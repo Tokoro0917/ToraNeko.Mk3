@@ -175,10 +175,11 @@ static void stop_after_diag(float speed_mm_s)
   run_fast_diag_stop(DIAG_STEP_MM, speed_mm_s, accel_for(speed_mm_s, DIAG_STEP_MM));
 }
 
-/* ターン turn を、そのターンの速さで、左に 1 つ走る */
+/* ターン turn を、そのターンの速さで、左に 1 つ走る（後距離でも速さを変えない） */
 static void run_one_turn(run_fast_turn_t turn)
 {
-  run_fast_turn(turn, true, run_fast_turn_speed_mm_s(turn));
+  float speed_mm_s = run_fast_turn_speed_mm_s(turn);
+  run_fast_turn(turn, true, speed_mm_s, speed_mm_s, TURN_TEST_ACCEL_MM_S2);
 }
 
 /* 終わったことを LED で知らせる。フェイルセーフで止まったときは、スイッチが押されるまで待って解除する */
@@ -248,7 +249,7 @@ static void run_slip_test(run_fast_turn_t turn, float speed_mm_s)
   log_start(SLIP_TEST_LOG_INTERVAL_MS);  /* 遅いので、止まるまで残るように 2ms ごとにし直す */
   approach_from_start(speed_mm_s);
   /* 決めた速さより遅いので、fast_turn() が最高角速度を k 倍・角加速度を k² 倍にして、同じ形で曲がる（ctrl/run.c） */
-  run_fast_turn(turn, true, speed_mm_s);
+  run_fast_turn(turn, true, speed_mm_s, speed_mm_s, TURN_TEST_ACCEL_MM_S2);  /* 後距離でも速さを変えない */
   run_fast_end_open_area();
   stop_after_cell(speed_mm_s);
   fan_stop();

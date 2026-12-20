@@ -68,7 +68,10 @@ void run_search_align_to_side(bool is_left);
  *                                                     始める位置は、うしろの区画の境目から何 mm 先か（壁切れに使う）
  *   run_fast_diag_straight(…)                         斜めの直進（同じ。横の壁に沿う補正のかわりに、斜めの補正を入れる）
  *   run_fast_turn_left()・_right()                     探索の速さ（300mm/s）で、小回りのスラローム 90°
- *   run_fast_turn(ターン, 左なら true, 速さ)           大回り・斜めのターン（そのターンの速さ以下。遅くても同じ形で曲がる）
+ *   run_fast_turn(ターン, 左なら true, 速さ, 後距離の終わりの速さ, 後距離の加速度)
+ *                                                     大回り・斜めのターン（そのターンの速さ以下。遅くても同じ形で曲がる）。
+ *                                                     後距離では、速さを「後距離の終わりの速さ」まで変える（2026-12-20）
+ *   run_fast_turn_post_mm(ターン)                     そのターンの後距離（config/turn_tuning.h の *_POST_MM）
  *   run_fast_turn_speed_mm_s(ターン)                  そのターンを曲がる速さ（config/turn_params.h の *_SPEED_MM_S）
  *   run_fast_set_turn_set(組)                         ターンの値の組を選ぶ（1〜3。中身は config/turn_params.h の「■ ターンの組」。はじめは 1）
  *   run_fast_stop(距離, 最高速, 加速度)                進みながら止まり、モーターの出力を 0 にして、ログを止める
@@ -98,7 +101,8 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
 void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_speed_mm_s, float accel_mm_s2);
 void run_fast_turn_left(void);
 void run_fast_turn_right(void);
-void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s);
+void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2);
+float run_fast_turn_post_mm(run_fast_turn_t turn);
 float run_fast_turn_speed_mm_s(run_fast_turn_t turn);
 void run_fast_set_turn_set(int set);
 void run_fast_stop(float distance_mm, float max_speed_mm_s, float accel_mm_s2);

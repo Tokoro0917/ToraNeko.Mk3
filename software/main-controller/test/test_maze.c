@@ -2783,6 +2783,8 @@ static void test_explore_random(int maze_count)
 static float s_fast_speed_mm_s = 0.0f;
 static int s_fast_slow_turn_count = 0; /* そのターンの速さより遅く曲がった回数（スタートの直後、ターンが続くときなど） */
 static int s_fast_full_turn_count = 0; /* そのターンの速さで曲がった回数 */
+static int s_fast_post_up_count = 0;   /* ターンの後距離で速くした回数（ターンが続くとき。2026-12-20） */
+static int s_fast_post_down_count = 0; /* ターンの後距離で遅くした回数 */
 
 /* 仮の機体 その 2 の、おかしな頼まれ方を数える（最初の数回だけ表示する） */
 static void fast_error(const char *message)
@@ -3027,7 +3029,105 @@ static bool at_edge_middle(void)
   return false;
 }
 
-void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
+/* 組 2 の後距離（config/turn_tuning.h の SET2_…_POST_MM） */
+static float turn_post_set2_mm(run_fast_turn_t turn)
+{
+  if (turn == RUN_FAST_TURN_BIG90) {
+    return SET2_BIG90_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_BIG180) {
+    return SET2_BIG180_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_IN45) {
+    return SET2_IN45_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_IN135) {
+    return SET2_IN135_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_OUT45) {
+    return SET2_OUT45_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_OUT135) {
+    return SET2_OUT135_POST_MM;
+  }
+  return SET2_V90_POST_MM;
+}
+
+/* 組 3 の後距離（config/turn_tuning.h の SET3_…_POST_MM） */
+static float turn_post_set3_mm(run_fast_turn_t turn)
+{
+  if (turn == RUN_FAST_TURN_BIG90) {
+    return SET3_BIG90_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_BIG180) {
+    return SET3_BIG180_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_IN45) {
+    return SET3_IN45_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_IN135) {
+    return SET3_IN135_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_OUT45) {
+    return SET3_OUT45_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_OUT135) {
+    return SET3_OUT135_POST_MM;
+  }
+  return SET3_V90_POST_MM;
+}
+
+/* 今の組の後距離（ctrl/run.c と同じく、config/turn_tuning.h の *_POST_MM） */
+float run_fast_turn_post_mm(run_fast_turn_t turn)
+{
+  if (s_fast_turn_set == 2) {
+    return turn_post_set2_mm(turn);
+  }
+  if (s_fast_turn_set == 3) {
+    return turn_post_set3_mm(turn);
+  }
+  if (turn == RUN_FAST_TURN_BIG90) {
+    return BIG90_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_BIG180) {
+    return BIG180_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_IN45) {
+    return IN45_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_IN135) {
+    return IN135_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_OUT45) {
+    return OUT45_POST_MM;
+  }
+  if (turn == RUN_FAST_TURN_OUT135) {
+    return OUT135_POST_MM;
+  }
+  return V90_POST_MM;
+}
+
+/* ターンの後距離で、速さを speed_mm_s から end_speed_mm_s に変えるのに無理がないかを調べて、数える（2026-12-20）。
+ * 後距離 post_mm の中で、加速度 accel_mm_s2 で変えられる分（速さの 2 乗で 2 × 加速度 × 距離）を超えていたら、まちがい */
+static void check_post_speed_change(float speed_mm_s, float end_speed_mm_s, float accel_mm_s2, float post_mm)
+{
+  if (end_speed_mm_s <= 0.0f || accel_mm_s2 <= 0.0f) {
+    fast_error("後距離の終わりの速さか加速度が 0 以下");
+    return;
+  }
+  float change_mm2_s2 = fabsf(end_speed_mm_s * end_speed_mm_s - speed_mm_s * speed_mm_s);
+  if (change_mm2_s2 > 2.0f * accel_mm_s2 * post_mm + 1.0f) {
+    fast_error("後距離の中で変えきれない速さを頼まれた");
+  }
+  if (end_speed_mm_s > speed_mm_s + 0.01f) {
+    s_fast_post_up_count = s_fast_post_up_count + 1;
+  }
+  if (end_speed_mm_s < speed_mm_s - 0.01f) {
+    s_fast_post_down_count = s_fast_post_down_count + 1;
+  }
+}
+
+void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2)
 {
   float sqrt2 = 1.41421356f;
   float angle_deg = 90.0f;
@@ -3081,6 +3181,8 @@ void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
   } else {
     s_fast_full_turn_count = s_fast_full_turn_count + 1;
   }
+  check_post_speed_change(speed_mm_s, end_speed_mm_s, post_accel_mm_s2, run_fast_turn_post_mm(turn));
+  s_fast_speed_mm_s = end_speed_mm_s;  /* 後距離の終わりの速さで、次の動きに入る */
 
   if (!is_left) {
     left_mm = -left_mm;
@@ -3167,6 +3269,8 @@ static void test_shortest_diagonal(int maze_count)
   int fail_count = 0;
   s_fast_slow_turn_count = 0;
   s_fast_full_turn_count = 0;
+  s_fast_post_up_count = 0;
+  s_fast_post_down_count = 0;
   for (int maze_index = 0; maze_index < maze_count; maze_index++) {
     s_random_seed = (unsigned int)(maze_index + 50001);
     make_random_true_maze();
@@ -3204,6 +3308,9 @@ static void test_shortest_diagonal(int maze_count)
   printf("  走らせた迷路 %d 個、うまくいかなかった走行 %d 回\n", tried, fail_count);
   printf("  そのターンの速さで曲がったターン %d 回、遅く曲がったターン %d 回（スタートの直後・ターンが続くとき・ゴールで止まるとき）\n",
          s_fast_full_turn_count, s_fast_slow_turn_count);
+  printf("  ターンが続くとき、後距離で速くした %d 回、遅くした %d 回\n", s_fast_post_up_count, s_fast_post_down_count);
+  check(s_fast_post_up_count > 0 && s_fast_post_down_count > 0,
+        "ターンが続くときは、後距離で次のターンの速さに近づけるように、速くも遅くもする（2026-12-20）");
   check(tried > 0 && fail_count == 0, "No.4〜10 で、ターンが迷路の形どおりに始まり、速さに無理がなく、ゴールの区画で止まる。走り終わると組 1 に戻る");
 
   make_open_true_maze();
