@@ -22,7 +22,8 @@
  *   斜めの直進 ：同じ。斜めのあいだは、横の壁に沿って走る補正を入れない（横のセンサが柱や斜めの壁を見るので）。
  *                かわりに、前のセンサで柱に近づいたら離れるように曲げる（斜めの補正。ctrl/control.c）
  *   左・右     ：探索と同じスラローム（前距離 → 90° → 後距離）
- *   大回り・斜めのターン：前距離 → スラローム → 後距離。値は config/turn_params.h（ターンの速さで曲がる）。
+ *   大回り・斜めのターン：前距離 → スラローム → 後距離。前距離・後距離・角速度は config/turn_tuning.h（作者が合わせる表）、
+ *                速さ・角加速度は config/turn_params.h（ターンの速さで曲がる）。
  *                斜めの向きで走る前距離（斜め出 45°・135°、V90）・後距離（斜め入り 45°・135°、V90）も、
  *                斜めの直進と同じく斜めの補正を入れる（2026-12-18。KOGUMA と同じ。config/run_params.h の DIAG_CONTROL_IN_TURN_ENABLE）
  *   止まる     ：決めた距離を進みながら止まり、モーターの出力を 0 にする
@@ -547,72 +548,30 @@ static bool s_pillar_wait = false;
  * run_fast_set_turn_set() で変える。はじめは組 1 */
 static int s_turn_set = 1;
 
-/* 組 2 の、斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm] */
-static float pillar_target_set2_mm(run_fast_turn_t kind, bool is_left)
+/* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標の、前距離からのずれ [mm]
+ * （config/run_params.h の PILLAR_OFFSET_*。どの組も同じ。目標 ＝ 前距離 ＋ このずれ。2026-12-20 から） */
+static float pillar_offset_mm(run_fast_turn_t kind, bool is_left)
 {
   if (kind == RUN_FAST_TURN_V90) {
     if (is_left) {
-      return SET2_PILLAR_TARGET_V90_LEFT_MM;
+      return PILLAR_OFFSET_V90_LEFT_MM;
     }
-    return SET2_PILLAR_TARGET_V90_RIGHT_MM;
+    return PILLAR_OFFSET_V90_RIGHT_MM;
   }
   if (kind == RUN_FAST_TURN_OUT135) {
-    return SET2_PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
-  }
-  if (is_left) {
-    return SET2_PILLAR_TARGET_OUT45_LEFT_MM;
-  }
-  return SET2_PILLAR_TARGET_OUT45_RIGHT_MM;
-}
-
-/* 組 3 の、同じ目標 [mm] */
-static float pillar_target_set3_mm(run_fast_turn_t kind, bool is_left)
-{
-  if (kind == RUN_FAST_TURN_V90) {
-    if (is_left) {
-      return SET3_PILLAR_TARGET_V90_LEFT_MM;
-    }
-    return SET3_PILLAR_TARGET_V90_RIGHT_MM;
-  }
-  if (kind == RUN_FAST_TURN_OUT135) {
-    return SET3_PILLAR_TARGET_OUT135_LEFT_MM;
-  }
-  if (is_left) {
-    return SET3_PILLAR_TARGET_OUT45_LEFT_MM;
-  }
-  return SET3_PILLAR_TARGET_OUT45_RIGHT_MM;
-}
-
-/* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm]
- * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値。組 2・3 は組 1 から計算した値） */
-static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
-{
-  if (s_turn_set == 2) {
-    return pillar_target_set2_mm(kind, is_left);
-  }
-  if (s_turn_set == 3) {
-    return pillar_target_set3_mm(kind, is_left);
-  }
-  if (kind == RUN_FAST_TURN_V90) {
-    if (is_left) {
-      return PILLAR_TARGET_V90_LEFT_MM;
-    }
-    return PILLAR_TARGET_V90_RIGHT_MM;
-  }
-  if (kind == RUN_FAST_TURN_OUT135) {
-    return PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
+    return PILLAR_OFFSET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
   }
   /* 斜め出 45°（RUN_FAST_TURN_OUT45） */
   if (is_left) {
-    return PILLAR_TARGET_OUT45_LEFT_MM;
+    return PILLAR_OFFSET_OUT45_LEFT_MM;
   }
-  return PILLAR_TARGET_OUT45_RIGHT_MM;
+  return PILLAR_OFFSET_OUT45_RIGHT_MM;
 }
 
 /* 斜めから入るターン kind の前距離 pre_mm を、速さ speed_mm_s で、曲がる側（左なら is_left が true）の柱に合わせて走る
  * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」）。
  * use_target が true（目標のあるターン。今は 斜め出 右 135° のほかの全部で、組 2・3 もそう）なら、柱を通りすぎてから
- * 目標の距離（pillar_target_mm()）で終わるように、前距離を長くも短くもする。false（目標をまだ測っていない 斜め出 右 135°）なら、
+ * 目標の距離（前距離 pre_mm ＋ pillar_offset_mm()）で終わるように、前距離を長くも短くもする。false（目標をまだ測っていない 斜め出 右 135°）なら、
  * 柱をまだ通りすぎていないときだけ、通りすぎてから PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
  *
  * 流れ：
@@ -626,7 +585,8 @@ static float run_pre_with_pillar(float pre_mm, float speed_mm_s, bool is_left, r
 {
   float target_mm = PILLAR_AFTER_MM;
   if (use_target) {
-    target_mm = pillar_target_mm(kind, is_left);
+    /* 目標は、決めた前距離にずれを足したもの（モード3 で前距離を合わせると、目標も同じだけ動く。config/run_params.h） */
+    target_mm = pre_mm + pillar_offset_mm(kind, is_left);
   }
   /* 1. 直進は「前の動きが終わってから進んでしまった分」を引いて始まるので、エンコーダで数えた終わりの位置は、
    *    今の位置 ＋ 前距離 − 進んでしまった分 */
@@ -1378,14 +1338,14 @@ void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_s
   set_on_diagonal(false);
 }
 
-/* ターン 1 つぶんの値（config/turn_params.h の、そのターンの行） */
+/* ターン 1 つぶんの値（config/turn_params.h と config/turn_tuning.h の、そのターンの行） */
 typedef struct {
   float angle_deg;          /* 曲がる角度 [deg]（左に曲がるとき。+） */
   float design_speed_mm_s;  /* そのターンを曲がる速さ（*_SPEED_MM_S） */
-  float omega_deg_s;        /* その速さでの最高角速度（*_OMEGA_DEG_S） */
+  float omega_deg_s;        /* その速さでの最高角速度（config/turn_tuning.h の *_OMEGA_DEG_S） */
   float alpha_deg_s2;       /* その速さでの角加速度（*_ALPHA_DEG_S2） */
-  float pre_mm;             /* 前距離（計算の値 + 実機で足す分） */
-  float post_mm;            /* 後距離（計算の値 + 実機で足す分） */
+  float pre_mm;             /* 前距離（config/turn_tuning.h の *_PRE_MM） */
+  float post_mm;            /* 後距離（config/turn_tuning.h の *_POST_MM） */
 } fast_turn_values_t;
 
 /* 大回り・斜めのターンで、曲がる角度から引く分 [deg]。今の目標の向きの迷路の向き（45° ごと）からのずれを、
@@ -1625,7 +1585,7 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   }
 }
 
-/* 組 1 のターン turn の値を、config/turn_params.h から取り出す（前距離・後距離は、計算の値に実機で足す分を足したもの） */
+/* 組 1 のターン turn の値を取り出す（速さ・角加速度は config/turn_params.h、前距離・後距離・角速度は config/turn_tuning.h） */
 static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
 {
   fast_turn_values_t values;
@@ -1634,56 +1594,56 @@ static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
     values.design_speed_mm_s = BIG180_SPEED_MM_S;
     values.omega_deg_s = BIG180_OMEGA_DEG_S;
     values.alpha_deg_s2 = BIG180_ALPHA_DEG_S2;
-    values.pre_mm = BIG180_PRE_MM + BIG180_PRE_ADJUST_MM;
-    values.post_mm = BIG180_POST_MM + BIG180_POST_ADJUST_MM;
+    values.pre_mm = BIG180_PRE_MM;
+    values.post_mm = BIG180_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = IN45_SPEED_MM_S;
     values.omega_deg_s = IN45_OMEGA_DEG_S;
     values.alpha_deg_s2 = IN45_ALPHA_DEG_S2;
-    values.pre_mm = IN45_PRE_MM + IN45_PRE_ADJUST_MM;
-    values.post_mm = IN45_POST_MM + IN45_POST_ADJUST_MM;
+    values.pre_mm = IN45_PRE_MM;
+    values.post_mm = IN45_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = IN135_SPEED_MM_S;
     values.omega_deg_s = IN135_OMEGA_DEG_S;
     values.alpha_deg_s2 = IN135_ALPHA_DEG_S2;
-    values.pre_mm = IN135_PRE_MM + IN135_PRE_ADJUST_MM;
-    values.post_mm = IN135_POST_MM + IN135_POST_ADJUST_MM;
+    values.pre_mm = IN135_PRE_MM;
+    values.post_mm = IN135_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = OUT45_SPEED_MM_S;
     values.omega_deg_s = OUT45_OMEGA_DEG_S;
     values.alpha_deg_s2 = OUT45_ALPHA_DEG_S2;
-    values.pre_mm = OUT45_PRE_MM + OUT45_PRE_ADJUST_MM;
-    values.post_mm = OUT45_POST_MM + OUT45_POST_ADJUST_MM;
+    values.pre_mm = OUT45_PRE_MM;
+    values.post_mm = OUT45_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = OUT135_SPEED_MM_S;
     values.omega_deg_s = OUT135_OMEGA_DEG_S;
     values.alpha_deg_s2 = OUT135_ALPHA_DEG_S2;
-    values.pre_mm = OUT135_PRE_MM + OUT135_PRE_ADJUST_MM;
-    values.post_mm = OUT135_POST_MM + OUT135_POST_ADJUST_MM;
+    values.pre_mm = OUT135_PRE_MM;
+    values.post_mm = OUT135_POST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = V90_SPEED_MM_S;
     values.omega_deg_s = V90_OMEGA_DEG_S;
     values.alpha_deg_s2 = V90_ALPHA_DEG_S2;
-    values.pre_mm = V90_PRE_MM + V90_PRE_ADJUST_MM;
-    values.post_mm = V90_POST_MM + V90_POST_ADJUST_MM;
+    values.pre_mm = V90_PRE_MM;
+    values.post_mm = V90_POST_MM;
   } else {
     /* 大回り 90°（RUN_FAST_TURN_BIG90） */
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = BIG90_SPEED_MM_S;
     values.omega_deg_s = BIG90_OMEGA_DEG_S;
     values.alpha_deg_s2 = BIG90_ALPHA_DEG_S2;
-    values.pre_mm = BIG90_PRE_MM + BIG90_PRE_ADJUST_MM;
-    values.post_mm = BIG90_POST_MM + BIG90_POST_ADJUST_MM;
+    values.pre_mm = BIG90_PRE_MM;
+    values.post_mm = BIG90_POST_MM;
   }
   return values;
 }
 
-/* 組 2（吸引 5V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h の SET2_… から取り出す */
+/* 組 2（吸引 5V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h・config/turn_tuning.h の SET2_… から取り出す */
 static fast_turn_values_t fast_turn_values_set2(run_fast_turn_t turn)
 {
   fast_turn_values_t values;
@@ -1692,56 +1652,56 @@ static fast_turn_values_t fast_turn_values_set2(run_fast_turn_t turn)
     values.design_speed_mm_s = SET2_BIG180_SPEED_MM_S;
     values.omega_deg_s = SET2_BIG180_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_BIG180_ALPHA_DEG_S2;
-    values.pre_mm = SET2_BIG180_PRE_MM + SET2_BIG180_PRE_ADJUST_MM;
-    values.post_mm = SET2_BIG180_POST_MM + SET2_BIG180_POST_ADJUST_MM;
+    values.pre_mm = SET2_BIG180_PRE_MM;
+    values.post_mm = SET2_BIG180_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET2_IN45_SPEED_MM_S;
     values.omega_deg_s = SET2_IN45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_IN45_ALPHA_DEG_S2;
-    values.pre_mm = SET2_IN45_PRE_MM + SET2_IN45_PRE_ADJUST_MM;
-    values.post_mm = SET2_IN45_POST_MM + SET2_IN45_POST_ADJUST_MM;
+    values.pre_mm = SET2_IN45_PRE_MM;
+    values.post_mm = SET2_IN45_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET2_IN135_SPEED_MM_S;
     values.omega_deg_s = SET2_IN135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_IN135_ALPHA_DEG_S2;
-    values.pre_mm = SET2_IN135_PRE_MM + SET2_IN135_PRE_ADJUST_MM;
-    values.post_mm = SET2_IN135_POST_MM + SET2_IN135_POST_ADJUST_MM;
+    values.pre_mm = SET2_IN135_PRE_MM;
+    values.post_mm = SET2_IN135_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET2_OUT45_SPEED_MM_S;
     values.omega_deg_s = SET2_OUT45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_OUT45_ALPHA_DEG_S2;
-    values.pre_mm = SET2_OUT45_PRE_MM + SET2_OUT45_PRE_ADJUST_MM;
-    values.post_mm = SET2_OUT45_POST_MM + SET2_OUT45_POST_ADJUST_MM;
+    values.pre_mm = SET2_OUT45_PRE_MM;
+    values.post_mm = SET2_OUT45_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET2_OUT135_SPEED_MM_S;
     values.omega_deg_s = SET2_OUT135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_OUT135_ALPHA_DEG_S2;
-    values.pre_mm = SET2_OUT135_PRE_MM + SET2_OUT135_PRE_ADJUST_MM;
-    values.post_mm = SET2_OUT135_POST_MM + SET2_OUT135_POST_ADJUST_MM;
+    values.pre_mm = SET2_OUT135_PRE_MM;
+    values.post_mm = SET2_OUT135_POST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET2_V90_SPEED_MM_S;
     values.omega_deg_s = SET2_V90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_V90_ALPHA_DEG_S2;
-    values.pre_mm = SET2_V90_PRE_MM + SET2_V90_PRE_ADJUST_MM;
-    values.post_mm = SET2_V90_POST_MM + SET2_V90_POST_ADJUST_MM;
+    values.pre_mm = SET2_V90_PRE_MM;
+    values.post_mm = SET2_V90_POST_MM;
   } else {
     /* 大回り 90°（RUN_FAST_TURN_BIG90） */
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET2_BIG90_SPEED_MM_S;
     values.omega_deg_s = SET2_BIG90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_BIG90_ALPHA_DEG_S2;
-    values.pre_mm = SET2_BIG90_PRE_MM + SET2_BIG90_PRE_ADJUST_MM;
-    values.post_mm = SET2_BIG90_POST_MM + SET2_BIG90_POST_ADJUST_MM;
+    values.pre_mm = SET2_BIG90_PRE_MM;
+    values.post_mm = SET2_BIG90_POST_MM;
   }
   return values;
 }
 
-/* 組 3（吸引 7V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h の SET3_… から取り出す */
+/* 組 3（吸引 7V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h・config/turn_tuning.h の SET3_… から取り出す */
 static fast_turn_values_t fast_turn_values_set3(run_fast_turn_t turn)
 {
   fast_turn_values_t values;
@@ -1750,51 +1710,51 @@ static fast_turn_values_t fast_turn_values_set3(run_fast_turn_t turn)
     values.design_speed_mm_s = SET3_BIG180_SPEED_MM_S;
     values.omega_deg_s = SET3_BIG180_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_BIG180_ALPHA_DEG_S2;
-    values.pre_mm = SET3_BIG180_PRE_MM + SET3_BIG180_PRE_ADJUST_MM;
-    values.post_mm = SET3_BIG180_POST_MM + SET3_BIG180_POST_ADJUST_MM;
+    values.pre_mm = SET3_BIG180_PRE_MM;
+    values.post_mm = SET3_BIG180_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET3_IN45_SPEED_MM_S;
     values.omega_deg_s = SET3_IN45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_IN45_ALPHA_DEG_S2;
-    values.pre_mm = SET3_IN45_PRE_MM + SET3_IN45_PRE_ADJUST_MM;
-    values.post_mm = SET3_IN45_POST_MM + SET3_IN45_POST_ADJUST_MM;
+    values.pre_mm = SET3_IN45_PRE_MM;
+    values.post_mm = SET3_IN45_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET3_IN135_SPEED_MM_S;
     values.omega_deg_s = SET3_IN135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_IN135_ALPHA_DEG_S2;
-    values.pre_mm = SET3_IN135_PRE_MM + SET3_IN135_PRE_ADJUST_MM;
-    values.post_mm = SET3_IN135_POST_MM + SET3_IN135_POST_ADJUST_MM;
+    values.pre_mm = SET3_IN135_PRE_MM;
+    values.post_mm = SET3_IN135_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET3_OUT45_SPEED_MM_S;
     values.omega_deg_s = SET3_OUT45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_OUT45_ALPHA_DEG_S2;
-    values.pre_mm = SET3_OUT45_PRE_MM + SET3_OUT45_PRE_ADJUST_MM;
-    values.post_mm = SET3_OUT45_POST_MM + SET3_OUT45_POST_ADJUST_MM;
+    values.pre_mm = SET3_OUT45_PRE_MM;
+    values.post_mm = SET3_OUT45_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET3_OUT135_SPEED_MM_S;
     values.omega_deg_s = SET3_OUT135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_OUT135_ALPHA_DEG_S2;
-    values.pre_mm = SET3_OUT135_PRE_MM + SET3_OUT135_PRE_ADJUST_MM;
-    values.post_mm = SET3_OUT135_POST_MM + SET3_OUT135_POST_ADJUST_MM;
+    values.pre_mm = SET3_OUT135_PRE_MM;
+    values.post_mm = SET3_OUT135_POST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET3_V90_SPEED_MM_S;
     values.omega_deg_s = SET3_V90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_V90_ALPHA_DEG_S2;
-    values.pre_mm = SET3_V90_PRE_MM + SET3_V90_PRE_ADJUST_MM;
-    values.post_mm = SET3_V90_POST_MM + SET3_V90_POST_ADJUST_MM;
+    values.pre_mm = SET3_V90_PRE_MM;
+    values.post_mm = SET3_V90_POST_MM;
   } else {
     /* 大回り 90°（RUN_FAST_TURN_BIG90） */
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET3_BIG90_SPEED_MM_S;
     values.omega_deg_s = SET3_BIG90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_BIG90_ALPHA_DEG_S2;
-    values.pre_mm = SET3_BIG90_PRE_MM + SET3_BIG90_PRE_ADJUST_MM;
-    values.post_mm = SET3_BIG90_POST_MM + SET3_BIG90_POST_ADJUST_MM;
+    values.pre_mm = SET3_BIG90_PRE_MM;
+    values.post_mm = SET3_BIG90_POST_MM;
   }
   return values;
 }
@@ -1836,7 +1796,7 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
 {
-  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、どの組にもある（組 2・3 は組 1 から計算した値。2026-12-18 から） */
+  /* 柱に合わせる目標（前距離 ＋ config/run_params.h の PILLAR_OFFSET_*）は、どの組にもある（2026-12-18 から） */
   bool use_pillar_target = true;
   fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn, use_pillar_target);
 }

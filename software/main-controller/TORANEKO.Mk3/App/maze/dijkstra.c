@@ -712,43 +712,43 @@ static float turn_time_s(turn_kind_t kind, float speed_mm_s)
   float design_speed_mm_s = BIG90_SPEED_MM_S;
   float omega_deg_s = BIG90_OMEGA_DEG_S;
   float alpha_deg_s2 = BIG90_ALPHA_DEG_S2;
-  float straight_mm = BIG90_PRE_MM + BIG90_POST_MM + BIG90_PRE_ADJUST_MM + BIG90_POST_ADJUST_MM;
+  float straight_mm = BIG90_PRE_MM + BIG90_POST_MM;
   if (kind == TURN_BIG180) {
     angle_deg = 180.0f;
     design_speed_mm_s = BIG180_SPEED_MM_S;
     omega_deg_s = BIG180_OMEGA_DEG_S;
     alpha_deg_s2 = BIG180_ALPHA_DEG_S2;
-    straight_mm = BIG180_PRE_MM + BIG180_POST_MM + BIG180_PRE_ADJUST_MM + BIG180_POST_ADJUST_MM;
+    straight_mm = BIG180_PRE_MM + BIG180_POST_MM;
   } else if (kind == TURN_IN45) {
     angle_deg = 45.0f;
     design_speed_mm_s = IN45_SPEED_MM_S;
     omega_deg_s = IN45_OMEGA_DEG_S;
     alpha_deg_s2 = IN45_ALPHA_DEG_S2;
-    straight_mm = IN45_PRE_MM + IN45_POST_MM + IN45_PRE_ADJUST_MM + IN45_POST_ADJUST_MM;
+    straight_mm = IN45_PRE_MM + IN45_POST_MM;
   } else if (kind == TURN_IN135) {
     angle_deg = 135.0f;
     design_speed_mm_s = IN135_SPEED_MM_S;
     omega_deg_s = IN135_OMEGA_DEG_S;
     alpha_deg_s2 = IN135_ALPHA_DEG_S2;
-    straight_mm = IN135_PRE_MM + IN135_POST_MM + IN135_PRE_ADJUST_MM + IN135_POST_ADJUST_MM;
+    straight_mm = IN135_PRE_MM + IN135_POST_MM;
   } else if (kind == TURN_OUT45) {
     angle_deg = 45.0f;
     design_speed_mm_s = OUT45_SPEED_MM_S;
     omega_deg_s = OUT45_OMEGA_DEG_S;
     alpha_deg_s2 = OUT45_ALPHA_DEG_S2;
-    straight_mm = OUT45_PRE_MM + OUT45_POST_MM + OUT45_PRE_ADJUST_MM + OUT45_POST_ADJUST_MM;
+    straight_mm = OUT45_PRE_MM + OUT45_POST_MM;
   } else if (kind == TURN_OUT135) {
     angle_deg = 135.0f;
     design_speed_mm_s = OUT135_SPEED_MM_S;
     omega_deg_s = OUT135_OMEGA_DEG_S;
     alpha_deg_s2 = OUT135_ALPHA_DEG_S2;
-    straight_mm = OUT135_PRE_MM + OUT135_POST_MM + OUT135_PRE_ADJUST_MM + OUT135_POST_ADJUST_MM;
+    straight_mm = OUT135_PRE_MM + OUT135_POST_MM;
   } else if (kind == TURN_V90) {
     angle_deg = 90.0f;
     design_speed_mm_s = V90_SPEED_MM_S;
     omega_deg_s = V90_OMEGA_DEG_S;
     alpha_deg_s2 = V90_ALPHA_DEG_S2;
-    straight_mm = V90_PRE_MM + V90_POST_MM + V90_PRE_ADJUST_MM + V90_POST_ADJUST_MM;
+    straight_mm = V90_PRE_MM + V90_POST_MM;
   }
 
   /* そのターンの速さで回る時間。最高角速度まで上がれば「角度 ÷ 最高角速度 ＋ 最高角速度 ÷ 角加速度」、
@@ -1437,7 +1437,7 @@ void dijkstra_set_time_cost_small_turn(float turn_speed_mm_s, float max_speed_mm
 /* (B) ターンごとの時間を使う。大回り・斜めのターン（ターンの速さ turn_speed_mm_s）で走る最短走行用。
  *   縦横の直線：ターンの速さから max_speed_mm_s まで上げて戻す（加速度 accel_mm_s2）
  *   斜めの直線：1 つ DIAG_STEP_MM（63.6mm）を、ターンの速さから diag_max_speed_mm_s まで上げて戻す（diag_accel_mm_s2）
- *   ターン    ：config/turn_params.h のターンごとの速さ・前距離・後距離・最高角速度・角加速度から計算する（turn_time_s()）
+ *   ターン    ：ターンごとの速さ・角加速度（config/turn_params.h）と前距離・後距離・最高角速度（config/turn_tuning.h）から計算する（turn_time_s()）
  *   止まる    ：縦横の直線ならゴールの区画のまん中で止まるように、ターンでゴールに入ったら SHORTEST_STOP_ACCEL_MM_S2 で
  * 表を作る時間はほとんどかからない（PC で 1ms もかからない） */
 void dijkstra_set_time_cost_diagonal(float turn_speed_mm_s, float max_speed_mm_s, float accel_mm_s2,
