@@ -407,9 +407,11 @@ static void print_pre_list(void)
   }
 }
 
-/* 大回り 90° の後距離を、曲がる前の横のずれで変えた量を、1 回ごとに 1 行ずつ出す（2026-12-21。ctrl/run.c の fast_turn()）。
- * 1 行の形：  post 1: right, traveled 1290 mm, side +2.3 mm, changed +2.3 mm
- * （side は直前の直進の終わり近くで測った横のずれで、+ なら区画のまん中より左にいた。changed は後距離を変えた量で、+ なら長くした。
+/* 大回り 90°（最短走行）・探索のスラロームの後距離を、曲がる前の横のずれで変えた量を、1 回ごとに 1 行ずつ出す
+ * （2026-12-21。ctrl/run.c の fast_turn()・slalom()）。
+ * 1 行の形：  post 1: big90 right, traveled 1290 mm, side +2.3 mm, changed +2.3 mm
+ * （big90 は最短走行の大回り 90°、search は探索のスラローム。side は直前の直進で測った横のずれで、+ なら区画のまん中より
+ * 左にいた。changed は後距離を変える量で、+ なら長くする。applied が 0 なら、量を出すだけで後距離は変えていない。
  * 直前の直進で測れなかったら、side と changed のかわりに「not measured」） */
 static void print_post_side_list(void)
 {
@@ -418,19 +420,46 @@ static void print_post_side_list(void)
     return;
   }
   uart_wait_free(RESULT_LINE_LENGTH_MAX);
-  printf("Turn post side: %d times (big90, applied=%d)\r\n", count, TURN_POST_SIDE_ADJUST_ENABLE);
+  printf("Turn post side: %d times (big90 applied=%d, search applied=%d)\r\n", count, TURN_POST_SIDE_ADJUST_ENABLE,
+         TURN_POST_SIDE_SEARCH_ENABLE);
   for (int i = 0; i < count; i++) {
+    const char *kind = "big90";
+    if (run_get_post_side_is_search(i)) {
+      kind = "search";
+    }
     const char *side = "right";
     if (run_get_post_side_is_left(i)) {
       side = "left";
     }
     uart_wait_free(RESULT_LINE_LENGTH_MAX);
     if (run_get_post_side_measured(i)) {
-      printf("  post %d: %s, traveled %.0f mm, side %+.1f mm, changed %+.1f mm\r\n", i + 1, side,
+      printf("  post %d: %s %s, traveled %.0f mm, side %+.1f mm, changed %+.1f mm\r\n", i + 1, kind, side,
              run_get_post_side_traveled_mm(i), run_get_post_side_offset_mm(i), run_get_post_side_changed_mm(i));
     } else {
-      printf("  post %d: %s, traveled %.0f mm, not measured\r\n", i + 1, side, run_get_post_side_traveled_mm(i));
+      printf("  post %d: %s %s, traveled %.0f mm, not measured\r\n", i + 1, kind, side, run_get_post_side_traveled_mm(i));
     }
+  }
+}
+
+/* 探索の 1 区画の直進で、前の壁を読み直して止まった回数と、1 回ごとの様子を出す（2026-12-21。ctrl/run.c の go_straight_one_cell()）。
+ * 止まらなかったら、何も出さない。
+ * 1 行目の形：  Front recheck: 1 times (enabled=1)
+ * 2 行目から：  recheck 1: traveled 2150 mm, at 9.2 mm, front 76.8 mm, correction -1.0 mm
+ * （at は区画の入口の辺から進んでいた距離、front はそのときの前の壁までの距離。correction は止まる位置を直した量
+ * 〈上限をかける前〉で、+ なら長く進んだ） */
+static void print_front_recheck_list(void)
+{
+  if (run_get_front_recheck_count() == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Front recheck: %d times (enabled=%d)\r\n", run_get_front_recheck_count(), FRONT_RECHECK_ENABLE);
+  int count = run_get_front_recheck_list_count();
+  for (int i = 0; i < count; i++) {
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    printf("  recheck %d: traveled %.0f mm, at %.1f mm, front %.1f mm, correction %+.1f mm\r\n", i + 1,
+           run_get_front_recheck_traveled_mm(i), run_get_front_recheck_position_mm(i), run_get_front_recheck_front_mm(i),
+           run_get_front_recheck_correction_mm(i));
   }
 }
 
@@ -472,6 +501,7 @@ static void print_search_wait(void)
   print_pass_list();
   print_pre_list();
   print_post_side_list();
+  print_front_recheck_list();
   print_align_record();
 }
 

@@ -1810,6 +1810,14 @@ static uint32_t s_sim_ms_per_motion = 0;    /* 動き 1 つで進める仮の時
 static int s_sim_failsafe_at = -1;     /* この回数目の動きでフェイルセーフを起こす（-1 なら起こさない） */
 static bool s_sim_failsafe = false;    /* フェイルセーフで止まっているか */
 static bool s_sim_all_walls = false;   /* true なら、センサがいつも「前・左・右とも壁あり」と答える（読み間違いの試験） */
+static int s_sim_miss_front_every = 0; /* 前に壁がある区画に入ったとき、この回数に 1 回だけ前の壁を見落とす（0 なら見落とさない） */
+static int s_sim_miss_front_wait = 0;  /* 次に見落とすまでの回数 */
+static bool s_sim_front_missed = false;  /* 今いる区画の入口で、前の壁を見落としたか（次の直進で読み直して見つける） */
+static int s_sim_recheck_count = 0;    /* 直進で前の壁を読み直して、まん中で止まった回数 */
+#define SIM_RECHECK_MAX 64
+static int s_sim_recheck_x[SIM_RECHECK_MAX];  /* 読み直して止まった区画と、そのときの向き（最初の SIM_RECHECK_MAX 回） */
+static int s_sim_recheck_y[SIM_RECHECK_MAX];
+static direction_t s_sim_recheck_dir[SIM_RECHECK_MAX];
 static int s_sim_error_count = 0;      /* おかしな使い方をされた回数 */
 static int s_sim_stop_count = 0;       /* 止まった回数（U ターンと、未知壁探索で計算するときなど） */
 static int s_sim_known_count = 0;      /* 既知区間加速（run_search_known_straight）で走った回数 */
@@ -1893,6 +1901,9 @@ static void sim_place_at_start(int failsafe_at)
   s_sim_save_count = 0;
   s_sim_after_failsafe_count = 0;
   s_sim_before_record_count = 0;
+  s_sim_miss_front_wait = s_sim_miss_front_every;
+  s_sim_front_missed = false;
+  s_sim_recheck_count = 0;
   copy_map(&s_sim_at_place);
 }
 
@@ -1962,14 +1973,28 @@ void run_search_start(void)
   sim_go(DIR_NORTH);
 }
 
-/* 走っている → 1 区画まっすぐ進む */
-void run_search_straight(void)
+/* 走っている → 1 区画まっすぐ進む。入口で前の壁を見落としていたら、本物と同じく進み始めてすぐに読み直して見つけ、
+ * 今の区画の真ん中で止まって true を返す（ctrl/run.c の go_straight_one_cell()） */
+bool run_search_straight(void)
 {
   if (!sim_begin_motion()) {
-    return;
+    return false;
   }
   sim_must_be_moving("止まっているのに直進した");
+  if (s_sim_front_missed && s_true_wall[s_sim_x][s_sim_y][s_sim_dir]) {
+    s_sim_front_missed = false;
+    s_sim_stopped = true;
+    s_sim_stop_count = s_sim_stop_count + 1;
+    if (s_sim_recheck_count < SIM_RECHECK_MAX) {
+      s_sim_recheck_x[s_sim_recheck_count] = s_sim_x;
+      s_sim_recheck_y[s_sim_recheck_count] = s_sim_y;
+      s_sim_recheck_dir[s_sim_recheck_count] = s_sim_dir;
+    }
+    s_sim_recheck_count = s_sim_recheck_count + 1;
+    return true;
+  }
   sim_go(s_sim_dir);
+  return false;
 }
 
 /* 走っている → 見たことのある区画を cells 区画まっすぐ進む（既知区間加速）。
@@ -2122,9 +2147,18 @@ void run_search_back_to_wall(void)
 }
 
 /* 区画のまん中で止まっているときの前の壁（sys/shortest.c のゴール）。シミュレーションでは、入口で見るときと同じにする */
+/* 区画のまん中で止まっているときに、前に壁があるか。最短走行がゴールで止まったときは、その 2 の位置で答える。
+ * 探索では、止まっていてまっすぐ発進する前に見直すとき（sys/explore.c の front_wall_seen_at_center()）に呼ばれる。
+ * まん中からは前の壁が近いので、見落とさずに本当の迷路のとおり答える */
 bool wall_ctrl_has_wall_front_at_center(void)
 {
-  return wall_ctrl_has_wall_front();
+  if (s_fast_mode) {
+    return wall_ctrl_has_wall_front();
+  }
+  if (!s_sim_stopped) {
+    sim_error("走っているのに、まん中用の前の壁を見た");
+  }
+  return s_true_wall[s_sim_x][s_sim_y][s_sim_dir];
 }
 
 /* 壁を見る。explore.c は前・左・右の順に見てから記録するので、前を見たときに「記録する直前の地図」を写しておく */
@@ -2148,7 +2182,18 @@ bool wall_ctrl_has_wall_front(void)
   if (s_sim_all_walls) {
     return true;
   }
-  return s_true_wall[s_sim_x][s_sim_y][s_sim_dir];
+  s_sim_front_missed = false;
+  bool has_wall = s_true_wall[s_sim_x][s_sim_y][s_sim_dir];
+  if (has_wall && s_sim_miss_front_every > 0) {
+    /* 前の壁を見落とす試験：前に壁があるとき、決めた回数に 1 回だけ「壁なし」と答える */
+    s_sim_miss_front_wait = s_sim_miss_front_wait - 1;
+    if (s_sim_miss_front_wait <= 0) {
+      s_sim_miss_front_wait = s_sim_miss_front_every;
+      s_sim_front_missed = true;
+      return false;
+    }
+  }
+  return has_wall;
 }
 
 /* 左の壁があるか（本当の迷路を見て答える） */
@@ -2477,6 +2522,46 @@ static void test_explore_side_align(const char *file_path)
   printf("  横壁合わせをした回数（4 つの走り方の合計）%d 回\n", align_total);
   check(ok, "横壁合わせをしても、4 つの走り方が正しく終わり、未知壁探索の最短経路は同じ");
   check(align_total > 0, "横壁合わせを、ちゃんと使った");
+}
+
+/* 前の壁の読み直し（ctrl/run.c の go_straight_one_cell()、sys/explore.c の「前の壁を読み直して止まる」）：
+ * 区画の入口でときどき前の壁を見落としても、まっすぐ進もうとしたときに読み直して真ん中で止まり、壁に突っ込まずに
+ * 探索が終わるか。見落としたあと、まっすぐ進まずに曲がったときは、その壁は「壁なし」のまま残ることがあるので、
+ * 地図が本当の迷路と同じかは調べない（止まって直した壁が「あり」になっているかは調べる） */
+static void test_explore_front_recheck(const char *file_path)
+{
+  printf("[9] 探索走行：入口で前の壁を見落としても、直進で読み直して真ん中で止まる: %s\n", file_path);
+  if (!load_maze_file(file_path)) {
+    check(false, "迷路ファイルが読めない");
+    return;
+  }
+  s_sim_miss_front_every = 5;
+  explore_type_t types[3] = {EXPLORE_ROUND_TRIP, EXPLORE_ONE_WAY, EXPLORE_UNKNOWN_WALLS};
+  bool ok = true;
+  bool wall_fixed = true;
+  int recheck_total = 0;
+  for (int i = 0; i < 3; i++) {
+    maze_map_init();
+    sim_place_at_start(-1);
+    explore_result_t result = explore_run(types[i], s_goal_x, s_goal_y, s_goal_width, s_goal_height);
+    recheck_total = recheck_total + s_sim_recheck_count;
+    if (result != EXPLORE_RESULT_DONE || s_sim_error_count != 0 || !s_sim_stopped) {
+      printf("  走り方 %d: 結果 %d、おかしな動き %d 回\n", types[i], result, s_sim_error_count);
+      ok = false;
+    }
+    /* 読み直して止まったところの前の壁は、地図で「あり」に直っているはず */
+    for (int index = 0; index < s_sim_recheck_count && index < SIM_RECHECK_MAX; index++) {
+      if (maze_map_get_wall(s_sim_recheck_x[index], s_sim_recheck_y[index], s_sim_recheck_dir[index]) != WALL_EXIST) {
+        wall_fixed = false;
+      }
+    }
+  }
+  s_sim_miss_front_every = 0;
+  printf("  読み直して止まった回数（3 つの走り方の合計）%d 回\n", recheck_total);
+  check(ok, "前の壁を見落としても、壁に突っ込まずに 3 つの走り方が終わる");
+  check(recheck_total > 0, "読み直して止まるところを、ちゃんと通った");
+  check(wall_fixed, "読み直して止まったところの前の壁が、地図で「あり」になっている");
+  s_sim_front_missed = false;
 }
 
 /* 走り方 type で、failsafe_at 回目の動きでフェイルセーフを起こす。
@@ -3648,6 +3733,8 @@ int main(void)
   test_explore_random(300);
   test_explore_side_align("mazes/maze32_center2x2.txt");
   test_explore_side_align("mazes/maze32_offset3x3.txt");
+  test_explore_front_recheck("mazes/maze32_center2x2.txt");
+  test_explore_front_recheck("mazes/maze32_offset3x3.txt");
   test_shortest_diagonal(300);
   test_turn_cost_table();
   test_turn_cost_random(300, 4);

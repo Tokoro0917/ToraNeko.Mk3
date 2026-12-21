@@ -11,7 +11,9 @@
  *   止まっている：区画の真ん中で止まっている
  *
  *   run_search_start()            スタート区画から走り出し、北隣の区画 (0, 1) の入口の辺まで進む
- *   run_search_straight()         走っている → 1 区画まっすぐ進み、次の区画の入口の辺へ
+ *   run_search_straight()         走っている → 1 区画まっすぐ進み、次の区画の入口の辺へ（false を返す）。
+ *                                 進み始めてすぐ前の壁を読み直し、壁があれば、今の区画の真ん中で止まって true を返す
+ *                                 （入口で前の壁を見落としたとき。2026-12-21。config/run_params.h の FRONT_RECHECK_*）
  *   run_search_known_straight(n)  走っている → 見たことのある区画を n 区画まっすぐ速く進み、その先の区画の入口の辺へ
  *                                 （既知区間加速。探索の速さで着く）
  *   run_search_turn_left()        走っている → スラロームで左 90°（区画の中で曲がり、左の区画の入口の辺へ）
@@ -31,7 +33,8 @@
  *   1. 走っているあいだの動き（直進・スラローム）は、次の区画の入口の辺に着いたところで戻る。
  *      機体は探索の速さのまま進み続け、次の動きを頼まれるまで、まっすぐ進む。
  *      呼んだ側は、戻ってから次の動きを頼むまでのあいだに、壁の記録と歩数マップの計算をする（短くする）
- *   2. run_search_stop_at_center() は、真ん中で止まったあと、モーターの出力を 0 にしてから戻る
+ *   2. run_search_stop_at_center() は、真ん中で止まったあと、モーターの出力を 0 にしてから戻る。
+ *      run_search_straight() が前の壁を読み直して止まったとき（true を返すとき）も同じ
  *      （このあと Flash に保存すると CPU が 1〜2 秒止まるが、出力が 0 なので機体は動かない）
  *   3. フェイルセーフで止まったときは、動きの途中でも戻ってくる（呼んだ側が failsafe_is_stopped() で調べる）。
  *      フェイルセーフで止まっているあいだに呼ばれたら、モーターを動かさず、何も待たずにすぐ戻る
@@ -51,7 +54,7 @@ typedef enum {
 } run_turn_t;
 
 void run_search_start(void);
-void run_search_straight(void);
+bool run_search_straight(void);
 void run_search_known_straight(int cells);
 void run_search_turn_left(void);
 void run_search_turn_right(void);
@@ -178,11 +181,23 @@ bool run_get_pre_waited(int index);        /* 端を待って、前距離を長�
 float run_get_pre_traveled_mm(int index);  /* 曲がり始めたときまでに走った距離 [mm] */
 float run_get_pre_speed_mm_s(int index);   /* そのときの目標の速さ [mm/s] */
 
-/* 大回り 90° の後距離を、曲がる前の横のずれで変えた記録（2026-12-21。config/run_params.h の TURN_POST_SIDE_*。
- * 走り始めるたびに 0 に戻す。モード7 No.1 で出す）。index は 0 から run_get_post_side_count() − 1 まで */
+/* 探索の 1 区画の直進で、前の壁を読み直して止まった記録（2026-12-21。config/run_params.h の FRONT_RECHECK_*。
+ * 走り始めるたびに 0 に戻す。モード7 No.1 で出す）。count は止まった回数、list_count は記録した数（最初の 10 回まで）。
+ * index は 0 から run_get_front_recheck_list_count() − 1 まで */
+int run_get_front_recheck_count(void);
+int run_get_front_recheck_list_count(void);
+float run_get_front_recheck_traveled_mm(int index);    /* 止まると決めたときまでに走った距離 [mm] */
+float run_get_front_recheck_position_mm(int index);    /* そのとき、区画の入口の辺から何 mm 進んでいたか */
+float run_get_front_recheck_front_mm(int index);       /* そのときの、前の壁までの距離 [mm] */
+float run_get_front_recheck_correction_mm(int index);  /* 止まる位置を直した量 [mm]（+ なら長く進んだ。上限をかける前） */
+
+/* 大回り 90°（最短走行）と探索のスラロームの後距離を、曲がる前の横のずれで変えた記録（2026-12-21。
+ * config/run_params.h の TURN_POST_SIDE_*。走り始めるたびに 0 に戻す。モード7 No.1 で出す）。
+ * index は 0 から run_get_post_side_count() − 1 まで */
 int run_get_post_side_count(void);
+bool run_get_post_side_is_search(int index);     /* 探索のスラロームか（false なら最短走行の大回り 90°） */
 bool run_get_post_side_is_left(int index);
-bool run_get_post_side_measured(int index);      /* 直前の縦横の直進で、横のずれを測れたか */
+bool run_get_post_side_measured(int index);      /* 直前の直進で、横のずれを測れたか */
 float run_get_post_side_offset_mm(int index);    /* 測った横のずれ [mm]（+ なら、区画のまん中より左にいた） */
 float run_get_post_side_changed_mm(int index);   /* 後距離を変えた量 [mm]（+ なら長くした。測れなければ 0） */
 float run_get_post_side_traveled_mm(int index);  /* そのターンを始めたときまでに走った距離 [mm] */

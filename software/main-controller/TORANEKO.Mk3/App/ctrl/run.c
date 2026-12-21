@@ -184,20 +184,34 @@ static bool s_pre_waited[EVENT_LIST_MAX];           /* 端を待って、前距�
 static float s_pre_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
 static float s_pre_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
 
-/* 大回り 90° の後距離を、曲がる前の横のずれで変えた記録
- * （2026-12-21。fast_turn()。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで） */
+/* 大回り 90°（最短走行）と探索のスラロームの後距離を、曲がる前の横のずれで変えた記録
+ * （2026-12-21。fast_turn()・slalom()。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで） */
 static int s_post_side_count = 0;                        /* 記録した回数 */
+static bool s_post_side_is_search[EVENT_LIST_MAX];       /* 探索のスラロームか（false なら最短走行の大回り 90°） */
 static bool s_post_side_is_left[EVENT_LIST_MAX];         /* 左に曲がったか */
 static bool s_post_side_measured[EVENT_LIST_MAX];        /* 直前の直進で、横のずれを測れたか */
 static float s_post_side_offset_mm[EVENT_LIST_MAX];      /* 測った横のずれ [mm]（+ なら左へずれていた） */
 static float s_post_side_changed_mm[EVENT_LIST_MAX];     /* 後距離を変えた量 [mm]（+ なら長くした。測れなければ 0） */
 static float s_post_side_traveled_mm[EVENT_LIST_MAX];    /* そのターンを始めたとき（前距離の前）までに走った距離 [mm]（走り始めてから） */
 
-/* 大回り 90° の後距離を変えるために、直前の縦横の直進の終わり近くで測る横のずれ（side_offset_sample() など） */
+/* 探索の 1 区画の直進で、前の壁を読み直して止まった記録
+ * （2026-12-21。go_straight_one_cell()。走り始めるたびに 0 に戻す。最初の FRONT_RECHECK_LIST_MAX 回まで。モード7 No.1 で出す） */
+#define FRONT_RECHECK_LIST_MAX 10
+static int s_recheck_count = 0;                                  /* 止まった回数 */
+static float s_recheck_traveled_mm[FRONT_RECHECK_LIST_MAX];      /* 止まると決めたときまでに走った距離 [mm]（走り始めてから） */
+static float s_recheck_position_mm[FRONT_RECHECK_LIST_MAX];      /* そのとき、入口の辺から何 mm 進んでいたか（機体が本当にいる位置） */
+static float s_recheck_front_mm[FRONT_RECHECK_LIST_MAX];         /* そのときの、前の壁までの距離 [mm] */
+static float s_recheck_correction_mm[FRONT_RECHECK_LIST_MAX];    /* 止まる位置を直した量 [mm]（+ なら長く進んだ。上限をかける前） */
+
+/* 前の壁を読み直すあいだの様子（front_recheck_*()） */
+static int s_recheck_seen_in_row = 0;          /* 続けて前の壁が見えた回数 */
+static float s_recheck_last_mm = 0.0f;         /* 最後に見たときの、走った距離（エンコーダ）[mm]（1mm ごとに見るため） */
+
+/* 大回り 90°・探索のスラロームの後距離を変えるために、直前の直進の終わり近くで測る横のずれ（side_offset_sample() など） */
 static float s_side_offset_sum_mm = 0.0f;      /* 測った横のずれの合計 [mm]（平均を出すため） */
 static int s_side_offset_samples = 0;          /* 測った数 */
 static float s_side_last_sample_mm = 0.0f;     /* 最後に測ったときの、走った距離（エンコーダ）[mm]（1mm ごとに測るため） */
-static bool s_side_offset_ready = false;       /* 直前の縦横の直進で、横のずれを測れたか（次の大回り 90° で使う） */
+static bool s_side_offset_ready = false;       /* 直前の直進で、横のずれを測れたか（次の大回り 90°・探索のスラロームで使う） */
 static float s_side_offset_left_mm = 0.0f;     /* 測った横のずれの平均 [mm]（+ なら、区画のまん中より左にいる） */
 
 /* いちばん長かった待ち時間 [µs] */
@@ -525,6 +539,45 @@ int run_get_post_side_count(void)
   return list_count(s_post_side_count);
 }
 
+/* 探索で、前の壁を読み直して止まった記録（run.h） */
+int run_get_front_recheck_count(void)
+{
+  return s_recheck_count;
+}
+
+int run_get_front_recheck_list_count(void)
+{
+  if (s_recheck_count > FRONT_RECHECK_LIST_MAX) {
+    return FRONT_RECHECK_LIST_MAX;
+  }
+  return s_recheck_count;
+}
+
+float run_get_front_recheck_traveled_mm(int index)
+{
+  return s_recheck_traveled_mm[index];
+}
+
+float run_get_front_recheck_position_mm(int index)
+{
+  return s_recheck_position_mm[index];
+}
+
+float run_get_front_recheck_front_mm(int index)
+{
+  return s_recheck_front_mm[index];
+}
+
+float run_get_front_recheck_correction_mm(int index)
+{
+  return s_recheck_correction_mm[index];
+}
+
+bool run_get_post_side_is_search(int index)
+{
+  return s_post_side_is_search[index];
+}
+
 bool run_get_post_side_is_left(int index)
 {
   return s_post_side_is_left[index];
@@ -835,21 +888,228 @@ static bool edge_untrusted_after_turn(bool is_left)
   return false;
 }
 
-/* 探索で 1 区画まっすぐ進む（走っている → 次の区画の入口の辺へ）。進むあいだ、壁切れを探す（先頭のコメント）。
- * 使うのは 1 区画で 1 回だけ（左右どちらか先に見つかったほう） */
-static void go_straight_one_cell(void)
+/* ---- 大回り 90°・探索のスラロームの後距離を、曲がる前の横のずれで変える（config/run_params.h の TURN_POST_SIDE_*。2026-12-21） ----
+ * 最短走行：縦横の直進（run_fast_straight()）の終わり近くで、横のずれを 1mm ごとに測って平均しておき、
+ *           すぐあとの大回り 90°（fast_turn()）で、そのずれの分だけ後距離を長くする・短くする。
+ *           直進とターンのあいだに別の動き（小回り）が入ったら、測った値は使わない。
+ * 探索    ：1 区画の直進（go_straight_one_cell()）のまん中より手前で測っておき、すぐあとのスラローム（slalom()）で同じようにする。
+ *           直進とスラロームのあいだに別の動き（まん中からの発進、既知区間加速）が入ったら、測った値は使わない（go_straight()）。
+ * 測った値を入れておく変数は、ファイルの上のほう（s_side_offset_*）にある */
+
+/* 横のずれの測り直しを始める（直進を始めるとき）。前に測った値は捨てる */
+static void side_offset_start(void)
 {
+  s_side_offset_sum_mm = 0.0f;
+  s_side_offset_samples = 0;
+  s_side_last_sample_mm = -100000.0f;  /* まだ測っていない */
+  s_side_offset_ready = false;
+}
+
+/* 直進のあいだ、休まずに呼ぶ。機体が直進の終わりの from_mm 手前から to_mm 手前までにいれば、
+ * 1mm 進むごとに 1 回、横のずれを測って足しておく（from_mm・to_mm は、最短走行と探索で違う。config/run_params.h）。
+ * 左右の壁のうち使えるもの（壁に沿って走る補正と同じ判定）で測る。両方使えれば 2 つの平均、どちらもなければ測らない */
+static void side_offset_sample(float from_mm, float to_mm)
+{
+  /* 機体が本当にいる位置から、直進の終わりまでの距離。目標の位置からの残りに、制御の位置のずれ（遅れ）を足す
+   * （速いときは、機体が目標より 10mm 以上遅れてついていく。2026-12-21 の大会のログで 12〜19mm） */
+  float remaining_mm = trajectory_get_remaining_mm() + control_get_position_error_mm();
+  if (remaining_mm > from_mm || remaining_mm < to_mm) {
+    return;  /* 測るところではない */
+  }
+  float now_mm = odometry_get_distance_mm();
+  if (now_mm < s_side_last_sample_mm + 1.0f) {
+    return;  /* 前に測ってから、まだ 1mm 進んでいない */
+  }
+  s_side_last_sample_mm = now_mm;
+
+  bool left_ok = wall_ctrl_can_use_left_wall();
+  bool right_ok = wall_ctrl_can_use_right_wall();
+  float left_closer_mm = wall_ctrl_get_left_closer_mm();    /* 左の壁に何 mm 近いか */
+  float right_closer_mm = wall_ctrl_get_right_closer_mm();  /* 右の壁に何 mm 近いか */
+  float offset_left_mm = 0.0f;  /* 区画のまん中より、左へ何 mm ずれているか */
+  if (left_ok && right_ok) {
+    /* 左に 2mm 近く、右から 2mm 遠ければ、左へ 2mm ずれている（2 つの平均） */
+    offset_left_mm = (left_closer_mm - right_closer_mm) / 2.0f;
+  } else if (left_ok) {
+    offset_left_mm = left_closer_mm;
+  } else if (right_ok) {
+    offset_left_mm = -right_closer_mm;  /* 右の壁に近ければ、右へずれている（左へは −） */
+  } else {
+    return;  /* 使える壁がない */
+  }
+  s_side_offset_sum_mm = s_side_offset_sum_mm + offset_left_mm;
+  s_side_offset_samples = s_side_offset_samples + 1;
+}
+
+/* 直進が終わったときに呼ぶ。十分な数を測れていれば、平均を次の大回り 90°・スラロームに渡す */
+static void side_offset_finish(void)
+{
+  if (s_side_offset_samples < TURN_POST_SIDE_MIN_SAMPLES) {
+    s_side_offset_ready = false;
+    return;
+  }
+  s_side_offset_left_mm = s_side_offset_sum_mm / s_side_offset_samples;
+  s_side_offset_ready = true;
+}
+
+/* 大回り 90°・スラロームの後距離を変える量 [mm]（+ なら長くする）。曲がる前の横のずれ offset_left_mm（+ なら左にいた）から決める。
+ * 左に曲がるときは、右（外側）にいたほど曲がり終わりが手前になるので長くし、左（内側）にいたら短くする。
+ * 右に曲がるときは逆。±TURN_POST_SIDE_LIMIT_MM まで */
+static float side_post_change_mm(bool is_left, float offset_left_mm)
+{
+  float change_mm = offset_left_mm;  /* 右に曲がるとき：左（外側）にいた分だけ長くする */
+  if (is_left) {
+    change_mm = -offset_left_mm;     /* 左に曲がるとき：右（外側）にいた分だけ長くする */
+  }
+  if (change_mm > TURN_POST_SIDE_LIMIT_MM) {
+    change_mm = TURN_POST_SIDE_LIMIT_MM;
+  }
+  if (change_mm < -TURN_POST_SIDE_LIMIT_MM) {
+    change_mm = -TURN_POST_SIDE_LIMIT_MM;
+  }
+  return change_mm;
+}
+
+/* 大回り 90°・スラロームで、後距離を横のずれで変えた様子を記録する（最初の EVENT_LIST_MAX 回まで。モード7 No.1 で出す）。
+ * is_search は、探索のスラロームなら true */
+static void record_post_side(bool is_search, bool is_left, bool measured, float offset_left_mm, float changed_mm)
+{
+  if (s_post_side_count >= EVENT_LIST_MAX) {
+    s_post_side_count = s_post_side_count + 1;
+    return;
+  }
+  s_post_side_is_search[s_post_side_count] = is_search;
+  s_post_side_is_left[s_post_side_count] = is_left;
+  s_post_side_measured[s_post_side_count] = measured;
+  s_post_side_offset_mm[s_post_side_count] = offset_left_mm;
+  s_post_side_changed_mm[s_post_side_count] = changed_mm;
+  s_post_side_traveled_mm[s_post_side_count] = odometry_get_distance_mm() - s_search_start_mm;
+  s_post_side_count = s_post_side_count + 1;
+}
+
+/* ---- 探索の 1 区画の直進で、前の壁を読み直す（config/run_params.h の FRONT_RECHECK_*。2026-12-21） ---- */
+
+/* 1 区画の直進で、機体が本当にいる位置が、区画の入口の辺から何 mm 先か。
+ * 直進の長さは CELL_MM（入口から次の入口まで）なので、目標の位置は「CELL_MM − 残り」。
+ * 機体は目標より、制御の位置のずれ（遅れ）の分だけ後ろにいる */
+static float position_in_cell_mm(void)
+{
+  float target_mm = CELL_MM - trajectory_get_remaining_mm();
+  return target_mm - control_get_position_error_mm();
+}
+
+/* 前の壁の読み直しを始める（1 区画の直進を始めるとき） */
+static void front_recheck_start(void)
+{
+  s_recheck_seen_in_row = 0;
+  s_recheck_last_mm = -100000.0f;  /* まだ見ていない */
+}
+
+/* 1 区画の直進のあいだ、休まずに呼ぶ。入口の辺から FRONT_RECHECK_FROM_MM〜FRONT_RECHECK_TO_MM 進んだところにいれば、
+ * 1mm 進むごとに 1 回、前の壁を見る。FRONT_RECHECK_COUNT 回続けて見えたら true（前に壁がある） */
+static bool front_recheck_found(void)
+{
+  if (FRONT_RECHECK_ENABLE != 1) {
+    return false;
+  }
+  float position_mm = position_in_cell_mm();
+  if (position_mm < FRONT_RECHECK_FROM_MM || position_mm > FRONT_RECHECK_TO_MM) {
+    return false;  /* 見るところではない */
+  }
+  float now_mm = odometry_get_distance_mm();
+  if (now_mm < s_recheck_last_mm + 1.0f) {
+    return false;  /* 前に見てから、まだ 1mm 進んでいない */
+  }
+  s_recheck_last_mm = now_mm;
+
+  bool left_seen = wall_ctrl_get_front_left() > FRONT_RECHECK_LEFT_VALUE;
+  bool right_seen = wall_ctrl_get_front_right() > FRONT_RECHECK_RIGHT_VALUE;
+  if (!left_seen || !right_seen) {
+    s_recheck_seen_in_row = 0;  /* 見えなかった。数え直す */
+    return false;
+  }
+  s_recheck_seen_in_row = s_recheck_seen_in_row + 1;
+  if (s_recheck_seen_in_row < FRONT_RECHECK_COUNT) {
+    return false;
+  }
+  return true;
+}
+
+/* 前の壁を読み直して止まったことを記録する（最初の FRONT_RECHECK_LIST_MAX 回まで。モード7 No.1 で出す） */
+static void record_front_recheck(float position_mm, float front_mm, float correction_mm)
+{
+  if (s_recheck_count >= FRONT_RECHECK_LIST_MAX) {
+    s_recheck_count = s_recheck_count + 1;
+    return;
+  }
+  s_recheck_traveled_mm[s_recheck_count] = odometry_get_distance_mm() - s_search_start_mm;
+  s_recheck_position_mm[s_recheck_count] = position_mm;
+  s_recheck_front_mm[s_recheck_count] = front_mm;
+  s_recheck_correction_mm[s_recheck_count] = correction_mm;
+  s_recheck_count = s_recheck_count + 1;
+}
+
+/* 1 区画の直進の途中で、前に壁があるとわかったときに呼ぶ。今の区画のまん中で止まり、モーターの出力を 0 にする
+ * （run_search_stop_at_center() と同じ止まり方）。止まる位置は、前壁補正と同じく、前の壁までの距離で直す：
+ * 機体が入口の辺から position_mm 進んだところにいるなら、前の壁は FRONT_WALL_AT_ENTRY_MM − position_mm 先にあるはず。
+ * それより遠ければ、そのぶん長く進む（上限 FRONT_CORRECTION_LIMIT_MM。FRONT_CORRECTION_ENABLE が 0 なら直さない） */
+static void stop_at_center_for_front_wall(void)
+{
+  float position_mm = position_in_cell_mm();
+  float front_mm = front_wall_distance_mm();
+  float measured_mm = front_mm + position_mm - FRONT_WALL_AT_ENTRY_MM;
+  record_front_recheck(position_mm, front_mm, measured_mm);
+
+  float correction_mm = measured_mm;
+  if (correction_mm > FRONT_CORRECTION_LIMIT_MM) {
+    correction_mm = FRONT_CORRECTION_LIMIT_MM;
+  }
+  if (correction_mm < -FRONT_CORRECTION_LIMIT_MM) {
+    correction_mm = -FRONT_CORRECTION_LIMIT_MM;
+  }
+  if (FRONT_CORRECTION_ENABLE == 0) {
+    correction_mm = 0.0f;
+  }
+
+  /* 目標の位置（入口の辺から CELL_MM − 残り）から、まん中（HALF_CELL_MM）までの距離。
+   * 今の直進をやめて、そこまでで止まる直進に置きかえる（今の目標の速さから始まる。ctrl/trajectory.c） */
+  float target_mm = CELL_MM - trajectory_get_remaining_mm();
+  float stop_mm = HALF_CELL_MM - target_mm + correction_mm;
+  trajectory_start_straight(stop_mm, SEARCH_SPEED_MM_S, 0.0f, FRONT_RECHECK_STOP_ACCEL_MM_S2);
+  wait_until_done();
   if (failsafe_is_stopped()) {
     return;
+  }
+  timebase_wait_ms(STOP_SETTLE_MS);  /* 目標の速さ 0 のまま制御を続けて、ぴたりと止める */
+  control_stop();                    /* 制御をやめて、モーターを止める */
+}
+
+/* 探索で 1 区画まっすぐ進む（走っている → 次の区画の入口の辺へ）。進むあいだに、次の 3 つをする：
+ *   ・壁切れを探す（先頭のコメント）。使うのは 1 区画で 1 回だけ（左右どちらか先に見つかったほう）
+ *   ・横のずれを測る（次がスラロームなら、その後距離で使う。side_offset_*()）
+ *   ・進み始めてすぐ、前の壁を読み直す（front_recheck_found()）。前に壁があれば、この区画のまん中で止まる
+ * 前に壁があって止まったら true（このあとは止まっている）。次の区画の入口の辺に着いたら false */
+static bool go_straight_one_cell(void)
+{
+  side_offset_start();
+  if (failsafe_is_stopped()) {
+    return false;
   }
   /* 区画の入口の辺から、もう進んでしまった分（この直進では引かれる分）。位置は「入口から」で数えるので足す */
   watch_edges_start(trajectory_get_overrun_mm());
   bool edge_used = false;
+  front_recheck_start();
 
   trajectory_start_straight(CELL_MM, SEARCH_SPEED_MM_S, SEARCH_SPEED_MM_S, SEARCH_ACCEL_MM_S2);
+  /* 着くまで、休まずに見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
+    if (front_recheck_found()) {
+      stop_at_center_for_front_wall();
+      return true;
+    }
+    side_offset_sample(TURN_POST_SIDE_SEARCH_FROM_MM, TURN_POST_SIDE_SEARCH_TO_MM);
     if (edge_used) {
-      continue;  /* もう使った。あとは着くのを待つ（休まずに待つ理由は wait_until_done() と同じ） */
+      continue;  /* 壁切れはもう使った */
     }
     if (new_edge_found(true)) {
       edge_used = use_found_edge(true, WALL_EDGE_ENABLE, false);
@@ -858,12 +1118,17 @@ static void go_straight_one_cell(void)
       edge_used = use_found_edge(false, WALL_EDGE_ENABLE, false);
     }
   }
+  side_offset_finish();
+  return false;
 }
 
 /* distance_mm まっすぐ進んで、探索の速さで戻る。走っているときは速さを変えずに進み、
- * 止まっているところからなら、進みながら探索の速さまで速くする */
+ * 止まっているところからなら、進みながら探索の速さまで速くする。
+ * 1 区画の直進で測った横のずれは、すぐあとのスラロームでしか使わないので、ここで捨てる
+ * （スラロームは、前距離の直進を始める前に読んでおく。search_post_change_mm()） */
 static void go_straight(float distance_mm)
 {
+  s_side_offset_ready = false;
   if (failsafe_is_stopped()) {
     return;
   }
@@ -871,9 +1136,28 @@ static void go_straight(float distance_mm)
   wait_until_done();
 }
 
+/* 探索のスラロームの後距離を変える量 [mm]（+ なら長くする。config/run_params.h の TURN_POST_SIDE_SEARCH_*）。
+ * 直前の 1 区画の直進で測った横のずれから決めて、記録する。測った値は、ここで使ったら捨てる。
+ * TURN_POST_SIDE_SEARCH_ENABLE が 0 なら、記録だけして 0 を返す */
+static float search_post_change_mm(bool is_left)
+{
+  bool measured = s_side_offset_ready;
+  s_side_offset_ready = false;
+  float change_mm = 0.0f;
+  if (measured) {
+    change_mm = side_post_change_mm(is_left, s_side_offset_left_mm);
+  }
+  record_post_side(true, is_left, measured, s_side_offset_left_mm, change_mm);
+  if (TURN_POST_SIDE_SEARCH_ENABLE != 1) {
+    return 0.0f;
+  }
+  return change_mm;
+}
+
 /* 前距離 → スラローム angle_deg（左が +、右が -）→ 後距離 で、横の区画の入口へ。
- * 前に壁があれば、前距離を前壁補正で直す（前距離は 0 より短くしない） */
-static void slalom(float angle_deg)
+ * 前に壁があれば、前距離を前壁補正で直す（前距離は 0 より短くしない）。
+ * 後距離は post_change_mm だけ長くする（− なら短くする。0 より短くしない。探索で横のずれの分を渡す） */
+static void slalom(float angle_deg, float post_change_mm)
 {
   float pre_mm = SLALOM_PRE_MM + front_correction_mm();
   if (pre_mm < 0.0f) {
@@ -885,7 +1169,11 @@ static void slalom(float angle_deg)
   }
   trajectory_start_slalom(angle_deg, SEARCH_SPEED_MM_S, SLALOM_OMEGA_DEG_S, SLALOM_ALPHA_DEG_S2);
   wait_until_done();
-  go_straight(SLALOM_POST_MM);
+  float post_mm = SLALOM_POST_MM + post_change_mm;
+  if (post_mm < 0.0f) {
+    post_mm = 0.0f;
+  }
+  go_straight(post_mm);
 }
 
 /* その場で angle_deg 回って止まる（左が +） */
@@ -1070,6 +1358,7 @@ static void start_control(void)
   s_pass_count = 0;
   s_pre_count = 0;
   s_post_side_count = 0;
+  s_recheck_count = 0;
   run_clear_align_record();
   side_edge_reset_spacing();  /* 壁切れの端どうしの間隔の記録も消す（ctrl/side_edge.c。モード7 No.1 で出す） */
   log_start(SEARCH_LOG_INTERVAL_MS);
@@ -1091,12 +1380,18 @@ void run_search_start(void)
   mark_return();
 }
 
-/* 走っている → 1 区画まっすぐ進み、次の区画の入口の辺へ（壁切れで前後の位置を直す） */
-void run_search_straight(void)
+/* 走っている → 1 区画まっすぐ進み、次の区画の入口の辺へ（壁切れで前後の位置を直す）。
+ * 進み始めてすぐに前の壁を読み直し、前に壁があれば、今の区画のまん中で止まって true を返す
+ * （止まったら、モーターの出力を 0 にしてから戻る。run.h の約束 2）。次の区画の入口の辺に着いたら false */
+bool run_search_straight(void)
 {
   measure_wait();
-  go_straight_one_cell();
+  bool stopped_for_front_wall = go_straight_one_cell();
+  if (stopped_for_front_wall) {
+    return true;  /* 止まったので、走っているときの待ち時間は測らない（run_search_stop_at_center() と同じ） */
+  }
   mark_return();
+  return false;
 }
 
 /* 走っている → 見たことのある区画を cells 区画まっすぐ進み、その先の区画の入口の辺へ（既知区間加速。sys/explore.c）。
@@ -1104,6 +1399,7 @@ void run_search_straight(void)
 void run_search_known_straight(int cells)
 {
   measure_wait();
+  s_side_offset_ready = false;  /* 横のずれは、1 区画の直進のすぐあとのスラロームでしか使わない */
   if (!failsafe_is_stopped()) {
     trajectory_start_straight(cells * CELL_MM, KNOWN_MAX_SPEED_MM_S, SEARCH_SPEED_MM_S, KNOWN_ACCEL_MM_S2);
     wait_until_done();
@@ -1111,19 +1407,21 @@ void run_search_known_straight(int cells)
   mark_return();
 }
 
-/* 走っている → スラロームで左 90° */
+/* 走っている → スラロームで左 90°（直前の 1 区画の直進で横のずれを測れていれば、その分だけ後距離を変える） */
 void run_search_turn_left(void)
 {
   measure_wait();
-  slalom(SLALOM_ANGLE_DEG);
+  float post_change_mm = search_post_change_mm(true);
+  slalom(SLALOM_ANGLE_DEG, post_change_mm);
   mark_return();
 }
 
-/* 走っている → スラロームで右 90° */
+/* 走っている → スラロームで右 90°（左と同じ） */
 void run_search_turn_right(void)
 {
   measure_wait();
-  slalom(-SLALOM_ANGLE_DEG);
+  float post_change_mm = search_post_change_mm(false);
+  slalom(-SLALOM_ANGLE_DEG, post_change_mm);
   mark_return();
 }
 
@@ -1336,101 +1634,6 @@ void run_fast_open_straight(float distance_mm, float max_speed_mm_s, float end_s
   control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
 }
 
-/* ---- 大回り 90° の後距離を、曲がる前の横のずれで変える（config/run_params.h の TURN_POST_SIDE_*。2026-12-21） ----
- * 縦横の直進（run_fast_straight()）の終わり近くで、横のずれを 1mm ごとに測って平均しておき、
- * すぐあとの大回り 90°（fast_turn()）で、そのずれの分だけ後距離を長くする・短くする。
- * 直進とターンのあいだに別の動き（小回り）が入ったら、測った値は使わない。
- * 測った値を入れておく変数は、ファイルの上のほう（s_side_offset_*）にある */
-
-/* 横のずれの測り直しを始める（縦横の直進を始めるとき）。前に測った値は捨てる */
-static void side_offset_start(void)
-{
-  s_side_offset_sum_mm = 0.0f;
-  s_side_offset_samples = 0;
-  s_side_last_sample_mm = -100000.0f;  /* まだ測っていない */
-  s_side_offset_ready = false;
-}
-
-/* 縦横の直進のあいだ、休まずに呼ぶ。機体が直進の終わりの TURN_POST_SIDE_SAMPLE_FROM_MM 手前から
- * TURN_POST_SIDE_SAMPLE_TO_MM 手前までにいれば、1mm 進むごとに 1 回、横のずれを測って足しておく。
- * 左右の壁のうち使えるもの（壁に沿って走る補正と同じ判定）で測る。両方使えれば 2 つの平均、どちらもなければ測らない */
-static void side_offset_sample(void)
-{
-  /* 機体が本当にいる位置から、直進の終わりまでの距離。目標の位置からの残りに、制御の位置のずれ（遅れ）を足す
-   * （速いときは、機体が目標より 10mm 以上遅れてついていく。2026-12-21 の大会のログで 12〜19mm） */
-  float remaining_mm = trajectory_get_remaining_mm() + control_get_position_error_mm();
-  if (remaining_mm > TURN_POST_SIDE_SAMPLE_FROM_MM || remaining_mm < TURN_POST_SIDE_SAMPLE_TO_MM) {
-    return;  /* 測るところではない */
-  }
-  float now_mm = odometry_get_distance_mm();
-  if (now_mm < s_side_last_sample_mm + 1.0f) {
-    return;  /* 前に測ってから、まだ 1mm 進んでいない */
-  }
-  s_side_last_sample_mm = now_mm;
-
-  bool left_ok = wall_ctrl_can_use_left_wall();
-  bool right_ok = wall_ctrl_can_use_right_wall();
-  float left_closer_mm = wall_ctrl_get_left_closer_mm();    /* 左の壁に何 mm 近いか */
-  float right_closer_mm = wall_ctrl_get_right_closer_mm();  /* 右の壁に何 mm 近いか */
-  float offset_left_mm = 0.0f;  /* 区画のまん中より、左へ何 mm ずれているか */
-  if (left_ok && right_ok) {
-    /* 左に 2mm 近く、右から 2mm 遠ければ、左へ 2mm ずれている（2 つの平均） */
-    offset_left_mm = (left_closer_mm - right_closer_mm) / 2.0f;
-  } else if (left_ok) {
-    offset_left_mm = left_closer_mm;
-  } else if (right_ok) {
-    offset_left_mm = -right_closer_mm;  /* 右の壁に近ければ、右へずれている（左へは −） */
-  } else {
-    return;  /* 使える壁がない */
-  }
-  s_side_offset_sum_mm = s_side_offset_sum_mm + offset_left_mm;
-  s_side_offset_samples = s_side_offset_samples + 1;
-}
-
-/* 縦横の直進が終わったときに呼ぶ。十分な数を測れていれば、平均を次の大回り 90° に渡す */
-static void side_offset_finish(void)
-{
-  if (s_side_offset_samples < TURN_POST_SIDE_MIN_SAMPLES) {
-    s_side_offset_ready = false;
-    return;
-  }
-  s_side_offset_left_mm = s_side_offset_sum_mm / s_side_offset_samples;
-  s_side_offset_ready = true;
-}
-
-/* 大回り 90° の後距離を変える量 [mm]（+ なら長くする）。曲がる前の横のずれ offset_left_mm（+ なら左にいた）から決める。
- * 左に曲がるときは、右（外側）にいたほど曲がり終わりが手前になるので長くし、左（内側）にいたら短くする。
- * 右に曲がるときは逆。±TURN_POST_SIDE_LIMIT_MM まで */
-static float side_post_change_mm(bool is_left, float offset_left_mm)
-{
-  float change_mm = offset_left_mm;  /* 右に曲がるとき：左（外側）にいた分だけ長くする */
-  if (is_left) {
-    change_mm = -offset_left_mm;     /* 左に曲がるとき：右（外側）にいた分だけ長くする */
-  }
-  if (change_mm > TURN_POST_SIDE_LIMIT_MM) {
-    change_mm = TURN_POST_SIDE_LIMIT_MM;
-  }
-  if (change_mm < -TURN_POST_SIDE_LIMIT_MM) {
-    change_mm = -TURN_POST_SIDE_LIMIT_MM;
-  }
-  return change_mm;
-}
-
-/* 大回り 90° で、後距離を横のずれで変えた様子を記録する（最初の EVENT_LIST_MAX 回まで。モード7 No.1 で出す） */
-static void record_post_side(bool is_left, bool measured, float offset_left_mm, float changed_mm)
-{
-  if (s_post_side_count >= EVENT_LIST_MAX) {
-    s_post_side_count = s_post_side_count + 1;
-    return;
-  }
-  s_post_side_is_left[s_post_side_count] = is_left;
-  s_post_side_measured[s_post_side_count] = measured;
-  s_post_side_offset_mm[s_post_side_count] = offset_left_mm;
-  s_post_side_changed_mm[s_post_side_count] = changed_mm;
-  s_post_side_traveled_mm[s_post_side_count] = odometry_get_distance_mm() - s_search_start_mm;
-  s_post_side_count = s_post_side_count + 1;
-}
-
 /* 縦横の直進のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う。
  * ターンが終わってすぐの、信用できない端（edge_untrusted_after_turn()）なら、記録だけして使わない（not used と出る）。
  * skip_start_cell は use_found_edge() と同じ */
@@ -1469,7 +1672,7 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
     if (new_edge_found(false)) {
       use_edge_in_straight(false, from_start_cell);
     }
-    side_offset_sample();
+    side_offset_sample(TURN_POST_SIDE_SAMPLE_FROM_MM, TURN_POST_SIDE_SAMPLE_TO_MM);
   }
   side_offset_finish();
   /* 次が正面から入るターンなら、その前距離で、この見張りの続きを見る（run_pre_with_edges()） */
@@ -1680,7 +1883,7 @@ static void fast_turn(float speed_mm_s, float end_speed_mm_s, float post_accel_m
     if (TURN_POST_SIDE_ADJUST_ENABLE == 1) {
       post_mm = post_mm + side_change_mm;
     }
-    record_post_side(is_left, side_measured, s_side_offset_left_mm, side_change_mm);
+    record_post_side(false, is_left, side_measured, s_side_offset_left_mm, side_change_mm);
   }
   control_set_wall_control(false);
   /* 直前の動きの壁切れの見張りを続けてよいかを読んで、消しておく（このターンの後距離で、また決める） */
@@ -1988,14 +2191,14 @@ float run_fast_turn_post_mm(run_fast_turn_t turn)
 void run_fast_turn_left(void)
 {
   s_side_offset_ready = false;  /* 直前の直進で測った横のずれは、大回り 90° でしか使わない */
-  slalom(SLALOM_ANGLE_DEG);
+  slalom(SLALOM_ANGLE_DEG, 0.0f);
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで右 90° */
 void run_fast_turn_right(void)
 {
   s_side_offset_ready = false;  /* 直前の直進で測った横のずれは、大回り 90° でしか使わない */
-  slalom(-SLALOM_ANGLE_DEG);
+  slalom(-SLALOM_ANGLE_DEG, 0.0f);
 }
 
 /* distance_mm 進みながら止まり、モーターの出力を 0 にして、ログを止める（run_fast_stop・run_fast_diag_stop の中身） */
