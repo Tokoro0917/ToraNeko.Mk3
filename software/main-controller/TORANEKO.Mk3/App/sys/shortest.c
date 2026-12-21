@@ -561,10 +561,16 @@ static bool changes_speed_in_post(int i)
 }
 
 /* No.4〜10：経路の i 番目のターンの後距離のうち、速さを変える計算に使う長さ [mm]
- * （後距離から TURN_POST_SPEED_MARGIN_MM を引いたもの。config/run_params.h） */
+ * （後距離から TURN_POST_SPEED_MARGIN_MM を引いたもの。大回り 90° は、さらに TURN_POST_SIDE_LIMIT_MM も引く。config/run_params.h） */
 static float post_change_mm(int i)
 {
-  float post_mm = run_fast_turn_post_mm(fast_turn_kind(s_path.steps[i].motion)) - TURN_POST_SPEED_MARGIN_MM;
+  run_fast_turn_t kind = fast_turn_kind(s_path.steps[i].motion);
+  float post_mm = run_fast_turn_post_mm(kind) - TURN_POST_SPEED_MARGIN_MM;
+  /* 大回り 90° は、走るときに後距離が横のずれで TURN_POST_SIDE_LIMIT_MM まで短くなることがある（ctrl/run.c の fast_turn()）。
+   * 短くなっても変えきれるように、その分も引いておく（2026-12-21） */
+  if (kind == RUN_FAST_TURN_BIG90 && TURN_POST_SIDE_ADJUST_ENABLE == 1) {
+    post_mm = post_mm - TURN_POST_SIDE_LIMIT_MM;
+  }
   if (post_mm < 0.0f) {
     post_mm = 0.0f;
   }

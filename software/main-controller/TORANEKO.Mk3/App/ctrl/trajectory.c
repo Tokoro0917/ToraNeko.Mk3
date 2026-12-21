@@ -401,6 +401,20 @@ float trajectory_get_distance_mm(void)
   return 0.0f;
 }
 
+/* 直進の、今の動きで、あと何 mm 進むか（目標の位置から終わりまで）[mm]（直進でないとき・終わったあとは 0）。
+ * 壁切れで長さを変えた分（trajectory_add_distance()）も入る。メインの処理から呼ぶ。
+ * 割り込みが書く 2 つの値（終わりの位置と、進んだ量）を、同じときのもので読むために、読むあいだ割り込みを止める */
+float trajectory_get_remaining_mm(void)
+{
+  float remaining_mm = 0.0f;
+  irq_disable();
+  if (s_kind == TRAJECTORY_STRAIGHT && s_running) {
+    remaining_mm = s_goal_amount - s_amount;
+  }
+  irq_enable();
+  return remaining_mm;
+}
+
 /* 旋回・スラロームの、今の目標の角速度 [deg/s]（左回りが +。直進のあいだは 0） */
 float trajectory_get_omega_deg_s(void)
 {

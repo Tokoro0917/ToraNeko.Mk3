@@ -178,6 +178,15 @@ bool run_get_pre_waited(int index);        /* 端を待って、前距離を長�
 float run_get_pre_traveled_mm(int index);  /* 曲がり始めたときまでに走った距離 [mm] */
 float run_get_pre_speed_mm_s(int index);   /* そのときの目標の速さ [mm/s] */
 
+/* 大回り 90° の後距離を、曲がる前の横のずれで変えた記録（2026-12-21。config/run_params.h の TURN_POST_SIDE_*。
+ * 走り始めるたびに 0 に戻す。モード7 No.1 で出す）。index は 0 から run_get_post_side_count() − 1 まで */
+int run_get_post_side_count(void);
+bool run_get_post_side_is_left(int index);
+bool run_get_post_side_measured(int index);      /* 直前の縦横の直進で、横のずれを測れたか */
+float run_get_post_side_offset_mm(int index);    /* 測った横のずれ [mm]（+ なら、区画のまん中より左にいた） */
+float run_get_post_side_changed_mm(int index);   /* 後距離を変えた量 [mm]（+ なら長くした。測れなければ 0） */
+float run_get_post_side_traveled_mm(int index);  /* そのターンを始めたときまでに走った距離 [mm] */
+
 /* 前壁補正を測ったときの、くわしい様子（1 回ごと。最初の 40 回まで）。2026-11-03 に足した。
  * 止めて測ると合っているのに、走っていると大きくずれる場所があったので、そのとき何が起きていたかを見る */
 typedef struct {

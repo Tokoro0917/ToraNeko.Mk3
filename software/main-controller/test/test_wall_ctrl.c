@@ -435,6 +435,20 @@ static void test_wall_reference(void)
   s_fake_left = 1400;
   check(wall_ctrl_get_side_error() > 50.0f, "左に寄ると、ずれは +");
 
+  /* 壁に何 mm 近いか（2026-12-21。大回り 90° の後距離を変えるのに使う）：目標の値のところで 0、近づくと +、離れると − */
+  s_fake_left = 1300;
+  s_fake_right = 900;
+  scale.left = 1.0f;
+  scale.right = 1.0f;
+  wall_ctrl_set_sensor_scale(scale);
+  check(fabsf(wall_ctrl_get_left_closer_mm()) < 0.01f && fabsf(wall_ctrl_get_right_closer_mm()) < 0.01f,
+        "目標の値のところで、左右の壁に近い量は 0mm");
+  s_fake_left = 1500;
+  check(wall_ctrl_get_left_closer_mm() > 0.5f, "左の値が上がると（近づくと）、左の壁に近い量は +");
+  s_fake_right = 700;
+  check(wall_ctrl_get_right_closer_mm() < -0.5f, "右の値が下がると（離れると）、右の壁に近い量は −");
+  printf("  左 1300→1500 で %+.1f mm、右 900→700 で %+.1f mm\n", wall_ctrl_get_left_closer_mm(), wall_ctrl_get_right_closer_mm());
+
   /* ほかのテストのために戻す */
   scale.left = 1.0f;
   scale.right = 1.0f;

@@ -36,6 +36,7 @@ float trajectory_get_omega_deg_s(void);
 float trajectory_get_alpha_deg_s2(void);
 float trajectory_get_angle_deg(void);
 float trajectory_get_overrun_mm(void);
+float trajectory_get_remaining_mm(void);       /* 直進の、あと何 mm 進むか（直進でなければ 0） */
 float trajectory_add_distance(float delta_mm);  /* 本当に変えた量 [mm] を返す */
 
 /* 直進の加速度の上限（速さで変わる。trajectory.c の「■ 直進の加速度は速さで変わる」） */

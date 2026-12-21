@@ -407,6 +407,33 @@ static void print_pre_list(void)
   }
 }
 
+/* 大回り 90° の後距離を、曲がる前の横のずれで変えた量を、1 回ごとに 1 行ずつ出す（2026-12-21。ctrl/run.c の fast_turn()）。
+ * 1 行の形：  post 1: right, traveled 1290 mm, side +2.3 mm, changed +2.3 mm
+ * （side は直前の直進の終わり近くで測った横のずれで、+ なら区画のまん中より左にいた。changed は後距離を変えた量で、+ なら長くした。
+ * 直前の直進で測れなかったら、side と changed のかわりに「not measured」） */
+static void print_post_side_list(void)
+{
+  int count = run_get_post_side_count();
+  if (count == 0) {
+    return;
+  }
+  uart_wait_free(RESULT_LINE_LENGTH_MAX);
+  printf("Turn post side: %d times (big90, applied=%d)\r\n", count, TURN_POST_SIDE_ADJUST_ENABLE);
+  for (int i = 0; i < count; i++) {
+    const char *side = "right";
+    if (run_get_post_side_is_left(i)) {
+      side = "left";
+    }
+    uart_wait_free(RESULT_LINE_LENGTH_MAX);
+    if (run_get_post_side_measured(i)) {
+      printf("  post %d: %s, traveled %.0f mm, side %+.1f mm, changed %+.1f mm\r\n", i + 1, side,
+             run_get_post_side_traveled_mm(i), run_get_post_side_offset_mm(i), run_get_post_side_changed_mm(i));
+    } else {
+      printf("  post %d: %s, traveled %.0f mm, not measured\r\n", i + 1, side, run_get_post_side_traveled_mm(i));
+    }
+  }
+}
+
 /* 前壁合わせの回数と、合わずに終わった回数・いちばん長くかかった時間・終わったときのずれのいちばん大きいものを 1 行出す（2026-12-16）。
  * 合わずに終わった回数のうち、動いてよい距離の端で止まってあきらめた回数を、行の終わりに足した（2026-12-18。at limit）。
  * 1 行の形：  Front align: 5 times, not aligned 1, longest 230 ms, worst distance 0.6 mm, worst angle 0.8 mm, at limit 1 */
@@ -444,6 +471,7 @@ static void print_search_wait(void)
   print_edge_list();
   print_pass_list();
   print_pre_list();
+  print_post_side_list();
   print_align_record();
 }
 

@@ -56,6 +56,10 @@
  * 見つけた端は 1 回ごとに覚えておき、モード7 No.1 で出す（使わなかったものも）。
  * 最短走行も、2026-11-04 から直している（FAST_WALL_EDGE_ENABLE が 1）。
  *
+ * ■ 大回り 90° の後距離を、曲がる前の横のずれで変える（config/run_params.h の TURN_POST_SIDE_*。2026-12-21）
+ * 縦横の直進の終わり近くで、横のセンサから横のずれを測っておき（side_offset_sample()）、すぐあとの大回り 90° で、
+ * 外側に寄っていたら後距離を長く、内側なら短くする（fast_turn()。90° 曲がると、横のずれが前後のずれに変わるため）。
+ *
  * ■ 壁切れの位置は、目標の位置ではなく、機体が本当にいる位置で数える（2026-11-04）
  * 加速しているあいだ、機体は目標の位置より少し遅れてついていく（1170mm/s に加速しているとき 3.4mm。走行ログで確かめた）。
  * 目標の位置で数えると、その遅れの分だけ「壁切れが遅く見えた」ことになってしまうので、制御の位置のずれ
@@ -179,6 +183,22 @@ static bool s_pre_front_found[EVENT_LIST_MAX];      /* 曲がる区画の前の�
 static bool s_pre_waited[EVENT_LIST_MAX];           /* 端を待って、前距離を長くしたか */
 static float s_pre_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
 static float s_pre_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
+
+/* 大回り 90° の後距離を、曲がる前の横のずれで変えた記録
+ * （2026-12-21。fast_turn()。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで） */
+static int s_post_side_count = 0;                        /* 記録した回数 */
+static bool s_post_side_is_left[EVENT_LIST_MAX];         /* 左に曲がったか */
+static bool s_post_side_measured[EVENT_LIST_MAX];        /* 直前の直進で、横のずれを測れたか */
+static float s_post_side_offset_mm[EVENT_LIST_MAX];      /* 測った横のずれ [mm]（+ なら左へずれていた） */
+static float s_post_side_changed_mm[EVENT_LIST_MAX];     /* 後距離を変えた量 [mm]（+ なら長くした。測れなければ 0） */
+static float s_post_side_traveled_mm[EVENT_LIST_MAX];    /* そのターンを始めたとき（前距離の前）までに走った距離 [mm]（走り始めてから） */
+
+/* 大回り 90° の後距離を変えるために、直前の縦横の直進の終わり近くで測る横のずれ（side_offset_sample() など） */
+static float s_side_offset_sum_mm = 0.0f;      /* 測った横のずれの合計 [mm]（平均を出すため） */
+static int s_side_offset_samples = 0;          /* 測った数 */
+static float s_side_last_sample_mm = 0.0f;     /* 最後に測ったときの、走った距離（エンコーダ）[mm]（1mm ごとに測るため） */
+static bool s_side_offset_ready = false;       /* 直前の縦横の直進で、横のずれを測れたか（次の大回り 90° で使う） */
+static float s_side_offset_left_mm = 0.0f;     /* 測った横のずれの平均 [mm]（+ なら、区画のまん中より左にいる） */
 
 /* いちばん長かった待ち時間 [µs] */
 uint32_t run_get_longest_wait_us(void)
@@ -496,6 +516,38 @@ float run_get_pre_traveled_mm(int index)
 float run_get_pre_speed_mm_s(int index)
 {
   return s_pre_speed_mm_s[index];
+}
+
+/* 大回り 90° の後距離を、曲がる前の横のずれで変えた記録（モード7 No.1 で出す）：覚えている数と、index 番目の
+ * 左か・測れたか・横のずれ・変えた量・走った距離 */
+int run_get_post_side_count(void)
+{
+  return list_count(s_post_side_count);
+}
+
+bool run_get_post_side_is_left(int index)
+{
+  return s_post_side_is_left[index];
+}
+
+bool run_get_post_side_measured(int index)
+{
+  return s_post_side_measured[index];
+}
+
+float run_get_post_side_offset_mm(int index)
+{
+  return s_post_side_offset_mm[index];
+}
+
+float run_get_post_side_changed_mm(int index)
+{
+  return s_post_side_changed_mm[index];
+}
+
+float run_get_post_side_traveled_mm(int index)
+{
+  return s_post_side_traveled_mm[index];
 }
 
 /* is_left 側（左なら true）で、いちばん新しく柱を通りすぎた位置（走った距離） [mm]。
@@ -1017,6 +1069,7 @@ static void start_control(void)
   s_edge_count = 0;
   s_pass_count = 0;
   s_pre_count = 0;
+  s_post_side_count = 0;
   run_clear_align_record();
   side_edge_reset_spacing();  /* 壁切れの端どうしの間隔の記録も消す（ctrl/side_edge.c。モード7 No.1 で出す） */
   log_start(SEARCH_LOG_INTERVAL_MS);
@@ -1243,6 +1296,7 @@ void run_fast_start(void)
   s_turn_edge_on = true; /* 正面から入るターンの前距離を、壁切れで直す（run_pre_with_edges()） */
   s_watch_continues = false;
   s_turn_end_mm = -100000.0f;  /* まだターンしていない */
+  s_side_offset_ready = false; /* 横のずれは、まだ測っていない */
 }
 
 /* ターンの調整（sys/turn_test.c）で、壁のない広いところで走る最短走行を始める。run_fast_start() と同じだが、
@@ -1282,6 +1336,101 @@ void run_fast_open_straight(float distance_mm, float max_speed_mm_s, float end_s
   control_set_heading_hold_without_walls(false);  /* ターンの前距離・後距離には残さない（最短走行と同じにする） */
 }
 
+/* ---- 大回り 90° の後距離を、曲がる前の横のずれで変える（config/run_params.h の TURN_POST_SIDE_*。2026-12-21） ----
+ * 縦横の直進（run_fast_straight()）の終わり近くで、横のずれを 1mm ごとに測って平均しておき、
+ * すぐあとの大回り 90°（fast_turn()）で、そのずれの分だけ後距離を長くする・短くする。
+ * 直進とターンのあいだに別の動き（小回り）が入ったら、測った値は使わない。
+ * 測った値を入れておく変数は、ファイルの上のほう（s_side_offset_*）にある */
+
+/* 横のずれの測り直しを始める（縦横の直進を始めるとき）。前に測った値は捨てる */
+static void side_offset_start(void)
+{
+  s_side_offset_sum_mm = 0.0f;
+  s_side_offset_samples = 0;
+  s_side_last_sample_mm = -100000.0f;  /* まだ測っていない */
+  s_side_offset_ready = false;
+}
+
+/* 縦横の直進のあいだ、休まずに呼ぶ。機体が直進の終わりの TURN_POST_SIDE_SAMPLE_FROM_MM 手前から
+ * TURN_POST_SIDE_SAMPLE_TO_MM 手前までにいれば、1mm 進むごとに 1 回、横のずれを測って足しておく。
+ * 左右の壁のうち使えるもの（壁に沿って走る補正と同じ判定）で測る。両方使えれば 2 つの平均、どちらもなければ測らない */
+static void side_offset_sample(void)
+{
+  /* 機体が本当にいる位置から、直進の終わりまでの距離。目標の位置からの残りに、制御の位置のずれ（遅れ）を足す
+   * （速いときは、機体が目標より 10mm 以上遅れてついていく。2026-12-21 の大会のログで 12〜19mm） */
+  float remaining_mm = trajectory_get_remaining_mm() + control_get_position_error_mm();
+  if (remaining_mm > TURN_POST_SIDE_SAMPLE_FROM_MM || remaining_mm < TURN_POST_SIDE_SAMPLE_TO_MM) {
+    return;  /* 測るところではない */
+  }
+  float now_mm = odometry_get_distance_mm();
+  if (now_mm < s_side_last_sample_mm + 1.0f) {
+    return;  /* 前に測ってから、まだ 1mm 進んでいない */
+  }
+  s_side_last_sample_mm = now_mm;
+
+  bool left_ok = wall_ctrl_can_use_left_wall();
+  bool right_ok = wall_ctrl_can_use_right_wall();
+  float left_closer_mm = wall_ctrl_get_left_closer_mm();    /* 左の壁に何 mm 近いか */
+  float right_closer_mm = wall_ctrl_get_right_closer_mm();  /* 右の壁に何 mm 近いか */
+  float offset_left_mm = 0.0f;  /* 区画のまん中より、左へ何 mm ずれているか */
+  if (left_ok && right_ok) {
+    /* 左に 2mm 近く、右から 2mm 遠ければ、左へ 2mm ずれている（2 つの平均） */
+    offset_left_mm = (left_closer_mm - right_closer_mm) / 2.0f;
+  } else if (left_ok) {
+    offset_left_mm = left_closer_mm;
+  } else if (right_ok) {
+    offset_left_mm = -right_closer_mm;  /* 右の壁に近ければ、右へずれている（左へは −） */
+  } else {
+    return;  /* 使える壁がない */
+  }
+  s_side_offset_sum_mm = s_side_offset_sum_mm + offset_left_mm;
+  s_side_offset_samples = s_side_offset_samples + 1;
+}
+
+/* 縦横の直進が終わったときに呼ぶ。十分な数を測れていれば、平均を次の大回り 90° に渡す */
+static void side_offset_finish(void)
+{
+  if (s_side_offset_samples < TURN_POST_SIDE_MIN_SAMPLES) {
+    s_side_offset_ready = false;
+    return;
+  }
+  s_side_offset_left_mm = s_side_offset_sum_mm / s_side_offset_samples;
+  s_side_offset_ready = true;
+}
+
+/* 大回り 90° の後距離を変える量 [mm]（+ なら長くする）。曲がる前の横のずれ offset_left_mm（+ なら左にいた）から決める。
+ * 左に曲がるときは、右（外側）にいたほど曲がり終わりが手前になるので長くし、左（内側）にいたら短くする。
+ * 右に曲がるときは逆。±TURN_POST_SIDE_LIMIT_MM まで */
+static float side_post_change_mm(bool is_left, float offset_left_mm)
+{
+  float change_mm = offset_left_mm;  /* 右に曲がるとき：左（外側）にいた分だけ長くする */
+  if (is_left) {
+    change_mm = -offset_left_mm;     /* 左に曲がるとき：右（外側）にいた分だけ長くする */
+  }
+  if (change_mm > TURN_POST_SIDE_LIMIT_MM) {
+    change_mm = TURN_POST_SIDE_LIMIT_MM;
+  }
+  if (change_mm < -TURN_POST_SIDE_LIMIT_MM) {
+    change_mm = -TURN_POST_SIDE_LIMIT_MM;
+  }
+  return change_mm;
+}
+
+/* 大回り 90° で、後距離を横のずれで変えた様子を記録する（最初の EVENT_LIST_MAX 回まで。モード7 No.1 で出す） */
+static void record_post_side(bool is_left, bool measured, float offset_left_mm, float changed_mm)
+{
+  if (s_post_side_count >= EVENT_LIST_MAX) {
+    s_post_side_count = s_post_side_count + 1;
+    return;
+  }
+  s_post_side_is_left[s_post_side_count] = is_left;
+  s_post_side_measured[s_post_side_count] = measured;
+  s_post_side_offset_mm[s_post_side_count] = offset_left_mm;
+  s_post_side_changed_mm[s_post_side_count] = changed_mm;
+  s_post_side_traveled_mm[s_post_side_count] = odometry_get_distance_mm() - s_search_start_mm;
+  s_post_side_count = s_post_side_count + 1;
+}
+
 /* 縦横の直進のあいだに見つけた端（new_edge_found() のあと）を、壁切れとして使う。
  * ターンが終わってすぐの、信用できない端（edge_untrusted_after_turn()）なら、記録だけして使わない（not used と出る）。
  * skip_start_cell は use_found_edge() と同じ */
@@ -1310,6 +1459,7 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
   watch_edges_start(start_in_cell_mm + trajectory_get_overrun_mm());
   s_watch_skip_start_cell = from_start_cell;
 
+  side_offset_start();  /* 終わり近くで横のずれを測り直す（次が大回り 90° なら、その後距離で使う） */
   trajectory_start_straight(distance_mm, max_speed_mm_s, end_speed_mm_s, accel_mm_s2);
   /* 着くまで、休まずに端を見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
@@ -1319,7 +1469,9 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
     if (new_edge_found(false)) {
       use_edge_in_straight(false, from_start_cell);
     }
+    side_offset_sample();
   }
+  side_offset_finish();
   /* 次が正面から入るターンなら、その前距離で、この見張りの続きを見る（run_pre_with_edges()） */
   s_watch_continues = true;
 }
@@ -1516,6 +1668,20 @@ static void fast_turn(float speed_mm_s, float end_speed_mm_s, float post_accel_m
   }
   float pre_mm = turn.pre_mm;
   float post_mm = turn.post_mm;
+  /* 大回り 90° は、直前の縦横の直進で測った横のずれの分だけ、後距離を長くする・短くする
+   * （config/run_params.h の TURN_POST_SIDE_*。測った値は、このターンで使ったら捨てる） */
+  bool side_measured = s_side_offset_ready;
+  s_side_offset_ready = false;
+  if (kind == RUN_FAST_TURN_BIG90) {
+    float side_change_mm = 0.0f;
+    if (side_measured) {
+      side_change_mm = side_post_change_mm(is_left, s_side_offset_left_mm);
+    }
+    if (TURN_POST_SIDE_ADJUST_ENABLE == 1) {
+      post_mm = post_mm + side_change_mm;
+    }
+    record_post_side(is_left, side_measured, s_side_offset_left_mm, side_change_mm);
+  }
   control_set_wall_control(false);
   /* 直前の動きの壁切れの見張りを続けてよいかを読んで、消しておく（このターンの後距離で、また決める） */
   bool continue_watch = s_watch_continues;
@@ -1821,12 +1987,14 @@ float run_fast_turn_post_mm(run_fast_turn_t turn)
 /* ターンの速さで走っている → 探索と同じスラロームで左 90° */
 void run_fast_turn_left(void)
 {
+  s_side_offset_ready = false;  /* 直前の直進で測った横のずれは、大回り 90° でしか使わない */
   slalom(SLALOM_ANGLE_DEG);
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで右 90° */
 void run_fast_turn_right(void)
 {
+  s_side_offset_ready = false;  /* 直前の直進で測った横のずれは、大回り 90° でしか使わない */
   slalom(-SLALOM_ANGLE_DEG);
 }
 
