@@ -541,15 +541,16 @@ static void test_heading_hold(void)
   printf("  ジャイロだけ 1° ずれている %.2f\n", gyro_only);
   check(nearly_equal(gyro_only, 0.0f), "ジャイロだけがずれていても（目標の向きは 0°）、向きは戻さない（2 か所で直さない）");
 
-  /* 斜めの直進：45° ずらした向きへ戻す */
+  /* 斜めの直進：斜めの補正を入れているあいだは、向きを戻さない（2026-12-19 から。ctrl/control.c の should_hold_heading()。
+   * 前は 45° ずらした向きへ戻していたが、補正で向けた向きを柱と柱のあいだで打ち消していた） */
   float diag_46 = diag_hold_omega(800.0f, 46.0f, true, 0.0f);
   float diag_minus_134 = diag_hold_omega(800.0f, -134.0f, true, 0.0f);
   float diag_pillar = diag_hold_omega(800.0f, 46.0f, true, 200.0f);
   float diag_off = diag_hold_omega(800.0f, 46.0f, false, 0.0f);
   printf("  斜めの直進 [deg/s]：46° %.2f、−134° %.2f、柱が見えている %.2f、斜めの補正を切ってある %.2f\n",
          diag_46, diag_minus_134, diag_pillar, diag_off);
-  check(nearly_equal(diag_46, -one_deg_omega), "斜めで 46° なら、斜めの向き 45° から +1° として右へ曲げる");
-  check(nearly_equal(diag_minus_134, -one_deg_omega), "斜めで −134° なら、斜めの向き −135° から +1° として右へ曲げる");
+  check(nearly_equal(diag_46, 0.0f), "斜めで 46° でも、斜めの補正を入れているあいだは向きを戻さない（2026-12-19 から）");
+  check(nearly_equal(diag_minus_134, 0.0f), "斜めで −134° でも、斜めの補正を入れているあいだは向きを戻さない");
   check(nearly_equal(diag_pillar, 0.0f), "柱や壁が見えているときは、向きを戻さない（斜めの補正だけ）");
   check(nearly_equal(diag_off, 0.0f), "斜めの補正を切ってあるとき（ターンの調整など）は、向きも戻さない");
 

@@ -22,7 +22,8 @@
  *   斜めの直進 ：同じ。斜めのあいだは、横の壁に沿って走る補正を入れない（横のセンサが柱や斜めの壁を見るので）。
  *                かわりに、前のセンサで柱に近づいたら離れるように曲げる（斜めの補正。ctrl/control.c）
  *   左・右     ：探索と同じスラローム（前距離 → 90° → 後距離）
- *   大回り・斜めのターン：前距離 → スラローム → 後距離。値は config/turn_params.h（ターンの速さで曲がる）。
+ *   大回り・斜めのターン：前距離 → スラローム → 後距離。前距離・後距離・角速度は config/turn_tuning.h（作者が合わせる表）、
+ *                速さ・角加速度は config/turn_params.h（ターンの速さで曲がる）。
  *                斜めの向きで走る前距離（斜め出 45°・135°、V90）・後距離（斜め入り 45°・135°、V90）も、
  *                斜めの直進と同じく斜めの補正を入れる（2026-12-18。KOGUMA と同じ。config/run_params.h の DIAG_CONTROL_IN_TURN_ENABLE）
  *   止まる     ：決めた距離を進みながら止まり、モーターの出力を 0 にする
@@ -54,6 +55,10 @@
  * 2026-11-04 の柱のテストで、まん中より 6mm 右・左へ 3° のとき、同じ境目で左 +4.6mm・右 −0.6mm だった）。
  * 見つけた端は 1 回ごとに覚えておき、モード7 No.1 で出す（使わなかったものも）。
  * 最短走行も、2026-11-04 から直している（FAST_WALL_EDGE_ENABLE が 1）。
+ *
+ * ■ 大回り 90° の後距離を、曲がる前の横のずれで変える（config/run_params.h の TURN_POST_SIDE_*。2026-12-21）
+ * 縦横の直進の終わり近くで、横のセンサから横のずれを測っておき（side_offset_sample()）、すぐあとの大回り 90° で、
+ * 外側に寄っていたら後距離を長く、内側なら短くする（fast_turn()。90° 曲がると、横のずれが前後のずれに変わるため）。
  *
  * ■ 壁切れの位置は、目標の位置ではなく、機体が本当にいる位置で数える（2026-11-04）
  * 加速しているあいだ、機体は目標の位置より少し遅れてついていく（1170mm/s に加速しているとき 3.4mm。走行ログで確かめた）。
@@ -178,6 +183,36 @@ static bool s_pre_front_found[EVENT_LIST_MAX];      /* 曲がる区画の前の�
 static bool s_pre_waited[EVENT_LIST_MAX];           /* 端を待って、前距離を長くしたか */
 static float s_pre_traveled_mm[EVENT_LIST_MAX];     /* 曲がり始めたときまでに走った距離 [mm]（走り始めてから） */
 static float s_pre_speed_mm_s[EVENT_LIST_MAX];      /* そのときの目標の速さ [mm/s] */
+
+/* 大回り 90°（最短走行）と探索のスラロームの後距離を、曲がる前の横のずれで変えた記録
+ * （2026-12-21。fast_turn()・slalom()。走り始めるたびに 0 に戻す。最初の EVENT_LIST_MAX 回まで） */
+static int s_post_side_count = 0;                        /* 記録した回数 */
+static bool s_post_side_is_search[EVENT_LIST_MAX];       /* 探索のスラロームか（false なら最短走行の大回り 90°） */
+static bool s_post_side_is_left[EVENT_LIST_MAX];         /* 左に曲がったか */
+static bool s_post_side_measured[EVENT_LIST_MAX];        /* 直前の直進で、横のずれを測れたか */
+static float s_post_side_offset_mm[EVENT_LIST_MAX];      /* 測った横のずれ [mm]（+ なら左へずれていた） */
+static float s_post_side_changed_mm[EVENT_LIST_MAX];     /* 後距離を変えた量 [mm]（+ なら長くした。測れなければ 0） */
+static float s_post_side_traveled_mm[EVENT_LIST_MAX];    /* そのターンを始めたとき（前距離の前）までに走った距離 [mm]（走り始めてから） */
+
+/* 探索の 1 区画の直進で、前の壁を読み直して止まった記録
+ * （2026-12-21。go_straight_one_cell()。走り始めるたびに 0 に戻す。最初の FRONT_RECHECK_LIST_MAX 回まで。モード7 No.1 で出す） */
+#define FRONT_RECHECK_LIST_MAX 10
+static int s_recheck_count = 0;                                  /* 止まった回数 */
+static float s_recheck_traveled_mm[FRONT_RECHECK_LIST_MAX];      /* 止まると決めたときまでに走った距離 [mm]（走り始めてから） */
+static float s_recheck_position_mm[FRONT_RECHECK_LIST_MAX];      /* そのとき、入口の辺から何 mm 進んでいたか（機体が本当にいる位置） */
+static float s_recheck_front_mm[FRONT_RECHECK_LIST_MAX];         /* そのときの、前の壁までの距離 [mm] */
+static float s_recheck_correction_mm[FRONT_RECHECK_LIST_MAX];    /* 止まる位置を直した量 [mm]（+ なら長く進んだ。上限をかける前） */
+
+/* 前の壁を読み直すあいだの様子（front_recheck_*()） */
+static int s_recheck_seen_in_row = 0;          /* 続けて前の壁が見えた回数 */
+static float s_recheck_last_mm = 0.0f;         /* 最後に見たときの、走った距離（エンコーダ）[mm]（1mm ごとに見るため） */
+
+/* 大回り 90°・探索のスラロームの後距離を変えるために、直前の直進の終わり近くで測る横のずれ（side_offset_sample() など） */
+static float s_side_offset_sum_mm = 0.0f;      /* 測った横のずれの合計 [mm]（平均を出すため） */
+static int s_side_offset_samples = 0;          /* 測った数 */
+static float s_side_last_sample_mm = 0.0f;     /* 最後に測ったときの、走った距離（エンコーダ）[mm]（1mm ごとに測るため） */
+static bool s_side_offset_ready = false;       /* 直前の直進で、横のずれを測れたか（次の大回り 90°・探索のスラロームで使う） */
+static float s_side_offset_left_mm = 0.0f;     /* 測った横のずれの平均 [mm]（+ なら、区画のまん中より左にいる） */
 
 /* いちばん長かった待ち時間 [µs] */
 uint32_t run_get_longest_wait_us(void)
@@ -497,6 +532,77 @@ float run_get_pre_speed_mm_s(int index)
   return s_pre_speed_mm_s[index];
 }
 
+/* 大回り 90° の後距離を、曲がる前の横のずれで変えた記録（モード7 No.1 で出す）：覚えている数と、index 番目の
+ * 左か・測れたか・横のずれ・変えた量・走った距離 */
+int run_get_post_side_count(void)
+{
+  return list_count(s_post_side_count);
+}
+
+/* 探索で、前の壁を読み直して止まった記録（run.h） */
+int run_get_front_recheck_count(void)
+{
+  return s_recheck_count;
+}
+
+int run_get_front_recheck_list_count(void)
+{
+  if (s_recheck_count > FRONT_RECHECK_LIST_MAX) {
+    return FRONT_RECHECK_LIST_MAX;
+  }
+  return s_recheck_count;
+}
+
+float run_get_front_recheck_traveled_mm(int index)
+{
+  return s_recheck_traveled_mm[index];
+}
+
+float run_get_front_recheck_position_mm(int index)
+{
+  return s_recheck_position_mm[index];
+}
+
+float run_get_front_recheck_front_mm(int index)
+{
+  return s_recheck_front_mm[index];
+}
+
+float run_get_front_recheck_correction_mm(int index)
+{
+  return s_recheck_correction_mm[index];
+}
+
+bool run_get_post_side_is_search(int index)
+{
+  return s_post_side_is_search[index];
+}
+
+bool run_get_post_side_is_left(int index)
+{
+  return s_post_side_is_left[index];
+}
+
+bool run_get_post_side_measured(int index)
+{
+  return s_post_side_measured[index];
+}
+
+float run_get_post_side_offset_mm(int index)
+{
+  return s_post_side_offset_mm[index];
+}
+
+float run_get_post_side_changed_mm(int index)
+{
+  return s_post_side_changed_mm[index];
+}
+
+float run_get_post_side_traveled_mm(int index)
+{
+  return s_post_side_traveled_mm[index];
+}
+
 /* is_left 側（左なら true）で、いちばん新しく柱を通りすぎた位置（走った距離） [mm]。
  * 記録は割り込みが書くので、読んでいるあいだに書き換わっていないかを、数を読み直して確かめる
  * （書き換わっていたら、もう一度読む。ctrl/pillar_pass.c の先頭のコメント） */
@@ -547,72 +653,30 @@ static bool s_pillar_wait = false;
  * run_fast_set_turn_set() で変える。はじめは組 1 */
 static int s_turn_set = 1;
 
-/* 組 2 の、斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm] */
-static float pillar_target_set2_mm(run_fast_turn_t kind, bool is_left)
+/* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標の、前距離からのずれ [mm]
+ * （config/run_params.h の PILLAR_OFFSET_*。どの組も同じ。目標 ＝ 前距離 ＋ このずれ。2026-12-20 から） */
+static float pillar_offset_mm(run_fast_turn_t kind, bool is_left)
 {
   if (kind == RUN_FAST_TURN_V90) {
     if (is_left) {
-      return SET2_PILLAR_TARGET_V90_LEFT_MM;
+      return PILLAR_OFFSET_V90_LEFT_MM;
     }
-    return SET2_PILLAR_TARGET_V90_RIGHT_MM;
+    return PILLAR_OFFSET_V90_RIGHT_MM;
   }
   if (kind == RUN_FAST_TURN_OUT135) {
-    return SET2_PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
-  }
-  if (is_left) {
-    return SET2_PILLAR_TARGET_OUT45_LEFT_MM;
-  }
-  return SET2_PILLAR_TARGET_OUT45_RIGHT_MM;
-}
-
-/* 組 3 の、同じ目標 [mm] */
-static float pillar_target_set3_mm(run_fast_turn_t kind, bool is_left)
-{
-  if (kind == RUN_FAST_TURN_V90) {
-    if (is_left) {
-      return SET3_PILLAR_TARGET_V90_LEFT_MM;
-    }
-    return SET3_PILLAR_TARGET_V90_RIGHT_MM;
-  }
-  if (kind == RUN_FAST_TURN_OUT135) {
-    return SET3_PILLAR_TARGET_OUT135_LEFT_MM;
-  }
-  if (is_left) {
-    return SET3_PILLAR_TARGET_OUT45_LEFT_MM;
-  }
-  return SET3_PILLAR_TARGET_OUT45_RIGHT_MM;
-}
-
-/* 斜めから入るターン kind（左なら is_left が true）の、柱を通りすぎてから曲がり始めるまでの目標 [mm]
- * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」。組 1 で測った値。組 2・3 は組 1 から計算した値） */
-static float pillar_target_mm(run_fast_turn_t kind, bool is_left)
-{
-  if (s_turn_set == 2) {
-    return pillar_target_set2_mm(kind, is_left);
-  }
-  if (s_turn_set == 3) {
-    return pillar_target_set3_mm(kind, is_left);
-  }
-  if (kind == RUN_FAST_TURN_V90) {
-    if (is_left) {
-      return PILLAR_TARGET_V90_LEFT_MM;
-    }
-    return PILLAR_TARGET_V90_RIGHT_MM;
-  }
-  if (kind == RUN_FAST_TURN_OUT135) {
-    return PILLAR_TARGET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
+    return PILLAR_OFFSET_OUT135_LEFT_MM;  /* 右の目標はまだないので、ここには左しか来ない（fast_turn()） */
   }
   /* 斜め出 45°（RUN_FAST_TURN_OUT45） */
   if (is_left) {
-    return PILLAR_TARGET_OUT45_LEFT_MM;
+    return PILLAR_OFFSET_OUT45_LEFT_MM;
   }
-  return PILLAR_TARGET_OUT45_RIGHT_MM;
+  return PILLAR_OFFSET_OUT45_RIGHT_MM;
 }
 
 /* 斜めから入るターン kind の前距離 pre_mm を、速さ speed_mm_s で、曲がる側（左なら is_left が true）の柱に合わせて走る
  * （config/run_params.h の「斜めから入るターンの、曲がる側の柱に合わせる」）。
  * use_target が true（目標のあるターン。今は 斜め出 右 135° のほかの全部で、組 2・3 もそう）なら、柱を通りすぎてから
- * 目標の距離（pillar_target_mm()）で終わるように、前距離を長くも短くもする。false（目標をまだ測っていない 斜め出 右 135°）なら、
+ * 目標の距離（前距離 pre_mm ＋ pillar_offset_mm()）で終わるように、前距離を長くも短くもする。false（目標をまだ測っていない 斜め出 右 135°）なら、
  * 柱をまだ通りすぎていないときだけ、通りすぎてから PILLAR_AFTER_MM まで長くする。前距離を変えた量 [mm] を返す（+ なら長くした）。
  *
  * 流れ：
@@ -626,7 +690,8 @@ static float run_pre_with_pillar(float pre_mm, float speed_mm_s, bool is_left, r
 {
   float target_mm = PILLAR_AFTER_MM;
   if (use_target) {
-    target_mm = pillar_target_mm(kind, is_left);
+    /* 目標は、決めた前距離にずれを足したもの（モード3 で前距離を合わせると、目標も同じだけ動く。config/run_params.h） */
+    target_mm = pre_mm + pillar_offset_mm(kind, is_left);
   }
   /* 1. 直進は「前の動きが終わってから進んでしまった分」を引いて始まるので、エンコーダで数えた終わりの位置は、
    *    今の位置 ＋ 前距離 − 進んでしまった分 */
@@ -823,21 +888,228 @@ static bool edge_untrusted_after_turn(bool is_left)
   return false;
 }
 
-/* 探索で 1 区画まっすぐ進む（走っている → 次の区画の入口の辺へ）。進むあいだ、壁切れを探す（先頭のコメント）。
- * 使うのは 1 区画で 1 回だけ（左右どちらか先に見つかったほう） */
-static void go_straight_one_cell(void)
+/* ---- 大回り 90°・探索のスラロームの後距離を、曲がる前の横のずれで変える（config/run_params.h の TURN_POST_SIDE_*。2026-12-21） ----
+ * 最短走行：縦横の直進（run_fast_straight()）の終わり近くで、横のずれを 1mm ごとに測って平均しておき、
+ *           すぐあとの大回り 90°（fast_turn()）で、そのずれの分だけ後距離を長くする・短くする。
+ *           直進とターンのあいだに別の動き（小回り）が入ったら、測った値は使わない。
+ * 探索    ：1 区画の直進（go_straight_one_cell()）のまん中より手前で測っておき、すぐあとのスラローム（slalom()）で同じようにする。
+ *           直進とスラロームのあいだに別の動き（まん中からの発進、既知区間加速）が入ったら、測った値は使わない（go_straight()）。
+ * 測った値を入れておく変数は、ファイルの上のほう（s_side_offset_*）にある */
+
+/* 横のずれの測り直しを始める（直進を始めるとき）。前に測った値は捨てる */
+static void side_offset_start(void)
 {
+  s_side_offset_sum_mm = 0.0f;
+  s_side_offset_samples = 0;
+  s_side_last_sample_mm = -100000.0f;  /* まだ測っていない */
+  s_side_offset_ready = false;
+}
+
+/* 直進のあいだ、休まずに呼ぶ。機体が直進の終わりの from_mm 手前から to_mm 手前までにいれば、
+ * 1mm 進むごとに 1 回、横のずれを測って足しておく（from_mm・to_mm は、最短走行と探索で違う。config/run_params.h）。
+ * 左右の壁のうち使えるもの（壁に沿って走る補正と同じ判定）で測る。両方使えれば 2 つの平均、どちらもなければ測らない */
+static void side_offset_sample(float from_mm, float to_mm)
+{
+  /* 機体が本当にいる位置から、直進の終わりまでの距離。目標の位置からの残りに、制御の位置のずれ（遅れ）を足す
+   * （速いときは、機体が目標より 10mm 以上遅れてついていく。2026-12-21 の大会のログで 12〜19mm） */
+  float remaining_mm = trajectory_get_remaining_mm() + control_get_position_error_mm();
+  if (remaining_mm > from_mm || remaining_mm < to_mm) {
+    return;  /* 測るところではない */
+  }
+  float now_mm = odometry_get_distance_mm();
+  if (now_mm < s_side_last_sample_mm + 1.0f) {
+    return;  /* 前に測ってから、まだ 1mm 進んでいない */
+  }
+  s_side_last_sample_mm = now_mm;
+
+  bool left_ok = wall_ctrl_can_use_left_wall();
+  bool right_ok = wall_ctrl_can_use_right_wall();
+  float left_closer_mm = wall_ctrl_get_left_closer_mm();    /* 左の壁に何 mm 近いか */
+  float right_closer_mm = wall_ctrl_get_right_closer_mm();  /* 右の壁に何 mm 近いか */
+  float offset_left_mm = 0.0f;  /* 区画のまん中より、左へ何 mm ずれているか */
+  if (left_ok && right_ok) {
+    /* 左に 2mm 近く、右から 2mm 遠ければ、左へ 2mm ずれている（2 つの平均） */
+    offset_left_mm = (left_closer_mm - right_closer_mm) / 2.0f;
+  } else if (left_ok) {
+    offset_left_mm = left_closer_mm;
+  } else if (right_ok) {
+    offset_left_mm = -right_closer_mm;  /* 右の壁に近ければ、右へずれている（左へは −） */
+  } else {
+    return;  /* 使える壁がない */
+  }
+  s_side_offset_sum_mm = s_side_offset_sum_mm + offset_left_mm;
+  s_side_offset_samples = s_side_offset_samples + 1;
+}
+
+/* 直進が終わったときに呼ぶ。十分な数を測れていれば、平均を次の大回り 90°・スラロームに渡す */
+static void side_offset_finish(void)
+{
+  if (s_side_offset_samples < TURN_POST_SIDE_MIN_SAMPLES) {
+    s_side_offset_ready = false;
+    return;
+  }
+  s_side_offset_left_mm = s_side_offset_sum_mm / s_side_offset_samples;
+  s_side_offset_ready = true;
+}
+
+/* 大回り 90°・スラロームの後距離を変える量 [mm]（+ なら長くする）。曲がる前の横のずれ offset_left_mm（+ なら左にいた）から決める。
+ * 左に曲がるときは、右（外側）にいたほど曲がり終わりが手前になるので長くし、左（内側）にいたら短くする。
+ * 右に曲がるときは逆。±TURN_POST_SIDE_LIMIT_MM まで */
+static float side_post_change_mm(bool is_left, float offset_left_mm)
+{
+  float change_mm = offset_left_mm;  /* 右に曲がるとき：左（外側）にいた分だけ長くする */
+  if (is_left) {
+    change_mm = -offset_left_mm;     /* 左に曲がるとき：右（外側）にいた分だけ長くする */
+  }
+  if (change_mm > TURN_POST_SIDE_LIMIT_MM) {
+    change_mm = TURN_POST_SIDE_LIMIT_MM;
+  }
+  if (change_mm < -TURN_POST_SIDE_LIMIT_MM) {
+    change_mm = -TURN_POST_SIDE_LIMIT_MM;
+  }
+  return change_mm;
+}
+
+/* 大回り 90°・スラロームで、後距離を横のずれで変えた様子を記録する（最初の EVENT_LIST_MAX 回まで。モード7 No.1 で出す）。
+ * is_search は、探索のスラロームなら true */
+static void record_post_side(bool is_search, bool is_left, bool measured, float offset_left_mm, float changed_mm)
+{
+  if (s_post_side_count >= EVENT_LIST_MAX) {
+    s_post_side_count = s_post_side_count + 1;
+    return;
+  }
+  s_post_side_is_search[s_post_side_count] = is_search;
+  s_post_side_is_left[s_post_side_count] = is_left;
+  s_post_side_measured[s_post_side_count] = measured;
+  s_post_side_offset_mm[s_post_side_count] = offset_left_mm;
+  s_post_side_changed_mm[s_post_side_count] = changed_mm;
+  s_post_side_traveled_mm[s_post_side_count] = odometry_get_distance_mm() - s_search_start_mm;
+  s_post_side_count = s_post_side_count + 1;
+}
+
+/* ---- 探索の 1 区画の直進で、前の壁を読み直す（config/run_params.h の FRONT_RECHECK_*。2026-12-21） ---- */
+
+/* 1 区画の直進で、機体が本当にいる位置が、区画の入口の辺から何 mm 先か。
+ * 直進の長さは CELL_MM（入口から次の入口まで）なので、目標の位置は「CELL_MM − 残り」。
+ * 機体は目標より、制御の位置のずれ（遅れ）の分だけ後ろにいる */
+static float position_in_cell_mm(void)
+{
+  float target_mm = CELL_MM - trajectory_get_remaining_mm();
+  return target_mm - control_get_position_error_mm();
+}
+
+/* 前の壁の読み直しを始める（1 区画の直進を始めるとき） */
+static void front_recheck_start(void)
+{
+  s_recheck_seen_in_row = 0;
+  s_recheck_last_mm = -100000.0f;  /* まだ見ていない */
+}
+
+/* 1 区画の直進のあいだ、休まずに呼ぶ。入口の辺から FRONT_RECHECK_FROM_MM〜FRONT_RECHECK_TO_MM 進んだところにいれば、
+ * 1mm 進むごとに 1 回、前の壁を見る。FRONT_RECHECK_COUNT 回続けて見えたら true（前に壁がある） */
+static bool front_recheck_found(void)
+{
+  if (FRONT_RECHECK_ENABLE != 1) {
+    return false;
+  }
+  float position_mm = position_in_cell_mm();
+  if (position_mm < FRONT_RECHECK_FROM_MM || position_mm > FRONT_RECHECK_TO_MM) {
+    return false;  /* 見るところではない */
+  }
+  float now_mm = odometry_get_distance_mm();
+  if (now_mm < s_recheck_last_mm + 1.0f) {
+    return false;  /* 前に見てから、まだ 1mm 進んでいない */
+  }
+  s_recheck_last_mm = now_mm;
+
+  bool left_seen = wall_ctrl_get_front_left() > FRONT_RECHECK_LEFT_VALUE;
+  bool right_seen = wall_ctrl_get_front_right() > FRONT_RECHECK_RIGHT_VALUE;
+  if (!left_seen || !right_seen) {
+    s_recheck_seen_in_row = 0;  /* 見えなかった。数え直す */
+    return false;
+  }
+  s_recheck_seen_in_row = s_recheck_seen_in_row + 1;
+  if (s_recheck_seen_in_row < FRONT_RECHECK_COUNT) {
+    return false;
+  }
+  return true;
+}
+
+/* 前の壁を読み直して止まったことを記録する（最初の FRONT_RECHECK_LIST_MAX 回まで。モード7 No.1 で出す） */
+static void record_front_recheck(float position_mm, float front_mm, float correction_mm)
+{
+  if (s_recheck_count >= FRONT_RECHECK_LIST_MAX) {
+    s_recheck_count = s_recheck_count + 1;
+    return;
+  }
+  s_recheck_traveled_mm[s_recheck_count] = odometry_get_distance_mm() - s_search_start_mm;
+  s_recheck_position_mm[s_recheck_count] = position_mm;
+  s_recheck_front_mm[s_recheck_count] = front_mm;
+  s_recheck_correction_mm[s_recheck_count] = correction_mm;
+  s_recheck_count = s_recheck_count + 1;
+}
+
+/* 1 区画の直進の途中で、前に壁があるとわかったときに呼ぶ。今の区画のまん中で止まり、モーターの出力を 0 にする
+ * （run_search_stop_at_center() と同じ止まり方）。止まる位置は、前壁補正と同じく、前の壁までの距離で直す：
+ * 機体が入口の辺から position_mm 進んだところにいるなら、前の壁は FRONT_WALL_AT_ENTRY_MM − position_mm 先にあるはず。
+ * それより遠ければ、そのぶん長く進む（上限 FRONT_CORRECTION_LIMIT_MM。FRONT_CORRECTION_ENABLE が 0 なら直さない） */
+static void stop_at_center_for_front_wall(void)
+{
+  float position_mm = position_in_cell_mm();
+  float front_mm = front_wall_distance_mm();
+  float measured_mm = front_mm + position_mm - FRONT_WALL_AT_ENTRY_MM;
+  record_front_recheck(position_mm, front_mm, measured_mm);
+
+  float correction_mm = measured_mm;
+  if (correction_mm > FRONT_CORRECTION_LIMIT_MM) {
+    correction_mm = FRONT_CORRECTION_LIMIT_MM;
+  }
+  if (correction_mm < -FRONT_CORRECTION_LIMIT_MM) {
+    correction_mm = -FRONT_CORRECTION_LIMIT_MM;
+  }
+  if (FRONT_CORRECTION_ENABLE == 0) {
+    correction_mm = 0.0f;
+  }
+
+  /* 目標の位置（入口の辺から CELL_MM − 残り）から、まん中（HALF_CELL_MM）までの距離。
+   * 今の直進をやめて、そこまでで止まる直進に置きかえる（今の目標の速さから始まる。ctrl/trajectory.c） */
+  float target_mm = CELL_MM - trajectory_get_remaining_mm();
+  float stop_mm = HALF_CELL_MM - target_mm + correction_mm;
+  trajectory_start_straight(stop_mm, SEARCH_SPEED_MM_S, 0.0f, FRONT_RECHECK_STOP_ACCEL_MM_S2);
+  wait_until_done();
   if (failsafe_is_stopped()) {
     return;
+  }
+  timebase_wait_ms(STOP_SETTLE_MS);  /* 目標の速さ 0 のまま制御を続けて、ぴたりと止める */
+  control_stop();                    /* 制御をやめて、モーターを止める */
+}
+
+/* 探索で 1 区画まっすぐ進む（走っている → 次の区画の入口の辺へ）。進むあいだに、次の 3 つをする：
+ *   ・壁切れを探す（先頭のコメント）。使うのは 1 区画で 1 回だけ（左右どちらか先に見つかったほう）
+ *   ・横のずれを測る（次がスラロームなら、その後距離で使う。side_offset_*()）
+ *   ・進み始めてすぐ、前の壁を読み直す（front_recheck_found()）。前に壁があれば、この区画のまん中で止まる
+ * 前に壁があって止まったら true（このあとは止まっている）。次の区画の入口の辺に着いたら false */
+static bool go_straight_one_cell(void)
+{
+  side_offset_start();
+  if (failsafe_is_stopped()) {
+    return false;
   }
   /* 区画の入口の辺から、もう進んでしまった分（この直進では引かれる分）。位置は「入口から」で数えるので足す */
   watch_edges_start(trajectory_get_overrun_mm());
   bool edge_used = false;
+  front_recheck_start();
 
   trajectory_start_straight(CELL_MM, SEARCH_SPEED_MM_S, SEARCH_SPEED_MM_S, SEARCH_ACCEL_MM_S2);
+  /* 着くまで、休まずに見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
+    if (front_recheck_found()) {
+      stop_at_center_for_front_wall();
+      return true;
+    }
+    side_offset_sample(TURN_POST_SIDE_SEARCH_FROM_MM, TURN_POST_SIDE_SEARCH_TO_MM);
     if (edge_used) {
-      continue;  /* もう使った。あとは着くのを待つ（休まずに待つ理由は wait_until_done() と同じ） */
+      continue;  /* 壁切れはもう使った */
     }
     if (new_edge_found(true)) {
       edge_used = use_found_edge(true, WALL_EDGE_ENABLE, false);
@@ -846,12 +1118,17 @@ static void go_straight_one_cell(void)
       edge_used = use_found_edge(false, WALL_EDGE_ENABLE, false);
     }
   }
+  side_offset_finish();
+  return false;
 }
 
 /* distance_mm まっすぐ進んで、探索の速さで戻る。走っているときは速さを変えずに進み、
- * 止まっているところからなら、進みながら探索の速さまで速くする */
+ * 止まっているところからなら、進みながら探索の速さまで速くする。
+ * 1 区画の直進で測った横のずれは、すぐあとのスラロームでしか使わないので、ここで捨てる
+ * （スラロームは、前距離の直進を始める前に読んでおく。search_post_change_mm()） */
 static void go_straight(float distance_mm)
 {
+  s_side_offset_ready = false;
   if (failsafe_is_stopped()) {
     return;
   }
@@ -859,9 +1136,28 @@ static void go_straight(float distance_mm)
   wait_until_done();
 }
 
+/* 探索のスラロームの後距離を変える量 [mm]（+ なら長くする。config/run_params.h の TURN_POST_SIDE_SEARCH_*）。
+ * 直前の 1 区画の直進で測った横のずれから決めて、記録する。測った値は、ここで使ったら捨てる。
+ * TURN_POST_SIDE_SEARCH_ENABLE が 0 なら、記録だけして 0 を返す */
+static float search_post_change_mm(bool is_left)
+{
+  bool measured = s_side_offset_ready;
+  s_side_offset_ready = false;
+  float change_mm = 0.0f;
+  if (measured) {
+    change_mm = side_post_change_mm(is_left, s_side_offset_left_mm);
+  }
+  record_post_side(true, is_left, measured, s_side_offset_left_mm, change_mm);
+  if (TURN_POST_SIDE_SEARCH_ENABLE != 1) {
+    return 0.0f;
+  }
+  return change_mm;
+}
+
 /* 前距離 → スラローム angle_deg（左が +、右が -）→ 後距離 で、横の区画の入口へ。
- * 前に壁があれば、前距離を前壁補正で直す（前距離は 0 より短くしない） */
-static void slalom(float angle_deg)
+ * 前に壁があれば、前距離を前壁補正で直す（前距離は 0 より短くしない）。
+ * 後距離は post_change_mm だけ長くする（− なら短くする。0 より短くしない。探索で横のずれの分を渡す） */
+static void slalom(float angle_deg, float post_change_mm)
 {
   float pre_mm = SLALOM_PRE_MM + front_correction_mm();
   if (pre_mm < 0.0f) {
@@ -873,7 +1169,11 @@ static void slalom(float angle_deg)
   }
   trajectory_start_slalom(angle_deg, SEARCH_SPEED_MM_S, SLALOM_OMEGA_DEG_S, SLALOM_ALPHA_DEG_S2);
   wait_until_done();
-  go_straight(SLALOM_POST_MM);
+  float post_mm = SLALOM_POST_MM + post_change_mm;
+  if (post_mm < 0.0f) {
+    post_mm = 0.0f;
+  }
+  go_straight(post_mm);
 }
 
 /* その場で angle_deg 回って止まる（左が +） */
@@ -1057,6 +1357,8 @@ static void start_control(void)
   s_edge_count = 0;
   s_pass_count = 0;
   s_pre_count = 0;
+  s_post_side_count = 0;
+  s_recheck_count = 0;
   run_clear_align_record();
   side_edge_reset_spacing();  /* 壁切れの端どうしの間隔の記録も消す（ctrl/side_edge.c。モード7 No.1 で出す） */
   log_start(SEARCH_LOG_INTERVAL_MS);
@@ -1078,12 +1380,18 @@ void run_search_start(void)
   mark_return();
 }
 
-/* 走っている → 1 区画まっすぐ進み、次の区画の入口の辺へ（壁切れで前後の位置を直す） */
-void run_search_straight(void)
+/* 走っている → 1 区画まっすぐ進み、次の区画の入口の辺へ（壁切れで前後の位置を直す）。
+ * 進み始めてすぐに前の壁を読み直し、前に壁があれば、今の区画のまん中で止まって true を返す
+ * （止まったら、モーターの出力を 0 にしてから戻る。run.h の約束 2）。次の区画の入口の辺に着いたら false */
+bool run_search_straight(void)
 {
   measure_wait();
-  go_straight_one_cell();
+  bool stopped_for_front_wall = go_straight_one_cell();
+  if (stopped_for_front_wall) {
+    return true;  /* 止まったので、走っているときの待ち時間は測らない（run_search_stop_at_center() と同じ） */
+  }
   mark_return();
+  return false;
 }
 
 /* 走っている → 見たことのある区画を cells 区画まっすぐ進み、その先の区画の入口の辺へ（既知区間加速。sys/explore.c）。
@@ -1091,6 +1399,7 @@ void run_search_straight(void)
 void run_search_known_straight(int cells)
 {
   measure_wait();
+  s_side_offset_ready = false;  /* 横のずれは、1 区画の直進のすぐあとのスラロームでしか使わない */
   if (!failsafe_is_stopped()) {
     trajectory_start_straight(cells * CELL_MM, KNOWN_MAX_SPEED_MM_S, SEARCH_SPEED_MM_S, KNOWN_ACCEL_MM_S2);
     wait_until_done();
@@ -1098,19 +1407,21 @@ void run_search_known_straight(int cells)
   mark_return();
 }
 
-/* 走っている → スラロームで左 90° */
+/* 走っている → スラロームで左 90°（直前の 1 区画の直進で横のずれを測れていれば、その分だけ後距離を変える） */
 void run_search_turn_left(void)
 {
   measure_wait();
-  slalom(SLALOM_ANGLE_DEG);
+  float post_change_mm = search_post_change_mm(true);
+  slalom(SLALOM_ANGLE_DEG, post_change_mm);
   mark_return();
 }
 
-/* 走っている → スラロームで右 90° */
+/* 走っている → スラロームで右 90°（左と同じ） */
 void run_search_turn_right(void)
 {
   measure_wait();
-  slalom(-SLALOM_ANGLE_DEG);
+  float post_change_mm = search_post_change_mm(false);
+  slalom(-SLALOM_ANGLE_DEG, post_change_mm);
   mark_return();
 }
 
@@ -1283,6 +1594,7 @@ void run_fast_start(void)
   s_turn_edge_on = true; /* 正面から入るターンの前距離を、壁切れで直す（run_pre_with_edges()） */
   s_watch_continues = false;
   s_turn_end_mm = -100000.0f;  /* まだターンしていない */
+  s_side_offset_ready = false; /* 横のずれは、まだ測っていない */
 }
 
 /* ターンの調整（sys/turn_test.c）で、壁のない広いところで走る最短走行を始める。run_fast_start() と同じだが、
@@ -1350,6 +1662,7 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
   watch_edges_start(start_in_cell_mm + trajectory_get_overrun_mm());
   s_watch_skip_start_cell = from_start_cell;
 
+  side_offset_start();  /* 終わり近くで横のずれを測り直す（次が大回り 90° なら、その後距離で使う） */
   trajectory_start_straight(distance_mm, max_speed_mm_s, end_speed_mm_s, accel_mm_s2);
   /* 着くまで、休まずに端を見る（休まずに待つ理由は wait_until_done() と同じ） */
   while (!trajectory_is_done() && !failsafe_is_stopped()) {
@@ -1359,7 +1672,9 @@ void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_
     if (new_edge_found(false)) {
       use_edge_in_straight(false, from_start_cell);
     }
+    side_offset_sample(TURN_POST_SIDE_SAMPLE_FROM_MM, TURN_POST_SIDE_SAMPLE_TO_MM);
   }
+  side_offset_finish();
   /* 次が正面から入るターンなら、その前距離で、この見張りの続きを見る（run_pre_with_edges()） */
   s_watch_continues = true;
 }
@@ -1378,14 +1693,14 @@ void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_s
   set_on_diagonal(false);
 }
 
-/* ターン 1 つぶんの値（config/turn_params.h の、そのターンの行） */
+/* ターン 1 つぶんの値（config/turn_params.h と config/turn_tuning.h の、そのターンの行） */
 typedef struct {
   float angle_deg;          /* 曲がる角度 [deg]（左に曲がるとき。+） */
   float design_speed_mm_s;  /* そのターンを曲がる速さ（*_SPEED_MM_S） */
-  float omega_deg_s;        /* その速さでの最高角速度（*_OMEGA_DEG_S） */
+  float omega_deg_s;        /* その速さでの最高角速度（config/turn_tuning.h の *_OMEGA_DEG_S） */
   float alpha_deg_s2;       /* その速さでの角加速度（*_ALPHA_DEG_S2） */
-  float pre_mm;             /* 前距離（計算の値 + 実機で足す分） */
-  float post_mm;            /* 後距離（計算の値 + 実機で足す分） */
+  float pre_mm;             /* 前距離（config/turn_tuning.h の *_PRE_MM） */
+  float post_mm;            /* 後距離（config/turn_tuning.h の *_POST_MM） */
 } fast_turn_values_t;
 
 /* 大回り・斜めのターンで、曲がる角度から引く分 [deg]。今の目標の向きの迷路の向き（45° ごと）からのずれを、
@@ -1534,13 +1849,17 @@ static void run_pre_with_edges(float pre_mm, float speed_mm_s, bool is_left, run
 
 /* 速さ speed_mm_s で、前距離 → 角度 turn.angle_deg のスラローム（is_left が false なら右）→ 後距離 と走る。kind はどのターンか
  * （斜めから入るターンなら、柱を通りすぎてから曲がり始めるまでを記録する。record_pillar_pass()）。
- * 前距離・後距離はまっすぐで、入ってくる速さが speed_mm_s と同じなら速さは変わらないので、加速度は何でもよい
- * （今の呼ぶところは、どれも speed_mm_s で入ってくる）。横の壁に沿って走る補正は入れない。
+ * 前距離とスラロームは speed_mm_s のまま走る（入ってくる速さは speed_mm_s。今の呼ぶところは、どれもそう）。
+ * 後距離は、加速度 post_accel_mm_s2 で、速さを end_speed_mm_s まで変えながら走る（2026-12-20。作者の案。ターンが続くとき、
+ * 次のターンの速さに近づけるため。sys/shortest.c の先頭のコメント）。end_speed_mm_s が speed_mm_s と同じなら、速さは変わらない。
+ * end_speed_mm_s は、後距離の中で変えきれる速さにしておく（呼ぶほうで計算する。変えきれないと、着いたときに速さが飛ぶ）。
+ * 横の壁に沿って走る補正は入れない。
  * そのターンの速さ（turn.design_speed_mm_s）より遅いとき（最短走行で 500mm/s で曲がるとき、スタートの直後で
  * 速さが足りないときなど）は、最高角速度を k 倍、角加速度を k² 倍にする（k = 速さ ÷ そのターンの速さ）。
  * こうすると、曲がる形はまったく同じで、かかる時間だけが 1/k 倍になるので、前距離・後距離はそのまま使える
  * （KOGUMA の最初のターンと同じ考え方） */
-static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, run_fast_turn_t kind, bool use_pillar_target)
+static void fast_turn(float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2, fast_turn_values_t turn, bool is_left,
+                      run_fast_turn_t kind, bool use_pillar_target)
 {
   if (failsafe_is_stopped()) {
     return;
@@ -1552,6 +1871,20 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   }
   float pre_mm = turn.pre_mm;
   float post_mm = turn.post_mm;
+  /* 大回り 90° は、直前の縦横の直進で測った横のずれの分だけ、後距離を長くする・短くする
+   * （config/run_params.h の TURN_POST_SIDE_*。測った値は、このターンで使ったら捨てる） */
+  bool side_measured = s_side_offset_ready;
+  s_side_offset_ready = false;
+  if (kind == RUN_FAST_TURN_BIG90) {
+    float side_change_mm = 0.0f;
+    if (side_measured) {
+      side_change_mm = side_post_change_mm(is_left, s_side_offset_left_mm);
+    }
+    if (TURN_POST_SIDE_ADJUST_ENABLE == 1) {
+      post_mm = post_mm + side_change_mm;
+    }
+    record_post_side(false, is_left, side_measured, s_side_offset_left_mm, side_change_mm);
+  }
   control_set_wall_control(false);
   /* 直前の動きの壁切れの見張りを続けてよいかを読んで、消しておく（このターンの後距離で、また決める） */
   bool continue_watch = s_watch_continues;
@@ -1615,7 +1948,13 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   if (diag_control_post) {
     set_on_diagonal(true);  /* 後距離のあいだも、斜めの直進と同じく斜めの補正を入れる */
   }
-  trajectory_start_straight(post_mm, speed_mm_s, speed_mm_s, SEARCH_ACCEL_MM_S2);
+  /* 後距離：速さを end_speed_mm_s まで変えながら進む。直進の最高速には、速いほうを渡す（遅くするときは今の速さ、
+   * 速くするときは end_speed_mm_s。ctrl/trajectory.c は、最高速より上げず、終わりの速さに合わせて加速・減速する） */
+  float post_max_mm_s = speed_mm_s;
+  if (end_speed_mm_s > post_max_mm_s) {
+    post_max_mm_s = end_speed_mm_s;
+  }
+  trajectory_start_straight(post_mm, post_max_mm_s, end_speed_mm_s, post_accel_mm_s2);
   wait_until_done();
   if (diag_control_post) {
     set_on_diagonal(false);
@@ -1625,7 +1964,7 @@ static void fast_turn(float speed_mm_s, fast_turn_values_t turn, bool is_left, r
   }
 }
 
-/* 組 1 のターン turn の値を、config/turn_params.h から取り出す（前距離・後距離は、計算の値に実機で足す分を足したもの） */
+/* 組 1 のターン turn の値を取り出す（速さ・角加速度は config/turn_params.h、前距離・後距離・角速度は config/turn_tuning.h） */
 static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
 {
   fast_turn_values_t values;
@@ -1634,56 +1973,56 @@ static fast_turn_values_t fast_turn_values_set1(run_fast_turn_t turn)
     values.design_speed_mm_s = BIG180_SPEED_MM_S;
     values.omega_deg_s = BIG180_OMEGA_DEG_S;
     values.alpha_deg_s2 = BIG180_ALPHA_DEG_S2;
-    values.pre_mm = BIG180_PRE_MM + BIG180_PRE_ADJUST_MM;
-    values.post_mm = BIG180_POST_MM + BIG180_POST_ADJUST_MM;
+    values.pre_mm = BIG180_PRE_MM;
+    values.post_mm = BIG180_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = IN45_SPEED_MM_S;
     values.omega_deg_s = IN45_OMEGA_DEG_S;
     values.alpha_deg_s2 = IN45_ALPHA_DEG_S2;
-    values.pre_mm = IN45_PRE_MM + IN45_PRE_ADJUST_MM;
-    values.post_mm = IN45_POST_MM + IN45_POST_ADJUST_MM;
+    values.pre_mm = IN45_PRE_MM;
+    values.post_mm = IN45_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = IN135_SPEED_MM_S;
     values.omega_deg_s = IN135_OMEGA_DEG_S;
     values.alpha_deg_s2 = IN135_ALPHA_DEG_S2;
-    values.pre_mm = IN135_PRE_MM + IN135_PRE_ADJUST_MM;
-    values.post_mm = IN135_POST_MM + IN135_POST_ADJUST_MM;
+    values.pre_mm = IN135_PRE_MM;
+    values.post_mm = IN135_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = OUT45_SPEED_MM_S;
     values.omega_deg_s = OUT45_OMEGA_DEG_S;
     values.alpha_deg_s2 = OUT45_ALPHA_DEG_S2;
-    values.pre_mm = OUT45_PRE_MM + OUT45_PRE_ADJUST_MM;
-    values.post_mm = OUT45_POST_MM + OUT45_POST_ADJUST_MM;
+    values.pre_mm = OUT45_PRE_MM;
+    values.post_mm = OUT45_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = OUT135_SPEED_MM_S;
     values.omega_deg_s = OUT135_OMEGA_DEG_S;
     values.alpha_deg_s2 = OUT135_ALPHA_DEG_S2;
-    values.pre_mm = OUT135_PRE_MM + OUT135_PRE_ADJUST_MM;
-    values.post_mm = OUT135_POST_MM + OUT135_POST_ADJUST_MM;
+    values.pre_mm = OUT135_PRE_MM;
+    values.post_mm = OUT135_POST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = V90_SPEED_MM_S;
     values.omega_deg_s = V90_OMEGA_DEG_S;
     values.alpha_deg_s2 = V90_ALPHA_DEG_S2;
-    values.pre_mm = V90_PRE_MM + V90_PRE_ADJUST_MM;
-    values.post_mm = V90_POST_MM + V90_POST_ADJUST_MM;
+    values.pre_mm = V90_PRE_MM;
+    values.post_mm = V90_POST_MM;
   } else {
     /* 大回り 90°（RUN_FAST_TURN_BIG90） */
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = BIG90_SPEED_MM_S;
     values.omega_deg_s = BIG90_OMEGA_DEG_S;
     values.alpha_deg_s2 = BIG90_ALPHA_DEG_S2;
-    values.pre_mm = BIG90_PRE_MM + BIG90_PRE_ADJUST_MM;
-    values.post_mm = BIG90_POST_MM + BIG90_POST_ADJUST_MM;
+    values.pre_mm = BIG90_PRE_MM;
+    values.post_mm = BIG90_POST_MM;
   }
   return values;
 }
 
-/* 組 2（吸引 5V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h の SET2_… から取り出す */
+/* 組 2（吸引 5V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h・config/turn_tuning.h の SET2_… から取り出す */
 static fast_turn_values_t fast_turn_values_set2(run_fast_turn_t turn)
 {
   fast_turn_values_t values;
@@ -1692,56 +2031,56 @@ static fast_turn_values_t fast_turn_values_set2(run_fast_turn_t turn)
     values.design_speed_mm_s = SET2_BIG180_SPEED_MM_S;
     values.omega_deg_s = SET2_BIG180_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_BIG180_ALPHA_DEG_S2;
-    values.pre_mm = SET2_BIG180_PRE_MM + SET2_BIG180_PRE_ADJUST_MM;
-    values.post_mm = SET2_BIG180_POST_MM + SET2_BIG180_POST_ADJUST_MM;
+    values.pre_mm = SET2_BIG180_PRE_MM;
+    values.post_mm = SET2_BIG180_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET2_IN45_SPEED_MM_S;
     values.omega_deg_s = SET2_IN45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_IN45_ALPHA_DEG_S2;
-    values.pre_mm = SET2_IN45_PRE_MM + SET2_IN45_PRE_ADJUST_MM;
-    values.post_mm = SET2_IN45_POST_MM + SET2_IN45_POST_ADJUST_MM;
+    values.pre_mm = SET2_IN45_PRE_MM;
+    values.post_mm = SET2_IN45_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET2_IN135_SPEED_MM_S;
     values.omega_deg_s = SET2_IN135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_IN135_ALPHA_DEG_S2;
-    values.pre_mm = SET2_IN135_PRE_MM + SET2_IN135_PRE_ADJUST_MM;
-    values.post_mm = SET2_IN135_POST_MM + SET2_IN135_POST_ADJUST_MM;
+    values.pre_mm = SET2_IN135_PRE_MM;
+    values.post_mm = SET2_IN135_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET2_OUT45_SPEED_MM_S;
     values.omega_deg_s = SET2_OUT45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_OUT45_ALPHA_DEG_S2;
-    values.pre_mm = SET2_OUT45_PRE_MM + SET2_OUT45_PRE_ADJUST_MM;
-    values.post_mm = SET2_OUT45_POST_MM + SET2_OUT45_POST_ADJUST_MM;
+    values.pre_mm = SET2_OUT45_PRE_MM;
+    values.post_mm = SET2_OUT45_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET2_OUT135_SPEED_MM_S;
     values.omega_deg_s = SET2_OUT135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_OUT135_ALPHA_DEG_S2;
-    values.pre_mm = SET2_OUT135_PRE_MM + SET2_OUT135_PRE_ADJUST_MM;
-    values.post_mm = SET2_OUT135_POST_MM + SET2_OUT135_POST_ADJUST_MM;
+    values.pre_mm = SET2_OUT135_PRE_MM;
+    values.post_mm = SET2_OUT135_POST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET2_V90_SPEED_MM_S;
     values.omega_deg_s = SET2_V90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_V90_ALPHA_DEG_S2;
-    values.pre_mm = SET2_V90_PRE_MM + SET2_V90_PRE_ADJUST_MM;
-    values.post_mm = SET2_V90_POST_MM + SET2_V90_POST_ADJUST_MM;
+    values.pre_mm = SET2_V90_PRE_MM;
+    values.post_mm = SET2_V90_POST_MM;
   } else {
     /* 大回り 90°（RUN_FAST_TURN_BIG90） */
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET2_BIG90_SPEED_MM_S;
     values.omega_deg_s = SET2_BIG90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET2_BIG90_ALPHA_DEG_S2;
-    values.pre_mm = SET2_BIG90_PRE_MM + SET2_BIG90_PRE_ADJUST_MM;
-    values.post_mm = SET2_BIG90_POST_MM + SET2_BIG90_POST_ADJUST_MM;
+    values.pre_mm = SET2_BIG90_PRE_MM;
+    values.post_mm = SET2_BIG90_POST_MM;
   }
   return values;
 }
 
-/* 組 3（吸引 7V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h の SET3_… から取り出す */
+/* 組 3（吸引 7V で、滑り始めの 8 割まで。2026-12-14）のターン turn の値を、config/turn_params.h・config/turn_tuning.h の SET3_… から取り出す */
 static fast_turn_values_t fast_turn_values_set3(run_fast_turn_t turn)
 {
   fast_turn_values_t values;
@@ -1750,51 +2089,51 @@ static fast_turn_values_t fast_turn_values_set3(run_fast_turn_t turn)
     values.design_speed_mm_s = SET3_BIG180_SPEED_MM_S;
     values.omega_deg_s = SET3_BIG180_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_BIG180_ALPHA_DEG_S2;
-    values.pre_mm = SET3_BIG180_PRE_MM + SET3_BIG180_PRE_ADJUST_MM;
-    values.post_mm = SET3_BIG180_POST_MM + SET3_BIG180_POST_ADJUST_MM;
+    values.pre_mm = SET3_BIG180_PRE_MM;
+    values.post_mm = SET3_BIG180_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET3_IN45_SPEED_MM_S;
     values.omega_deg_s = SET3_IN45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_IN45_ALPHA_DEG_S2;
-    values.pre_mm = SET3_IN45_PRE_MM + SET3_IN45_PRE_ADJUST_MM;
-    values.post_mm = SET3_IN45_POST_MM + SET3_IN45_POST_ADJUST_MM;
+    values.pre_mm = SET3_IN45_PRE_MM;
+    values.post_mm = SET3_IN45_POST_MM;
   } else if (turn == RUN_FAST_TURN_IN135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET3_IN135_SPEED_MM_S;
     values.omega_deg_s = SET3_IN135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_IN135_ALPHA_DEG_S2;
-    values.pre_mm = SET3_IN135_PRE_MM + SET3_IN135_PRE_ADJUST_MM;
-    values.post_mm = SET3_IN135_POST_MM + SET3_IN135_POST_ADJUST_MM;
+    values.pre_mm = SET3_IN135_PRE_MM;
+    values.post_mm = SET3_IN135_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT45) {
     values.angle_deg = 45.0f;
     values.design_speed_mm_s = SET3_OUT45_SPEED_MM_S;
     values.omega_deg_s = SET3_OUT45_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_OUT45_ALPHA_DEG_S2;
-    values.pre_mm = SET3_OUT45_PRE_MM + SET3_OUT45_PRE_ADJUST_MM;
-    values.post_mm = SET3_OUT45_POST_MM + SET3_OUT45_POST_ADJUST_MM;
+    values.pre_mm = SET3_OUT45_PRE_MM;
+    values.post_mm = SET3_OUT45_POST_MM;
   } else if (turn == RUN_FAST_TURN_OUT135) {
     values.angle_deg = 135.0f;
     values.design_speed_mm_s = SET3_OUT135_SPEED_MM_S;
     values.omega_deg_s = SET3_OUT135_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_OUT135_ALPHA_DEG_S2;
-    values.pre_mm = SET3_OUT135_PRE_MM + SET3_OUT135_PRE_ADJUST_MM;
-    values.post_mm = SET3_OUT135_POST_MM + SET3_OUT135_POST_ADJUST_MM;
+    values.pre_mm = SET3_OUT135_PRE_MM;
+    values.post_mm = SET3_OUT135_POST_MM;
   } else if (turn == RUN_FAST_TURN_V90) {
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET3_V90_SPEED_MM_S;
     values.omega_deg_s = SET3_V90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_V90_ALPHA_DEG_S2;
-    values.pre_mm = SET3_V90_PRE_MM + SET3_V90_PRE_ADJUST_MM;
-    values.post_mm = SET3_V90_POST_MM + SET3_V90_POST_ADJUST_MM;
+    values.pre_mm = SET3_V90_PRE_MM;
+    values.post_mm = SET3_V90_POST_MM;
   } else {
     /* 大回り 90°（RUN_FAST_TURN_BIG90） */
     values.angle_deg = 90.0f;
     values.design_speed_mm_s = SET3_BIG90_SPEED_MM_S;
     values.omega_deg_s = SET3_BIG90_OMEGA_DEG_S;
     values.alpha_deg_s2 = SET3_BIG90_ALPHA_DEG_S2;
-    values.pre_mm = SET3_BIG90_PRE_MM + SET3_BIG90_PRE_ADJUST_MM;
-    values.post_mm = SET3_BIG90_POST_MM + SET3_BIG90_POST_ADJUST_MM;
+    values.pre_mm = SET3_BIG90_PRE_MM;
+    values.post_mm = SET3_BIG90_POST_MM;
   }
   return values;
 }
@@ -1833,24 +2172,33 @@ float run_fast_turn_speed_mm_s(run_fast_turn_t turn)
 
 /* 大回り・斜めのターンを 1 つ、速さ speed_mm_s で走る（is_left が true なら左）。その速さで走っているところから呼ぶ。
  * 速さは、そのターンの速さ（run_fast_turn_speed_mm_s()）以下にする。遅いときは同じ形で曲がる（fast_turn() のコメント）。
+ * 後距離では、加速度 post_accel_mm_s2 で速さを end_speed_mm_s まで変える（変えないときは end_speed_mm_s に speed_mm_s を渡す）。
  * 始める位置と終わる位置は、config/turn_params.h の先頭のコメントと test/test_turn.c の表 */
-void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s)
+void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2)
 {
-  /* 柱に合わせる目標（config/run_params.h の PILLAR_TARGET_*）は、どの組にもある（組 2・3 は組 1 から計算した値。2026-12-18 から） */
+  /* 柱に合わせる目標（前距離 ＋ config/run_params.h の PILLAR_OFFSET_*）は、どの組にもある（2026-12-18 から） */
   bool use_pillar_target = true;
-  fast_turn(speed_mm_s, fast_turn_values(turn), is_left, turn, use_pillar_target);
+  fast_turn(speed_mm_s, end_speed_mm_s, post_accel_mm_s2, fast_turn_values(turn), is_left, turn, use_pillar_target);
+}
+
+/* 今の組の、ターン turn の後距離 [mm]（config/turn_tuning.h の *_POST_MM。最短走行が、後距離で変えられる速さを計算するのに使う） */
+float run_fast_turn_post_mm(run_fast_turn_t turn)
+{
+  return fast_turn_values(turn).post_mm;
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで左 90° */
 void run_fast_turn_left(void)
 {
-  slalom(SLALOM_ANGLE_DEG);
+  s_side_offset_ready = false;  /* 直前の直進で測った横のずれは、大回り 90° でしか使わない */
+  slalom(SLALOM_ANGLE_DEG, 0.0f);
 }
 
 /* ターンの速さで走っている → 探索と同じスラロームで右 90° */
 void run_fast_turn_right(void)
 {
-  slalom(-SLALOM_ANGLE_DEG);
+  s_side_offset_ready = false;  /* 直前の直進で測った横のずれは、大回り 90° でしか使わない */
+  slalom(-SLALOM_ANGLE_DEG, 0.0f);
 }
 
 /* distance_mm 進みながら止まり、モーターの出力を 0 にして、ログを止める（run_fast_stop・run_fast_diag_stop の中身） */

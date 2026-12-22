@@ -7,7 +7,8 @@
  *   - ターンは 1 つだけ走る（ほかのターンをつなげない。つなげると、2 つのターンのずれが混ざってしまう）
  *   - 区画のまん中から入るターン（No.1〜4）は、スタート区画に置いて始める（お尻を後ろの壁に付ける。置き方がそろう）
  *   - 斜めから入るターン（No.5〜7）は、機体を斜めに置いて始め、斜め 1 つぶん進んでから曲がる
- * 曲がるのは左だけ（KOGUMA と同じ）。右は、大回り 90°・180° だけ別に走らせる（No.13・14。下の「■ 右の大回り」）。
+ * 曲がるのは左だけ（KOGUMA と同じ）。2026-12-16 に右の大回り 90°・180°（No.13・14）を足したが、2026-12-20 に作者が
+ * 「右のターンは要らない」と決めて消した（右も左と同じ前距離・後距離を使うので、左を合わせれば足りる）。
  *
  * ■ 流れ
  *   1. 吸引を上げて（0.5 秒）、0.5 秒待つ（最短走行は吸引して走るので、ターンも吸引して合わせる。
@@ -78,15 +79,6 @@
  * tools/turn_fit.py で求め、7 つのターンの前距離・後距離に足す分を計算する（MODES.md のモード3）。
  *   No.10：大回り 90° を 300mm/s   No.11：大回り 90° を 500mm/s   No.12：大回り 180° を 300mm/s
  * 置き方・止まれば合っている位置は No.1・2 と同じ。走行ログは 2ms ごと（2 秒ぶん。遅いので 1ms では止まるまで残らない）。
- *
- * ■ 右の大回り（No.13・14。2026-12-16 に足した）
- * 大回り 90°・180° を、右に曲がって走らせる。速さ・前距離・後距離は左と同じ値を使う（右用の値はない）。
- * 左と右で止まる位置のずれ方がちがえば、機体が左右で同じに曲がっていない（タイヤの径のちがい・重さのかたより・
- * ジャイロの向きなど）とわかる。最短走行は右にも曲がるので、右だけずれていても、左の調整（No.1・2）では見つからない。
- * 置き方は No.1・2 と同じ（(0, 0) のスタート区画に、北向きに、お尻を後ろの壁に付けて置く）。
- *   No.13 右の大回り 90° ：(0, 1) のまん中から曲がり、(1, 2) のまん中で東を向く → 1 区画進んで (2, 2) のまん中で止まる
- *   No.14 右の大回り 180°：(0, 1) のまん中から曲がり、(1, 1) のまん中で南を向く → 1 区画進んで (1, 0) のまん中で止まる
- * 左（No.1・2）とは、東西が反対になるだけ。走行ログは No.1・2 と同じく 1ms ごと。
  */
 #include "sys/turn_test.h"
 
@@ -183,10 +175,11 @@ static void stop_after_diag(float speed_mm_s)
   run_fast_diag_stop(DIAG_STEP_MM, speed_mm_s, accel_for(speed_mm_s, DIAG_STEP_MM));
 }
 
-/* ターン turn を、そのターンの速さで、左に 1 つ走る */
+/* ターン turn を、そのターンの速さで、左に 1 つ走る（後距離でも速さを変えない） */
 static void run_one_turn(run_fast_turn_t turn)
 {
-  run_fast_turn(turn, true, run_fast_turn_speed_mm_s(turn));
+  float speed_mm_s = run_fast_turn_speed_mm_s(turn);
+  run_fast_turn(turn, true, speed_mm_s, speed_mm_s, TURN_TEST_ACCEL_MM_S2);
 }
 
 /* 終わったことを LED で知らせる。フェイルセーフで止まったときは、スイッチが押されるまで待って解除する */
@@ -256,23 +249,7 @@ static void run_slip_test(run_fast_turn_t turn, float speed_mm_s)
   log_start(SLIP_TEST_LOG_INTERVAL_MS);  /* 遅いので、止まるまで残るように 2ms ごとにし直す */
   approach_from_start(speed_mm_s);
   /* 決めた速さより遅いので、fast_turn() が最高角速度を k 倍・角加速度を k² 倍にして、同じ形で曲がる（ctrl/run.c） */
-  run_fast_turn(turn, true, speed_mm_s);
-  run_fast_end_open_area();
-  stop_after_cell(speed_mm_s);
-  fan_stop();
-  run_fast_set_diag_correction(true);  /* ふつうの「入れる」に戻す（最短走行のため） */
-  run_fast_set_turn_set(1);            /* 組 1 に戻す */
-  signal_end();
-}
-
-/* No.13・14：右の大回り（先頭のコメントの「■ 右の大回り」）。
- * 大回り turn（90° か 180°）を、そのターンの速さで、右に 1 つ走る。置き方は No.1・2 と同じ */
-static void run_right_big_turn_test(run_fast_turn_t turn)
-{
-  prepare(false);
-  float speed_mm_s = run_fast_turn_speed_mm_s(turn);  /* prepare() で組を選んだあとに読む（turn_test_run と同じ） */
-  approach_from_start(speed_mm_s);
-  run_fast_turn(turn, false, speed_mm_s);  /* false で右に曲がる */
+  run_fast_turn(turn, true, speed_mm_s, speed_mm_s, TURN_TEST_ACCEL_MM_S2);  /* 後距離でも速さを変えない */
   run_fast_end_open_area();
   stop_after_cell(speed_mm_s);
   fan_stop();
@@ -282,17 +259,9 @@ static void run_right_big_turn_test(run_fast_turn_t turn)
 }
 
 /* モード3 No.number のターンを走らせる（流れは先頭のコメント）。No.8・9 は斜めの直進のテスト、
- * No.10〜12 は滑りを測る走行、No.13・14 は右の大回り */
+ * No.10〜12 は滑りを測る走行 */
 void turn_test_run(int number)
 {
-  if (number == 13) {
-    run_right_big_turn_test(RUN_FAST_TURN_BIG90);
-    return;
-  }
-  if (number == 14) {
-    run_right_big_turn_test(RUN_FAST_TURN_BIG180);
-    return;
-  }
   if (number == 10) {
     run_slip_test(RUN_FAST_TURN_BIG90, SLIP_TEST_SLOW_MM_S);
     return;

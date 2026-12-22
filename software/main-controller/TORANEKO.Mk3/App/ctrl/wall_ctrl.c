@@ -27,6 +27,8 @@
  */
 #include "ctrl/wall_ctrl.h"
 
+#include <math.h>
+
 #include "config/run_params.h"
 #include "ctrl/wall_dist.h"
 #include "drv/wall.h"
@@ -553,6 +555,41 @@ float wall_ctrl_get_side_error(void)
     error = -SIDE_ERROR_LIMIT;
   }
   return error;
+}
+
+/* 左の壁を、今、横の位置を測るのに使えるか（壁に沿って走る補正と同じ判定。壁の終わりでは使わない。
+ * 最短走行で、大回り 90° の後距離を変えるのに使う。ctrl/run.c） */
+bool wall_ctrl_can_use_left_wall(void)
+{
+  return can_use_left_wall();
+}
+
+/* 右の壁を、今、横の位置を測るのに使えるか（左と同じ） */
+bool wall_ctrl_can_use_right_wall(void)
+{
+  return can_use_right_wall();
+}
+
+/* 区画のまん中にいるときより、左の壁に何 mm 近いか（+ なら近い、− なら遠い）[mm]。
+ * 「まん中にいるときの値」（壁に沿って走る補正の目標。会場で測った値があればそれ）と今の値を、
+ * どちらも壁までの距離の表（ctrl/wall_dist.c）で mm に直して、差をとる。
+ * 表の mm そのもの（まん中で 42mm）ではなく、まん中の値との差を使うのは、表がずれていても（2026-12-21 の大会のログでは、
+ * まん中で右が 50mm くらいと出ていた）、差ならずれが打ち消されるため */
+float wall_ctrl_get_left_closer_mm(void)
+{
+  int32_t center_value = (int32_t)roundf(wall_reference_left());  /* 表は整数の値で引くので、いちばん近い整数にする */
+  float center_mm = wall_dist_left_mm(center_value);
+  float now_mm = wall_dist_left_mm(wall_ctrl_get_left());
+  return center_mm - now_mm;
+}
+
+/* 区画のまん中にいるときより、右の壁に何 mm 近いか（左と同じ） */
+float wall_ctrl_get_right_closer_mm(void)
+{
+  int32_t center_value = (int32_t)roundf(wall_reference_right());
+  float center_mm = wall_dist_right_mm(center_value);
+  float now_mm = wall_dist_right_mm(wall_ctrl_get_right());
+  return center_mm - now_mm;
 }
 
 /* 横の壁からのずれを求めるのに使う壁（0 なし、1 左、2 右、3 両方。ログに残す） */

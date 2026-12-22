@@ -106,6 +106,20 @@ static void test_trapezoid(void)
   /* 終わったあとに回しても、止まったまま */
   trajectory_update();
   check(trajectory_get_speed_mm_s() == 0.0f && trajectory_get_distance_mm() == 360.0f, "終わったあとは止まったまま");
+  check(trajectory_get_remaining_mm() == 0.0f, "終わったあとは、残りの距離は 0");
+
+  /* 残りの距離（2026-12-21。ctrl/run.c が、大回り 90° の前の直進の終わり近くで横のずれを測るのに使う） */
+  trajectory_reset();
+  trajectory_start_straight(360.0f, 200.0f, 0.0f, 1000.0f);
+  check(fabsf(trajectory_get_remaining_mm() - 360.0f) < 0.001f, "始めたときは、残りの距離は 360mm");
+  for (int i = 0; i < 1000; i++) {
+    trajectory_update();  /* 0.5 秒ぶん進める */
+  }
+  float traveled_mm = trajectory_get_distance_mm();
+  check(fabsf(trajectory_get_remaining_mm() - (360.0f - traveled_mm)) < 0.001f, "途中では、残りの距離 ＝ 360mm − 進んだ距離");
+  trajectory_add_distance(10.0f);
+  check(fabsf(trajectory_get_remaining_mm() - (370.0f - traveled_mm)) < 0.001f, "長くしたら、残りの距離もその分ふえる");
+  run_until_done();
 }
 
 /* 2. 三角形：30mm、最高速 500mm/s、加速度 1000mm/s²（最高速まで届かない） */

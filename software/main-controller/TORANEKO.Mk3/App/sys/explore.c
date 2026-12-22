@@ -45,6 +45,18 @@
  * 動く前に、その区画のまん中で止まり、近すぎた側の壁で位置と向きを直す（run_search_align_to_side()）。
  * 直したあとは止まっているので、次の動きは、まん中からの発進になる（行き先の決め方は変わらない）。
  *
+ * ■ 前の壁を読み直して止まる（2026-12-21。作者の依頼。config/run_params.h の FRONT_RECHECK_*）
+ * 前の壁は区画の入口の辺で見るが、見落として「壁なし」と記録し、まっすぐ進むことにしたときのために、
+ * 1 区画の直進（run_search_straight()）は、進み始めてすぐにもう一度前を見る。前に壁があれば、その区画のまん中で止まって
+ * true を返すので、地図の前の壁を「あり」に直し、止まっていることにする（区画は進めない）。
+ * そのあとは、横壁合わせのあとと同じく、まん中からの発進で次の行き先へ向かう（発進するときに前壁合わせもする）。
+ * まん中では横のセンサが区画の壁を見ていないので、止まっているあいだは壁を記録し直さない（record_walls_here()）。
+ * 直した壁は、入口で記録した区画の一部なので、フェイルセーフで止まったときは、入口で記録する前の状態に一緒に戻る。
+ * また、入口で前の壁を見落としたあと、ほかの理由（未知壁探索の計算、横壁合わせなど）でその区画のまん中に止まってから、
+ * まっすぐ発進することもある。そのときは、発進する前に、まん中で前の壁を見直す（front_wall_seen_at_center()。
+ * まん中からは前の壁が 42mm と近いので、前壁合わせと同じしきい値ではっきり見える）。壁があれば、地図を直して発進しない。
+ * PC のテスト（test/test_maze.c の「前の壁を見落としても」）で、この形のぶつかり方が見つかったので入れた。
+ *
  * ■ 時間で帰る（2026-12-14。作者の依頼）
  * 探索を始めて（explore_run() を呼んで）から時間の上限（config/run_params.h。ふつうの大会〈16×16〉は EXPLORE_TIME_LIMIT_16_MS の 3 分、
  * 全日本〈32×32〉は EXPLORE_TIME_LIMIT_32_MS の 6 分。どちらかはモード7 No.13 で選ぶ。sys/goal.c）たったら、ほかの目的地をやめて、
@@ -125,9 +137,14 @@ static bool time_is_up(void)
  * 1 区画ぶんの動き
  * ------------------------------------------------------------------------- */
 
-/* 今入った区画の前・左・右の壁を、センサで見て記録する。区画の入口の辺に着いたときに呼ぶ */
+/* 今入った区画の前・左・右の壁を、センサで見て記録する。区画の入口の辺に着いたときに呼ぶ。
+ * 止まっているとき（1 区画の直進で前の壁を読み直して、まん中で止まったとき。先頭のコメント）は、
+ * 横のセンサが区画の壁を見ていないので、記録しない */
 static void record_walls_here(void)
 {
+  if (s_stopped) {
+    return;
+  }
   bool wall_front = wall_ctrl_has_wall_front();
   bool wall_left = wall_ctrl_has_wall_left();
   bool wall_right = wall_ctrl_has_wall_right();
@@ -142,6 +159,21 @@ static void stop_here(void)
   }
   run_search_stop_at_center();
   s_stopped = true;
+}
+
+/* 止まっているところから、まっすぐ発進する前に、まん中で前の壁を見直す（先頭のコメントの「前の壁を読み直して止まる」）。
+ * 前に壁が見えたら、地図の前の壁を「あり」に直して true を返す（発進しない。呼んだ側で行き先を決め直す）。
+ * config/run_params.h の FRONT_RECHECK_ENABLE が 0 なら、見直さない */
+static bool front_wall_seen_at_center(void)
+{
+  if (FRONT_RECHECK_ENABLE != 1) {
+    return false;
+  }
+  if (!wall_ctrl_has_wall_front_at_center()) {
+    return false;
+  }
+  maze_map_set_wall(s_x, s_y, s_dir, WALL_EXIST);
+  return true;
 }
 
 /* 止まったあとに返す結果。止まる途中でぶつかって（フェイルセーフで止まって）いたら、
@@ -187,13 +219,25 @@ static run_turn_t turn_from_center(action_t action)
 /* 動き action で、今の区画を出て、次の区画の入口の辺まで動く。位置と向きも進める。
  *   止まっているとき：その場で向きを変えて発進する
  *   走っているとき  ：直進とスラロームはそのまま走る。U ターンは、止まってから後ろを向いて発進する
+ * 前の壁を読み直して壁があったとき（走っていて直進で見つけたとき、止まっていてまっすぐ発進する前に見つけたとき）だけは、
+ * 区画を進めずに、今の区画のまん中で止まったままになる（先頭のコメント）
  * action に ACTION_STOP を渡してはいけない（呼ぶ側で調べる） */
 static void move(action_t action)
 {
   if (s_stopped) {
+    if (action == ACTION_FORWARD && front_wall_seen_at_center()) {
+      return;  /* 前に壁があった。止まったまま（区画は進めない） */
+    }
     run_search_go_from_center(turn_from_center(action));
   } else if (action == ACTION_FORWARD) {
-    run_search_straight();
+    bool stopped_for_front_wall = run_search_straight();
+    if (stopped_for_front_wall) {
+      /* 前に壁があった（入口で見落としていた）。今の区画のまん中で止まっている。
+       * 前の壁を「あり」に直し、位置と向きはそのまま（先頭のコメントの「前の壁を読み直して止まる」） */
+      maze_map_set_wall(s_x, s_y, s_dir, WALL_EXIST);
+      s_stopped = true;
+      return;
+    }
   } else if (action == ACTION_TURN_LEFT) {
     run_search_turn_left();
   } else if (action == ACTION_TURN_RIGHT) {

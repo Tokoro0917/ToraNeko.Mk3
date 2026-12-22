@@ -5,7 +5,7 @@
  *   ./test_turn          config/turn_params.h の値で、どのターンも決めた位置・向きで終わるかを調べる（make で実行）
  *   ./test_turn --calc   ターンごとの速さ・角加速度（config/turn_params.h の値）から、各ターンの最高角速度・前距離・後距離を
  *                        計算して、config/turn_params.h に貼る行を出す（組 1、組 2〈SET2_〉、組 3〈SET3_〉）
- *   ./test_turn --slip   実機で合わせた前距離・後距離（*_ADJUST_MM）が、「曲がっているあいだタイヤが空回りする」という
+ *   ./test_turn --slip   実機で合わせた前距離・後距離（config/turn_tuning.h の値 − 計算の値）が、「曲がっているあいだタイヤが空回りする」という
  *                        係数 1 つの式で説明できるかを調べる（下の「■ 空回りの式」）
  *
  * ■ 計算のしかた
@@ -211,9 +211,9 @@ static void calculate_set(const turn_shape_t turns[], int count, const char *tit
     solve_pre_post(turn, arc, &pre_mm, &post_mm);
     printf("/* %s（%.0fmm/s、角加速度 %.0fdeg/s²。横向きの加速度はいちばん大きいとき %.0fmm/s²） */\n", turn->name,
            turn->speed_mm_s, turn->alpha_deg_s2, turn->speed_mm_s * omega_deg_s * PI_F / 180.0f);
-    printf("#define %s_OMEGA_DEG_S %.1ff\n", turn->prefix, omega_deg_s);
-    printf("#define %s_PRE_MM %.1ff\n", turn->prefix, pre_mm);
-    printf("#define %s_POST_MM %.1ff\n", turn->prefix, post_mm);
+    printf("#define %s_CALC_OMEGA_DEG_S %.1ff\n", turn->prefix, omega_deg_s);
+    printf("#define %s_CALC_PRE_MM %.1ff\n", turn->prefix, pre_mm);
+    printf("#define %s_CALC_POST_MM %.1ff\n", turn->prefix, post_mm);
   }
 }
 
@@ -273,21 +273,21 @@ static void check_slow_turn(const turn_shape_t *turn, float omega_deg_s, float r
 /* 実機で合わせたターン（大回り 180° のほか）の、config/turn_params.h の値 */
 typedef struct {
   const turn_shape_t *shape;  /* ターンの形（TURNS の 1 つ） */
-  float omega_deg_s;          /* 最高角速度（*_OMEGA_DEG_S） */
-  float pre_mm;               /* 計算の前距離（*_PRE_MM） */
-  float post_mm;              /* 計算の後距離（*_POST_MM） */
-  float pre_adjust_mm;        /* 実機で足した前距離（*_PRE_ADJUST_MM） */
-  float post_adjust_mm;       /* 実機で足した後距離（*_POST_ADJUST_MM） */
+  float omega_deg_s;          /* 計算の最高角速度（*_CALC_OMEGA_DEG_S） */
+  float pre_mm;               /* 計算の前距離（*_CALC_PRE_MM） */
+  float post_mm;              /* 計算の後距離（*_CALC_POST_MM） */
+  float pre_adjust_mm;        /* 実機で足した前距離（config/turn_tuning.h の前距離 − 計算の前距離） */
+  float post_adjust_mm;       /* 実機で足した後距離（config/turn_tuning.h の後距離 − 計算の後距離） */
 } tuned_turn_t;
 
 #define TUNED_COUNT 6
 static const tuned_turn_t TUNED[TUNED_COUNT] = {
-  {&TURNS[0], BIG90_OMEGA_DEG_S, BIG90_PRE_MM, BIG90_POST_MM, BIG90_PRE_ADJUST_MM, BIG90_POST_ADJUST_MM},
-  {&TURNS[2], IN45_OMEGA_DEG_S, IN45_PRE_MM, IN45_POST_MM, IN45_PRE_ADJUST_MM, IN45_POST_ADJUST_MM},
-  {&TURNS[3], IN135_OMEGA_DEG_S, IN135_PRE_MM, IN135_POST_MM, IN135_PRE_ADJUST_MM, IN135_POST_ADJUST_MM},
-  {&TURNS[4], OUT45_OMEGA_DEG_S, OUT45_PRE_MM, OUT45_POST_MM, OUT45_PRE_ADJUST_MM, OUT45_POST_ADJUST_MM},
-  {&TURNS[5], OUT135_OMEGA_DEG_S, OUT135_PRE_MM, OUT135_POST_MM, OUT135_PRE_ADJUST_MM, OUT135_POST_ADJUST_MM},
-  {&TURNS[6], V90_OMEGA_DEG_S, V90_PRE_MM, V90_POST_MM, V90_PRE_ADJUST_MM, V90_POST_ADJUST_MM},
+  {&TURNS[0], BIG90_CALC_OMEGA_DEG_S, BIG90_CALC_PRE_MM, BIG90_CALC_POST_MM, BIG90_PRE_MM - BIG90_CALC_PRE_MM, BIG90_POST_MM - BIG90_CALC_POST_MM},
+  {&TURNS[2], IN45_CALC_OMEGA_DEG_S, IN45_CALC_PRE_MM, IN45_CALC_POST_MM, IN45_PRE_MM - IN45_CALC_PRE_MM, IN45_POST_MM - IN45_CALC_POST_MM},
+  {&TURNS[3], IN135_CALC_OMEGA_DEG_S, IN135_CALC_PRE_MM, IN135_CALC_POST_MM, IN135_PRE_MM - IN135_CALC_PRE_MM, IN135_POST_MM - IN135_CALC_POST_MM},
+  {&TURNS[4], OUT45_CALC_OMEGA_DEG_S, OUT45_CALC_PRE_MM, OUT45_CALC_POST_MM, OUT45_PRE_MM - OUT45_CALC_PRE_MM, OUT45_POST_MM - OUT45_CALC_POST_MM},
+  {&TURNS[5], OUT135_CALC_OMEGA_DEG_S, OUT135_CALC_PRE_MM, OUT135_CALC_POST_MM, OUT135_PRE_MM - OUT135_CALC_PRE_MM, OUT135_POST_MM - OUT135_CALC_POST_MM},
+  {&TURNS[6], V90_CALC_OMEGA_DEG_S, V90_CALC_PRE_MM, V90_CALC_POST_MM, V90_PRE_MM - V90_CALC_PRE_MM, V90_POST_MM - V90_CALC_POST_MM},
 };
 
 /* 大回り 180° の実測（2026-11-04）：最高角速度 781.0deg/s・600mm/s で曲がったら、幅が 90mm ではなく 82mm だった */
@@ -404,41 +404,41 @@ int main(int argc, char *argv[])
   }
 
   printf("[1] 最短走行のターン（config/turn_params.h の値。ターンごとの速さで）\n");
-  check_turn(&TURNS[0], BIG90_OMEGA_DEG_S, BIG90_PRE_MM, BIG90_POST_MM);
-  check_turn(&TURNS[1], BIG180_OMEGA_DEG_S, BIG180_PRE_MM, BIG180_POST_MM);
-  check_turn(&TURNS[2], IN45_OMEGA_DEG_S, IN45_PRE_MM, IN45_POST_MM);
-  check_turn(&TURNS[3], IN135_OMEGA_DEG_S, IN135_PRE_MM, IN135_POST_MM);
-  check_turn(&TURNS[4], OUT45_OMEGA_DEG_S, OUT45_PRE_MM, OUT45_POST_MM);
-  check_turn(&TURNS[5], OUT135_OMEGA_DEG_S, OUT135_PRE_MM, OUT135_POST_MM);
-  check_turn(&TURNS[6], V90_OMEGA_DEG_S, V90_PRE_MM, V90_POST_MM);
+  check_turn(&TURNS[0], BIG90_CALC_OMEGA_DEG_S, BIG90_CALC_PRE_MM, BIG90_CALC_POST_MM);
+  check_turn(&TURNS[1], BIG180_CALC_OMEGA_DEG_S, BIG180_CALC_PRE_MM, BIG180_CALC_POST_MM);
+  check_turn(&TURNS[2], IN45_CALC_OMEGA_DEG_S, IN45_CALC_PRE_MM, IN45_CALC_POST_MM);
+  check_turn(&TURNS[3], IN135_CALC_OMEGA_DEG_S, IN135_CALC_PRE_MM, IN135_CALC_POST_MM);
+  check_turn(&TURNS[4], OUT45_CALC_OMEGA_DEG_S, OUT45_CALC_PRE_MM, OUT45_CALC_POST_MM);
+  check_turn(&TURNS[5], OUT135_CALC_OMEGA_DEG_S, OUT135_CALC_PRE_MM, OUT135_CALC_POST_MM);
+  check_turn(&TURNS[6], V90_CALC_OMEGA_DEG_S, V90_CALC_PRE_MM, V90_CALC_POST_MM);
 
   printf("[1b] 組 2（吸引 5V で、滑り始めの 8 割まで。config/turn_params.h の SET2_…）\n");
-  check_turn(&TURNS_SET2[0], SET2_BIG90_OMEGA_DEG_S, SET2_BIG90_PRE_MM, SET2_BIG90_POST_MM);
-  check_turn(&TURNS_SET2[1], SET2_BIG180_OMEGA_DEG_S, SET2_BIG180_PRE_MM, SET2_BIG180_POST_MM);
-  check_turn(&TURNS_SET2[2], SET2_IN45_OMEGA_DEG_S, SET2_IN45_PRE_MM, SET2_IN45_POST_MM);
-  check_turn(&TURNS_SET2[3], SET2_IN135_OMEGA_DEG_S, SET2_IN135_PRE_MM, SET2_IN135_POST_MM);
-  check_turn(&TURNS_SET2[4], SET2_OUT45_OMEGA_DEG_S, SET2_OUT45_PRE_MM, SET2_OUT45_POST_MM);
-  check_turn(&TURNS_SET2[5], SET2_OUT135_OMEGA_DEG_S, SET2_OUT135_PRE_MM, SET2_OUT135_POST_MM);
-  check_turn(&TURNS_SET2[6], SET2_V90_OMEGA_DEG_S, SET2_V90_PRE_MM, SET2_V90_POST_MM);
+  check_turn(&TURNS_SET2[0], SET2_BIG90_CALC_OMEGA_DEG_S, SET2_BIG90_CALC_PRE_MM, SET2_BIG90_CALC_POST_MM);
+  check_turn(&TURNS_SET2[1], SET2_BIG180_CALC_OMEGA_DEG_S, SET2_BIG180_CALC_PRE_MM, SET2_BIG180_CALC_POST_MM);
+  check_turn(&TURNS_SET2[2], SET2_IN45_CALC_OMEGA_DEG_S, SET2_IN45_CALC_PRE_MM, SET2_IN45_CALC_POST_MM);
+  check_turn(&TURNS_SET2[3], SET2_IN135_CALC_OMEGA_DEG_S, SET2_IN135_CALC_PRE_MM, SET2_IN135_CALC_POST_MM);
+  check_turn(&TURNS_SET2[4], SET2_OUT45_CALC_OMEGA_DEG_S, SET2_OUT45_CALC_PRE_MM, SET2_OUT45_CALC_POST_MM);
+  check_turn(&TURNS_SET2[5], SET2_OUT135_CALC_OMEGA_DEG_S, SET2_OUT135_CALC_PRE_MM, SET2_OUT135_CALC_POST_MM);
+  check_turn(&TURNS_SET2[6], SET2_V90_CALC_OMEGA_DEG_S, SET2_V90_CALC_PRE_MM, SET2_V90_CALC_POST_MM);
 
   printf("[1c] 組 3（吸引 7V で、滑り始めの 8 割まで。config/turn_params.h の SET3_…）\n");
-  check_turn(&TURNS_SET3[0], SET3_BIG90_OMEGA_DEG_S, SET3_BIG90_PRE_MM, SET3_BIG90_POST_MM);
-  check_turn(&TURNS_SET3[1], SET3_BIG180_OMEGA_DEG_S, SET3_BIG180_PRE_MM, SET3_BIG180_POST_MM);
-  check_turn(&TURNS_SET3[2], SET3_IN45_OMEGA_DEG_S, SET3_IN45_PRE_MM, SET3_IN45_POST_MM);
-  check_turn(&TURNS_SET3[3], SET3_IN135_OMEGA_DEG_S, SET3_IN135_PRE_MM, SET3_IN135_POST_MM);
-  check_turn(&TURNS_SET3[4], SET3_OUT45_OMEGA_DEG_S, SET3_OUT45_PRE_MM, SET3_OUT45_POST_MM);
-  check_turn(&TURNS_SET3[5], SET3_OUT135_OMEGA_DEG_S, SET3_OUT135_PRE_MM, SET3_OUT135_POST_MM);
-  check_turn(&TURNS_SET3[6], SET3_V90_OMEGA_DEG_S, SET3_V90_PRE_MM, SET3_V90_POST_MM);
+  check_turn(&TURNS_SET3[0], SET3_BIG90_CALC_OMEGA_DEG_S, SET3_BIG90_CALC_PRE_MM, SET3_BIG90_CALC_POST_MM);
+  check_turn(&TURNS_SET3[1], SET3_BIG180_CALC_OMEGA_DEG_S, SET3_BIG180_CALC_PRE_MM, SET3_BIG180_CALC_POST_MM);
+  check_turn(&TURNS_SET3[2], SET3_IN45_CALC_OMEGA_DEG_S, SET3_IN45_CALC_PRE_MM, SET3_IN45_CALC_POST_MM);
+  check_turn(&TURNS_SET3[3], SET3_IN135_CALC_OMEGA_DEG_S, SET3_IN135_CALC_PRE_MM, SET3_IN135_CALC_POST_MM);
+  check_turn(&TURNS_SET3[4], SET3_OUT45_CALC_OMEGA_DEG_S, SET3_OUT45_CALC_PRE_MM, SET3_OUT45_CALC_POST_MM);
+  check_turn(&TURNS_SET3[5], SET3_OUT135_CALC_OMEGA_DEG_S, SET3_OUT135_CALC_PRE_MM, SET3_OUT135_CALC_POST_MM);
+  check_turn(&TURNS_SET3[6], SET3_V90_CALC_OMEGA_DEG_S, SET3_V90_CALC_PRE_MM, SET3_V90_CALC_POST_MM);
 
   printf("[2] 遅く入ったターン（速さ k 倍、最高角速度 k 倍、角加速度 k² 倍）\n");
-  check_slow_turn(&TURNS[0], BIG90_OMEGA_DEG_S, 0.5f);
-  check_slow_turn(&TURNS[2], IN45_OMEGA_DEG_S, 0.4f);
-  check_slow_turn(&TURNS[3], IN135_OMEGA_DEG_S, 0.6f);
+  check_slow_turn(&TURNS[0], BIG90_CALC_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS[2], IN45_CALC_OMEGA_DEG_S, 0.4f);
+  check_slow_turn(&TURNS[3], IN135_CALC_OMEGA_DEG_S, 0.6f);
   /* 組 2・3 は、ゴールで止まるとき（693mm/s まで）やスタートの直後に、0.5 倍くらいまで遅く曲がる */
-  check_slow_turn(&TURNS_SET2[0], SET2_BIG90_OMEGA_DEG_S, 0.5f);
-  check_slow_turn(&TURNS_SET2[3], SET2_IN135_OMEGA_DEG_S, 0.5f);
-  check_slow_turn(&TURNS_SET3[0], SET3_BIG90_OMEGA_DEG_S, 0.5f);
-  check_slow_turn(&TURNS_SET3[4], SET3_OUT45_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET2[0], SET2_BIG90_CALC_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET2[3], SET2_IN135_CALC_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET3[0], SET3_BIG90_CALC_OMEGA_DEG_S, 0.5f);
+  check_slow_turn(&TURNS_SET3[4], SET3_OUT45_CALC_OMEGA_DEG_S, 0.5f);
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

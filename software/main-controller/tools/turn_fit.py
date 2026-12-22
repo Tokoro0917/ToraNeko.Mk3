@@ -2,7 +2,8 @@
 """
 turn_fit.py
 ターンの滑りの式の係数を、モード3 の走行ログと、定規で測った止まった位置のずれから求め、
-組 1 の 7 つのターンの「実機で足す前距離・後距離」（config/turn_params.h の *_PRE_ADJUST_MM・*_POST_ADJUST_MM）を計算する。
+組 1 の 7 つのターンの「実機で足す前距離・後距離」（計算の値 *_CALC_PRE_MM・*_CALC_POST_MM に足す分）を計算する。
+2026-12-20 から、走る値は config/turn_tuning.h に、足したあとの値で書く（計算の値 ＋ 出た足す分 を書く）。
 （2026-12-08。akiaki96 さんの Qiita の記事「スラロームの調整」のやり方に、ToraNeko の空回りの式を足したもの。MODES.md のモード3）
 
 ■ 使い方
@@ -54,6 +55,7 @@ BIG90_MIN_DISTANCE_MM = 290.0
 MIN_SPEED_FOR_SLIP_MM_S = 50.0   # これより遅いときは、この速さとして β を計算する（止まる直前に 0 で割らないため）
 
 TURN_PARAMS_PATH = Path(__file__).resolve().parent.parent / "TORANEKO.Mk3" / "App" / "config" / "turn_params.h"
+TURN_TUNING_PATH = Path(__file__).resolve().parent.parent / "TORANEKO.Mk3" / "App" / "config" / "turn_tuning.h"
 
 # 組 1 の 7 つのターン（名前、曲がる角度 [deg]）
 TURNS = [
@@ -292,9 +294,9 @@ def fit(runs, names):
 # ======================================================================
 
 def read_turn_params():
-    """config/turn_params.h の #define NAME 値 を読んで、名前 → 数の表を返す"""
+    """config/turn_params.h と config/turn_tuning.h の #define NAME 値 を読んで、名前 → 数の表を返す"""
     params = {}
-    text = TURN_PARAMS_PATH.read_text(encoding="utf-8")
+    text = TURN_PARAMS_PATH.read_text(encoding="utf-8") + "\n" + TURN_TUNING_PATH.read_text(encoding="utf-8")
     # 数のあとは、f か、空白・コメント・行の終わりだけ（1.0e4f や (1.8f + 0.5f) のような書き方を、まちがって読まないように）
     for match in re.finditer(r"^#define\s+(\w+)\s+([+-]?\d+(?:\.\d+)?)f?[ \t]*(?:/\*.*)?$", text, re.MULTILINE):
         params[match.group(1)] = float(match.group(2))
@@ -351,11 +353,11 @@ def simulate_turn(angle_deg, speed_mm_s, omega_max_deg_s, alpha_deg_s2, pre_mm, 
 
 def adjust_for_turn(params, name, angle_deg, speed_mm_s, coeffs):
     """ターン name の、前距離・後距離に足す分 (Δ前, Δ後, 左右の幅のずれ) [mm] を返す（先頭のコメントの「求め方」）"""
-    omega_max = params[name + "_OMEGA_DEG_S"]
+    omega_max = params[name + "_CALC_OMEGA_DEG_S"]
     alpha = params[name + "_ALPHA_DEG_S2"]
     design_speed = params[name + "_SPEED_MM_S"]
-    pre_mm = params[name + "_PRE_MM"]
-    post_mm = params[name + "_POST_MM"]
+    pre_mm = params[name + "_CALC_PRE_MM"]
+    post_mm = params[name + "_CALC_POST_MM"]
     # 決めた速さより遅いときは、最高角速度を k 倍、角加速度を k^2 倍にして同じ形で曲がる（ctrl/run.c の fast_turn()）
     ratio = speed_mm_s / design_speed
     omega_max = omega_max * ratio
@@ -464,7 +466,7 @@ def main():
               f"滑りの式 x {after[2 * i]:+5.1f} y {after[2 * i + 1]:+5.1f} mm")
 
     print()
-    print("■ 組 1 の前距離・後距離に足す分（config/turn_params.h の *_PRE_ADJUST_MM・*_POST_ADJUST_MM）")
+    print("■ 組 1 の前距離・後距離に、計算の値から足す分（config/turn_tuning.h には、計算の値 ＋ この分 を書く）")
     print("  （組 1 の速さと値で計算する。モード3 を TURN_TEST_TURN_SET 2・3 で走らせたログでは、組 2・3 の値にはならない）")
     params = read_turn_params()
     print("  ターン          決めた速さ   前距離に足す分  後距離に足す分   （600mm/s で曲がるとき）   今の値")
@@ -472,8 +474,9 @@ def main():
         design_speed = params[name + "_SPEED_MM_S"]
         pre_add, post_add, width_error = adjust_for_turn(params, name, angle_deg, design_speed, coeffs)
         slow_pre, slow_post, _ = adjust_for_turn(params, name, angle_deg, 600.0, coeffs)
-        now_pre = params[name + "_PRE_ADJUST_MM"]
-        now_post = params[name + "_POST_ADJUST_MM"]
+        # 今の足す分 ＝ config/turn_tuning.h の値 − 計算の値
+        now_pre = params[name + "_PRE_MM"] - params[name + "_CALC_PRE_MM"]
+        now_post = params[name + "_POST_MM"] - params[name + "_CALC_POST_MM"]
         print(f"  {TURN_NAMES_JA[name]:<12}  {design_speed:5.0f}mm/s   {pre_add:+6.1f}mm        {post_add:+6.1f}mm"
               f"        （{slow_pre:+5.1f} / {slow_post:+5.1f}）        {now_pre:+.1f} / {now_post:+.1f}")
         if name == "BIG180":

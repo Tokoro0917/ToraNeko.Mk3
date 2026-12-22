@@ -29,6 +29,13 @@ bool wall_ctrl_is_hand_front(void);
 float wall_ctrl_get_side_error(void);
 int wall_ctrl_get_side_walls_used(void);
 
+/* 横の位置を測る（最短走行で、大回り 90° の後距離を変える。ctrl/run.c）。
+ * 左・右の壁を今使えるか（壁に沿って走る補正と同じ判定）と、区画のまん中にいるときより、その壁に何 mm 近いか（+ なら近い） */
+bool wall_ctrl_can_use_left_wall(void);
+bool wall_ctrl_can_use_right_wall(void);
+float wall_ctrl_get_left_closer_mm(void);
+float wall_ctrl_get_right_closer_mm(void);
+
 /* 壁の終わりの見分け（壁の終わりでは、その壁を補正に使わない。ctrl/wall_ctrl.c の WALL_END_*）。
  * 制御を始めるときに reset、制御周期ごとに update を、走った距離 [mm] を渡して呼ぶ（ctrl/control.c） */
 void wall_ctrl_reset_end_check(float distance_mm);

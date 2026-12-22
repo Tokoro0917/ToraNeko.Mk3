@@ -27,6 +27,7 @@
 - ファームウェアのビルドは `software/main-controller/TORANEKO.Mk3/` で `cmake --preset Debug && cmake --build --preset Debug`。push 前に必ずビルドを通す（`App/` は `-Wall -Wextra` で警告なし）
 - `software/reference/` のコード（KOGUMA）は参照用。編集しない
 - 実機の出力は `software/main-controller/logs/` に残してある（ビューア `software/main-controller/tools/viewer.html` で保存したもの。形は `logs/README.md`）。値を決めるときは、まずここのデータを見る
+- 走り方（壁切れ・前壁合わせ・ずれの直し方など）の改善を考えるときは、外の資料のメモ `software/main-controller/ROBUST_RUNNING.md` も見る。ToraNeko でまだやっていない方法も書いてある
 - **モードを足したり、中身・番号・置き方を変えたりしたら、必ず同じコミットで次の 3 つを直す**（大会で使うモードなら 4 つ目も。小さな変更でも。README の「モード一覧」は、作者が実機を触るときに見る早見表なので、いちばん大事）
   - `software/main-controller/README.md` の「モード一覧」
   - `software/main-controller/MODES.md` の、そのモードの節
