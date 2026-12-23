@@ -3,6 +3,7 @@
 Mk4 のメイン基板の回路図を KiCad で描く前に、**Mk3 の回路から何が変わるか**と、**マイコンのピンの割り当て**をまとめたもの。
 決めたことのわけは [next-machine.md](./next-machine.md) の各節にある。ここでは「回路図に何を描くか」だけを書く。
 
+- 壁センサの試し基板 V1 の回路：[mk4-test-board-v1.md](./mk4-test-board-v1.md)
 - Mk3 の回路：`hardware/kicad/TORANEKO.Mk3/`（[README](../hardware/kicad/TORANEKO.Mk3/README.md)、回路図の PDF）
 - Mk3 のピン：`software/main-controller/TORANEKO.Mk3/TORANEKO.Mk3.ioc`（CubeMX）
 - 作者の方針：**余計な回路は作らない**（2026-12-11）
