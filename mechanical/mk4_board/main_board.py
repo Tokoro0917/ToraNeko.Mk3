@@ -129,14 +129,17 @@ WALL_RECEIVERS = [
     (5.5, -20.5, 70.0, "右向きの受光（右の壁）"),
     (21.3, -20.5, -70.0, "左向きの受光（左の壁）"),
 ]
-RECEIVER_HALF_ANGLE_DEG = 20.0   # HST9-B400 の見る範囲（感度が半分になる角度）
+RECEIVER_HALF_ANGLE_DEG = 20.0   # HST9-B400 の見る範囲（感度が半分になる角度）。前の 2 つ
+PD_HALF_ANGLE_DEG = 35.0         # VEMD2023SLX01 の見る範囲。横の 2 つ（2026-12-23 に作者が決めた：「横2つだけPD」）
 RECEIVERS_ON_BOTTOM = True       # 受光を基板の裏（下の面）に付ける。上からの照明の光を、基板がさえぎる
                                  # （2026-12-11 に作者が考えた：「フォトダイオードは裏面にすれば，照明光が入らなくなる」）
 
 # 横向きの部品の大きさ（データシートの図から）。本体の箱の前に、レンズが出っ張っている。
 #   幅（光軸に直角）、本体の奥行き、レンズの幅、レンズの出っ張り、高さ、レンズの中心の基板からの高さ
 LED_SIZE = (3.1, 1.2, 1.6, 1.55, 1.2, 0.6)          # SFH 4045N（全体の奥行き 2.75mm）
-RECEIVER_SIZE = (3.2, 1.0, 1.62, 1.55, 1.6, 0.8)    # HST9-B400（全体の奥行き 2.55mm）
+RECEIVER_SIZE = (3.2, 1.0, 1.62, 1.55, 1.6, 0.8)    # HST9-B400（全体の奥行き 2.55mm）。前の 2 つの受光
+PD_SIZE = (2.3, 1.6, 1.8, 0.85, 2.3, 1.15)          # VEMD2023SLX01（全体の奥行き 2.55mm。足を入れた幅は 3.8mm）。横の 2 つの受光
+                                                    # フォトダイオード。光が細い OPV322 の値を、オペアンプで大きくする（docs/next-machine.md）
 
 # ToF（VL53L4CD）：小さな基板を、前のえぐりの奥（中心線の上）に立てて、前へ向ける（docs/next-machine.md の 4 つ目）。
 # 小さな基板は、メイン基板の裏から下へつり下げる（2026-12-11 に作者が決めた：「レーザセンサは裏側」）
@@ -345,6 +348,20 @@ def is_side_sensor(index):
     return index >= len(WALL_SENSORS) - SIDE_SENSOR_COUNT
 
 
+def receiver_size(index):
+    """WALL_RECEIVERS の index 番目の受光の大きさ。横の 2 つはフォトダイオード、前の 2 つはフォトトランジスタ。"""
+    if is_side_sensor(index):
+        return PD_SIZE
+    return RECEIVER_SIZE
+
+
+def receiver_part_name(index):
+    """WALL_RECEIVERS の index 番目の受光の部品の名前。"""
+    if is_side_sensor(index):
+        return "VEMD2023SLX01"
+    return "HST9-B400"
+
+
 def emitter_half_angle(index):
     """WALL_SENSORS の index 番目の発光の、光の広がりの半分の角度。"""
     if is_side_sensor(index):
@@ -390,10 +407,12 @@ def sensor_parts():
             shape = side_looker(x, y, angle_deg, LED_SIZE, False)
             beam = light_cone(x, y, lens_height(LED_SIZE, False), angle_deg, LED_HALF_ANGLE_DEG)
             parts.append((f"LED {name}", shape, beam))
-    for x, y, angle_deg, name in WALL_RECEIVERS:
-        shape = side_looker(x, y, angle_deg, RECEIVER_SIZE, RECEIVERS_ON_BOTTOM)
-        beam = light_cone(x, y, lens_height(RECEIVER_SIZE, RECEIVERS_ON_BOTTOM), angle_deg, LED_HALF_ANGLE_DEG)
-        parts.append((name, shape, beam))
+    for index in range(len(WALL_RECEIVERS)):
+        x, y, angle_deg, name = WALL_RECEIVERS[index]
+        size = receiver_size(index)
+        shape = side_looker(x, y, angle_deg, size, RECEIVERS_ON_BOTTOM)
+        beam = light_cone(x, y, lens_height(size, RECEIVERS_ON_BOTTOM), angle_deg, LED_HALF_ANGLE_DEG)
+        parts.append((f"{name}（{receiver_part_name(index)}）", shape, beam))
     tof_front_y = TOF_BOARD_FRONT_Y - TOF_CHIP[2]
     beam = light_cone(CENTER_X, tof_front_y, TOF_CENTER_Z, 0.0, TOF_HALF_ANGLE_DEG)
     parts.append(("ToF", tof_shape(), beam))
@@ -530,7 +549,7 @@ def draw_preview(shape):
     note = ("緑：メイン基板　薄い黒：下フレーム　白：穴　赤：タイヤ　金：43T　緑の点線：モーターマウント\n"
             "黄の破線：電池（基板の上）　桃：エンコーダの基板（裏に立てる）　灰の丸：ファンのモーター　橙：ファンの台の輪\n"
             "×と線：壁センサの発光と光（実線が光軸、点線が明るさ半分の広がり。40mm 先まで）\n"
-            "　前の 2 つは LED（±9°）、横の 2 つは OPV322（±3°）　青の点と破線：受光（HST9-B400。基板の裏）と、その向き\n"
+            "　前の 2 つは LED（±9°）、横の 2 つは OPV322（±3°）　青の点と破線：受光（基板の裏。前の 2 つは HST9-B400、横の 2 つは VEMD2023SLX01）と、その向き\n"
             "桃の形：LED・OPV 基板（基板の上）　白い点線の形：受光・ToF（基板の裏）")
     fig.text(0.5, 0.01, note, ha="center", fontsize=7)
     fig.tight_layout(rect=(0, 0.09, 1, 1))

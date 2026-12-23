@@ -158,7 +158,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
           <li>吸引の回路（MP8859）の置き場所はまだ</li>
           <li>スカートは、フィルムを下フレームに直接貼る（車高 1.5mm では Mk3 の硬い枠が入らない）。形はまだなので描いていない</li>
           <li>ねじ・線・前後のスライダは描いていない</li>
-          <li>横の壁を見る 2 つの発光は OPV322（レーザー、光の広がり 6°）。OPV 基板に差して、メイン基板の上に立てる。前の 2 つは SFH 4045N のまま</li>
+          <li>横の壁を見る 2 つの発光は OPV322（レーザー、光の広がり 6°）。OPV 基板に差して、メイン基板の上に立てる。前の 2 つは SFH 4045N のまま。横の 2 つの受光はフォトダイオード VEMD2023SLX01（値をオペアンプで大きくする）、前の 2 つは HST9-B400</li>
           <li>重さ：CAD と仮の値の合計 25.58g（<code>mechanical/mk4_assembly/README.md</code>）</li>
         </ul>
       </div>
@@ -334,7 +334,8 @@ function cadMesh(part, unit) {
 // 壁センサ：前の壁を見る 2 つの発光は LED SFH 4045N（横向き、メイン基板の上の面）。
 // 横の壁を見る 2 つの発光は OPV322（レンズ付きのレーザー。ピル形）。OPV322 だけを載せた小さな基板（OPV 基板）を、
 // メイン基板の上の面に直角に立て、その穴に差す（2026-12-23 に作者が決めた。壁切れをくっきり見るため）。
-// 受光は 4 つとも HST9-B400（横向き、メイン基板の裏）。
+// 受光は横向きで、メイン基板の裏。前の 2 つは HST9-B400（フォトトランジスタ）、横の 2 つは VEMD2023SLX01
+// （フォトダイオード。オペアンプで値を大きくする。2026-12-23 に作者が決めた：「横2つだけPD」）。
 // 位置は CAD（mechanical/mk4_board/main_board.py の WALL_SENSORS・WALL_RECEIVERS）と同じ。x, y はレンズの先の点。
 // 受光は LED の真裏（基板の裏の同じ所）に置く（2026-12-11 に作者が決めた）
 // 向きは「前から外へ何度か」（0° がまっすぐ前、＋で外側、－で内側＝反対の壁のほうへ交差）。右の「壁センサの向き」で変えられる
@@ -355,7 +356,13 @@ function dxfDeg(s) { return s.side === 'L' ? 270 - s.theta : 270 + s.theta; }
 const beamGroup = new THREE.Group();     // 光は迷路と同じ座標で描く（壁で止めるため）
 scene.add(beamGroup);
 const LED_BOX = [3.1, 1.2, 2.75];        // LED の幅・高さ・奥行き（レンズの出っ張りを含む）
-const PD_BOX = [3.2, 1.6, 2.55];         // 受光の幅・高さ・奥行き
+const PD_BOX = [3.2, 1.6, 2.55];         // 前の 2 つの受光（HST9-B400）の幅・高さ・奥行き
+const VEMD_BOX = [2.3, 2.3, 2.55];       // 横の 2 つの受光（VEMD2023SLX01）の幅・高さ・奥行き
+// 受光の箱の大きさ（横の 2 つはフォトダイオード）
+function receiverBox(s) {
+  if (s.opv) { return VEMD_BOX; }
+  return PD_BOX;
+}
 // OPV322 と OPV 基板（CAD の main_board.py の OPV_* と同じ値）。光の向きに沿って、レンズの先から順に：
 // レンズ 0.94mm → つば 0.25mm → OPV 基板（厚さ 1.6mm）→ 本体のうしろの端が 0.66mm 出る（レンズの先から本体の端まで 3.45mm）
 const OPV = { bodyR: 0.785, length: 3.45, flangeR: 1.17, flangeT: 0.25, lensL: 0.94, board: [3.6, 3.6, 1.6], axisAbove: 1.8, halfDeg: 3 };
@@ -383,8 +390,11 @@ function opvAxisZ() { return MAIN_Z[1] + OPV.axisAbove; }
       s.emitter = new THREE.Mesh(new THREE.BoxGeometry(LED_BOX[0], LED_BOX[1], LED_BOX[2]), led);
       add('sensor', s.emitter, s.name + 'の LED（SFH 4045N）', '横向きの LED。メイン基板の上の面に付け、レンズの先を基板の縁に合わせる。向きは「壁センサの向き」で変えられる');
     }
-    s.receiver = new THREE.Mesh(new THREE.BoxGeometry(PD_BOX[0], PD_BOX[1], PD_BOX[2]), pd);
-    add('sensor', s.receiver, s.name + 'の受光（HST9-B400）', '横向きの受光。LED の真裏（メイン基板の裏）に付ける。上からの照明の光と、LED から直接来る光を基板がさえぎる。レンズの先を基板の縁に合わせる');
+    const box = receiverBox(s);
+    let receiverName = 'HST9-B400。フォトトランジスタ';
+    if (s.opv) { receiverName = 'VEMD2023SLX01。フォトダイオード。値はオペアンプで大きくする'; }
+    s.receiver = new THREE.Mesh(new THREE.BoxGeometry(box[0], box[1], box[2]), pd);
+    add('sensor', s.receiver, s.name + 'の受光（' + receiverName + '）', '横向きの受光。LED の真裏（メイン基板の裏）に付ける。上からの照明の光と、LED から直接来る光を基板がさえぎる。レンズの先を基板の縁に合わせる');
     s.cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.22, depthWrite: false }));
     s.dot = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff6a3d }));
     beamGroup.add(s.cone, s.dot);
@@ -410,7 +420,8 @@ function placeSensors() {
       s.emitter.position.set(wx(s.x - dx * LED_BOX[2] / 2), MAIN_Z[1] + LED_BOX[1] / 2, wz(s.y - dy * LED_BOX[2] / 2));
       s.emitter.rotation.y = a + Math.PI / 2;
     }
-    s.receiver.position.set(wx(s.x - dx * PD_BOX[2] / 2), MAIN_Z[0] - PD_BOX[1] / 2, wz(s.y - dy * PD_BOX[2] / 2));
+    const box = receiverBox(s);
+    s.receiver.position.set(wx(s.x - dx * box[2] / 2), MAIN_Z[0] - box[1] / 2, wz(s.y - dy * box[2] / 2));
     s.receiver.rotation.y = a + Math.PI / 2;
   }
 }
