@@ -8,6 +8,7 @@ Mk4 の 3 段の機体（`docs/next-machine.md` の 3 つ目）の、いちば�
 | ファイル | 内容 |
 |---|---|
 | `main_board.py` | 生成スクリプト（CadQuery ＋ shapely）。寸法はファイル先頭のパラメータで変える。下フレームの外形とねじの位置は `../mk4_frame/lower_frame.py` から読む |
+| `edge_sharpness.py` | 横の壁センサで、壁切れがどれくらいくっきり見えるか（値が 90% → 10% に下がるまでに走る距離・柱の山の高さ）を、LED と受光の広がり・壁までの距離・向きから見積もる。`python edge_sharpness.py` で表が出る（結果は `docs/next-machine.md` の「壁切れがくっきり見えない」） |
 | `main_board.dxf` | 上から見た外形と穴の線。**KiCad の Edge.Cuts に読みこむ**。角とえぐりは本当の円弧 |
 | `main_board.step` | 3D（床から 11.44〜12.24 の高さに置いてある）。Fusion 360 で、下フレーム・足回り・ファンと重ねて見る |
 | `preview.png` | 上から見た確認図（上の図） |
