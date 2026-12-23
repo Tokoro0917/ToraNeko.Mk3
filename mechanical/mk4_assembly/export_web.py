@@ -11,7 +11,7 @@
   数の並びを base64（文字だけでバイナリを書く方法）にしてページに入れる。
   面ごとに三角形を分けるので、ページでは、面のなかは滑らかに、面と面の境目は角が立って見える。
 
-  壁センサ（LED・受光）はページの中で、向きを変えられる形として作っているので、ここでは入れない。
+  壁センサ（発光・受光・OPV 基板）はページの中で、向きを変えられる形として作っているので、ここでは入れない。
 """
 import base64
 import json
@@ -25,7 +25,7 @@ HTML = OUT.parent.parent / "docs" / "mk4" / "mk4_concept.html"
 
 TOLERANCE_MM = 0.02        # 三角形と本当の面のずれの最大（小さいほどきれいだが、ページが重くなる）
 ANGLE_TOLERANCE_RAD = 0.25 # 曲がった面を分けるときの、となりの三角形の向きの差の最大
-SKIP_NAMES = ["壁センサ（LED 4・受光 4）"]   # ページの中で作る部品
+SKIP_NAMES = ["壁センサ（発光 4・受光 4・OPV 基板 2）"]   # ページの中で作る部品
 
 BEGIN_TAG = '<script id="mesh-data" type="application/json">'
 END_TAG = "</script>"

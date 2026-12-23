@@ -158,7 +158,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
           <li>吸引の回路（MP8859）の置き場所はまだ</li>
           <li>スカートは、フィルムを下フレームに直接貼る（車高 1.5mm では Mk3 の硬い枠が入らない）。形はまだなので描いていない</li>
           <li>ねじ・線・前後のスライダは描いていない</li>
-          <li>重さ：CAD と仮の値の合計 25.43g（<code>mechanical/mk4_assembly/README.md</code>）</li>
+          <li>横の壁を見る 2 つの発光は OPV322（レーザー、光の広がり 6°）。OPV 基板に差して、メイン基板の上に立てる。前の 2 つは SFH 4045N のまま</li>
+          <li>重さ：CAD と仮の値の合計 25.58g（<code>mechanical/mk4_assembly/README.md</code>）</li>
         </ul>
       </div>
     </aside>
@@ -330,7 +331,10 @@ function cadMesh(part, unit) {
   }
 }
 
-// 壁センサ：LED SFH 4045N（横向き、メイン基板の上の面）と、受光 HST9-B400（横向き、メイン基板の裏）。
+// 壁センサ：前の壁を見る 2 つの発光は LED SFH 4045N（横向き、メイン基板の上の面）。
+// 横の壁を見る 2 つの発光は OPV322（レンズ付きのレーザー。ピル形）。OPV322 だけを載せた小さな基板（OPV 基板）を、
+// メイン基板の上の面に直角に立て、その穴に差す（2026-12-23 に作者が決めた。壁切れをくっきり見るため）。
+// 受光は 4 つとも HST9-B400（横向き、メイン基板の裏）。
 // 位置は CAD（mechanical/mk4_board/main_board.py の WALL_SENSORS・WALL_RECEIVERS）と同じ。x, y はレンズの先の点。
 // 受光は LED の真裏（基板の裏の同じ所）に置く（2026-12-11 に作者が決めた）
 // 向きは「前から外へ何度か」（0° がまっすぐ前、＋で外側、－で内側＝反対の壁のほうへ交差）。右の「壁センサの向き」で変えられる
@@ -338,8 +342,8 @@ function cadMesh(part, unit) {
 const SENSORS = [
   { id: 'lf', name: '左の縁（前の壁を見る）',  x: -3.6, y: -10.9, side: 'L', theta: 10 },
   { id: 'rf', name: '右の縁（前の壁を見る）',  x: 30.4, y: -10.9, side: 'R', theta: 10 },
-  { id: 'ls', name: '左の角（右の壁を見る）',  x: 5.5,  y: -20.5, side: 'L', theta: -70 },
-  { id: 'rs', name: '右の角（左の壁を見る）',  x: 21.3, y: -20.5, side: 'R', theta: -70 },
+  { id: 'ls', name: '左の角（右の壁を見る）',  x: 5.5,  y: -20.5, side: 'L', theta: -70, opv: true },
+  { id: 'rs', name: '右の角（左の壁を見る）',  x: 21.3, y: -20.5, side: 'R', theta: -70, opv: true },
 ];
 const PRESETS = {
   cad:   { lf: 10, rf: 10, ls: -70, rs: -70 },   // CAD の向き（Mk3 と同じ並び）
@@ -352,15 +356,33 @@ const beamGroup = new THREE.Group();     // 光は迷路と同じ座標で描く
 scene.add(beamGroup);
 const LED_BOX = [3.1, 1.2, 2.75];        // LED の幅・高さ・奥行き（レンズの出っ張りを含む）
 const PD_BOX = [3.2, 1.6, 2.55];         // 受光の幅・高さ・奥行き
+// OPV322 と OPV 基板（CAD の main_board.py の OPV_* と同じ値）。光の向きに沿って、レンズの先から順に：
+// レンズ 0.94mm → つば 0.25mm → OPV 基板（厚さ 1.6mm）→ 本体のうしろの端が 0.66mm 出る（レンズの先から本体の端まで 3.45mm）
+const OPV = { bodyR: 0.785, length: 3.45, flangeR: 1.17, flangeT: 0.25, lensL: 0.94, board: [3.6, 3.6, 1.6], axisAbove: 1.8, halfDeg: 3 };
+function opvAxisZ() { return MAIN_Z[1] + OPV.axisAbove; }
 {
   const led = mat(0x9fb0c8, { roughness: 0.2 });   // 基板が白なので、LED は青っぽい灰色で描く
   const pd = mat(0x111111, { roughness: 0.4 });
   const coneGeo = new THREE.ConeGeometry(1, 1, 24, 1, true);
   coneGeo.translate(0, -0.5, 0);
   coneGeo.rotateX(-Math.PI / 2);         // 先を原点に、+Z へ広がる（lookAt で向ける）
+  const opvMetal = mat(0xc9a86a, { metalness: 0.6, roughness: 0.35 });   // OPV322 は金色の金属のピル形
+  const opvBoardMat = mat(0xf4f4f0, { roughness: 0.6 });                   // OPV 基板（白）
+  // 円柱は、はじめ縦（Y）向きなので、横（Z）向きに寝かせる。箱と同じ回し方で、光の向きにそろう
+  const pillGeo = new THREE.CylinderGeometry(OPV.bodyR, OPV.bodyR, OPV.length, 20).rotateX(Math.PI / 2);
+  const flangeGeo = new THREE.CylinderGeometry(OPV.flangeR, OPV.flangeR, OPV.flangeT, 20).rotateX(Math.PI / 2);
   for (const s of SENSORS) {
-    s.emitter = new THREE.Mesh(new THREE.BoxGeometry(LED_BOX[0], LED_BOX[1], LED_BOX[2]), led);
-    add('sensor', s.emitter, s.name + 'の LED（SFH 4045N）', '横向きの LED。メイン基板の上の面に付け、レンズの先を基板の縁に合わせる。向きは「壁センサの向き」で変えられる');
+    if (s.opv) {
+      s.emitter = new THREE.Mesh(pillGeo, opvMetal);
+      add('sensor', s.emitter, s.name + 'の OPV322', 'レンズ付きのレーザー（ピル形、φ1.57・長さ約 3.45mm、光の広がり 6°）。OPV 基板の穴に差し、つばを OPV 基板の前の面に当てる。光は円柱の軸の向きに出る');
+      s.flange = new THREE.Mesh(flangeGeo, opvMetal);
+      add('sensor', s.flange, s.name + 'の OPV322 のつば', 'つば（耳を入れて φ2.34）。OPV 基板の前の面に当たり、ここで OPV322 の向きが決まる。アノードの耳を前の面のパッドにはんだ付けする');
+      s.opvBoard = new THREE.Mesh(new THREE.BoxGeometry(OPV.board[0], OPV.board[1], OPV.board[2]), opvBoardMat);
+      add('sensor', s.opvBoard, s.name + 'の OPV 基板', 'OPV322 だけを載せた小さな基板（3.6 × 3.6 × 1.6mm）。メイン基板の上の面に直角に立て、エンコーダの基板と同じく下の縁をはんだ付けする。光の向き（前へ 20°）は、この基板の向きで決まる');
+    } else {
+      s.emitter = new THREE.Mesh(new THREE.BoxGeometry(LED_BOX[0], LED_BOX[1], LED_BOX[2]), led);
+      add('sensor', s.emitter, s.name + 'の LED（SFH 4045N）', '横向きの LED。メイン基板の上の面に付け、レンズの先を基板の縁に合わせる。向きは「壁センサの向き」で変えられる');
+    }
     s.receiver = new THREE.Mesh(new THREE.BoxGeometry(PD_BOX[0], PD_BOX[1], PD_BOX[2]), pd);
     add('sensor', s.receiver, s.name + 'の受光（HST9-B400）', '横向きの受光。LED の真裏（メイン基板の裏）に付ける。上からの照明の光と、LED から直接来る光を基板がさえぎる。レンズの先を基板の縁に合わせる');
     s.cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xff6a3d, transparent: true, opacity: 0.22, depthWrite: false }));
@@ -373,8 +395,21 @@ function placeSensors() {
   for (const s of SENSORS) {
     const a = dxfDeg(s) * Math.PI / 180;
     const dx = Math.cos(a), dy = Math.sin(a);   // 上から見た光の向き（CAD の x, y）
-    s.emitter.position.set(wx(s.x - dx * LED_BOX[2] / 2), MAIN_Z[1] + LED_BOX[1] / 2, wz(s.y - dy * LED_BOX[2] / 2));
-    s.emitter.rotation.y = a + Math.PI / 2;
+    if (s.opv) {
+      // レンズの先から、光の向きの反対へ back mm 下げた所に置く
+      const back1 = OPV.length / 2;
+      s.emitter.position.set(wx(s.x - dx * back1), opvAxisZ(), wz(s.y - dy * back1));
+      const back2 = OPV.lensL + OPV.flangeT / 2;
+      s.flange.position.set(wx(s.x - dx * back2), opvAxisZ(), wz(s.y - dy * back2));
+      const back3 = OPV.lensL + OPV.flangeT + OPV.board[2] / 2;
+      s.opvBoard.position.set(wx(s.x - dx * back3), MAIN_Z[1] + OPV.board[1] / 2, wz(s.y - dy * back3));
+      s.emitter.rotation.y = a + Math.PI / 2;
+      s.flange.rotation.y = a + Math.PI / 2;
+      s.opvBoard.rotation.y = a + Math.PI / 2;
+    } else {
+      s.emitter.position.set(wx(s.x - dx * LED_BOX[2] / 2), MAIN_Z[1] + LED_BOX[1] / 2, wz(s.y - dy * LED_BOX[2] / 2));
+      s.emitter.rotation.y = a + Math.PI / 2;
+    }
     s.receiver.position.set(wx(s.x - dx * PD_BOX[2] / 2), MAIN_Z[0] - PD_BOX[1] / 2, wz(s.y - dy * PD_BOX[2] / 2));
     s.receiver.rotation.y = a + Math.PI / 2;
   }
@@ -382,7 +417,9 @@ function placeSensors() {
 placeSensors();
 // 光が出る点（レンズの先）。光の計算に使う
 function emitterTip(s, out) {
-  return out.set(wx(s.x), MAIN_Z[1] + 0.6, wz(s.y)).applyMatrix4(robot.matrixWorld);
+  let z = MAIN_Z[1] + 0.6;          // SFH 4045N：基板の上の面から 0.6mm
+  if (s.opv) { z = opvAxisZ(); }    // OPV322：光軸の高さ
+  return out.set(wx(s.x), z, wz(s.y)).applyMatrix4(robot.matrixWorld);
 }
 
 // 前だけ見る ToF 距離センサ VL53L4CD。形は CAD（上の「ToF の基板」）。メイン基板の裏からつり下げる。
@@ -491,7 +528,9 @@ function updateBeams() {
     const hit = beamRay.intersectObjects(targets, false)[0];
     const len = hit ? hit.distance : MAX_BEAM;
     const end = hit ? hit.point.clone() : tmpP.clone().addScaledVector(tmpD, MAX_BEAM);
-    const rad = Math.tan(9 * Math.PI / 180) * len;        // SFH 4045N の半分の角度 9°
+    let halfDeg = 9;                                      // SFH 4045N の半分の角度 9°
+    if (s.opv) { halfDeg = OPV.halfDeg; }                 // OPV322 は 3°
+    const rad = Math.tan(halfDeg * Math.PI / 180) * len;
     s.cone.position.copy(tmpP); s.cone.scale.set(rad, rad, len); s.cone.lookAt(end);
     s.dot.position.copy(end); s.dot.visible = !!hit;
     // 当たった所が、車軸（機体の原点）より何 mm 前か

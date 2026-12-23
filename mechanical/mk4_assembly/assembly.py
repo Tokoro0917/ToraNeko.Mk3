@@ -63,7 +63,8 @@ BATTERY_G = 2.8          # 電池 1 本（ヤシの木 100mAh、12 × 25 × 6mm�
 ENCODER_BOARD_G = 0.2    # エンコーダの基板 1 枚（AS5047P・コンデンサ・線を含む）
 BOARD_PARTS_G = 1.9      # メイン基板に載せる部品（マイコン・ジャイロ・モーターのドライバ・ファンの昇圧・
                          # コネクタ・はんだ）。壁センサは下の SENSORS_G に分けた
-SENSORS_G = 0.1          # 壁センサ 8 個。LED（SFH 4045N）はデータシートで 1 個 14mg、受光（HST9-B400）は載っていないので同じくらいとした
+SENSORS_G = 0.25         # 壁センサ 8 個と OPV 基板 2 枚。LED（SFH 4045N）はデータシートで 1 個 14mg、受光（HST9-B400）は載っていないので同じくらいとした。
+                         # OPV322 は重さが載っていないので 1 個 30mg（金属のピル形）と仮に置いた。OPV 基板は 3.6 × 3.6 × 1.6mm で 1 枚 約 0.04g
 TOF_G = 0.3              # ToF（VL53L4CD）の小さな基板と線
 SCREW_G = 0.07           # M1.4 × 3 のねじ 1 本（鉄。体積 約 9.5mm³ × 7.8）
 SCREW_COUNT = 9          # モーターマウント 8（下から 4・上から 4）＋ ファンの台の耳 1（左右の耳は 2026-12-11 にやめた）
@@ -220,7 +221,7 @@ def parts_without_shape():
 
 
 def sensor_parts():
-    """壁センサ（LED 4・受光 4）と ToF。位置と形は ../mk4_board/main_board.py で決めている。
+    """壁センサ（発光 4・受光 4・OPV 基板 2）と ToF。位置と形は ../mk4_board/main_board.py で決めている。
     壁センサの 8 個は、表が長くならないように、1 つの部品にまとめる"""
     wall_sensors = None
     tof = None
@@ -233,7 +234,7 @@ def sensor_parts():
         else:
             wall_sensors = wall_sensors.union(shape)
     parts = []
-    parts.append(fixed_part("壁センサ（LED 4・受光 4）", "センサ", wall_sensors, SENSORS_G, "データシート・仮"))
+    parts.append(fixed_part("壁センサ（発光 4・受光 4・OPV 基板 2）", "センサ", wall_sensors, SENSORS_G, "データシート・仮"))
     parts.append(fixed_part("ToF の基板", "センサ", tof, TOF_G, "仮（小さな基板と線）"))
     return parts
 
@@ -371,7 +372,7 @@ def check_overlaps(parts):
 
 def check_beams(parts):
     """壁センサと ToF の光（見る範囲）の円すいが、ほかの部品に当たらないかを出す。
-    円すいは ../mk4_board/main_board.py の sensor_parts() で作る（長さ 40mm、LED の明るさ半分の広がり ±9°）"""
+    円すいは ../mk4_board/main_board.py の sensor_parts() で作る（長さ 40mm、明るさ半分の広がり。LED は ±9°、OPV322 は ±3°）"""
     print("光の通り道の確かめ（光の円すいと重なった体積。なければよい）")
     sensors = main_board.sensor_parts()
     found = 0
