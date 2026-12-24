@@ -12,6 +12,7 @@ hardware/
 │   ├── TORANEKO.Mk3/
 │   ├── motor-driver-board/
 │   └── sensor-board/
+├── mk4/           # Mk4 の回路の確かめ（check_pins.py：マイコンのピンの割り当てを ST のデータで確かめる）
 └── datasheets/    # 使用部品のデータシートPDF（型番横断で一元管理）
 ```
 

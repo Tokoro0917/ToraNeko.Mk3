@@ -7,6 +7,8 @@ KOGUMA（クラシックサイズ機）とは別系譜の機体です。前身�
 ロボットの詳細な概要・仕様は [docs/overview.md](./docs/overview.md) を参照してください。
 機体で選べるモードの一覧は [software/main-controller/README.md の「モード一覧」](software/main-controller/README.md#モード一覧今のファームウェアで選べるもの) にあります。
 
+次の機体（Mk4）の設計は [ToraNeko.Mk4](https://github.com/Tokoro0917/ToraNeko.Mk4) で進めている（2026-12-24 に、このリポジトリから移した）。
+
 ## ディレクトリ構成
 
 ```
