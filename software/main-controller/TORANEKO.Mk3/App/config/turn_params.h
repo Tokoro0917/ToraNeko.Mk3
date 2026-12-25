@@ -151,6 +151,13 @@
  * 短くするほど、最高角速度が下がって大きく回る（旋回半径が大きくなる。いちばん大きく回れるのは 0.5mm）。
  * 2026-11-04 に一度 0.5mm（最高角速度 511.2deg/s）にしたが、作者が 3mm（562.1deg/s）に戻し、前距離・後距離に足す分で合わせた */
 #define OUT45_STRAIGHT_MIN_MM 3.0f
+/* 大回り 90°・斜め入り 45° の、前距離・後距離の短いほうの長さ [mm]（ほかのターンは 3mm。test/test_turn.c の TURN_MARGIN_MM）。
+ * 2026-12-25：前距離を、横の目印（壁の終わり・柱）が曲がり始めより前に見つかる長さにするため、3mm から延ばした
+ * （config/turn_tuning.h の TURN_PRE_MIN_MM〈6.5mm〉。TURN_PRE_PLAN.md）。走る前距離は「計算の値 ＋ 実機で足した分」なので、
+ * 実機で足した分（大回り 90° は +1.8〜+2.8、斜め入り 45° は −0.3〜0）を入れても 6.5mm 以上になるように、
+ * 大回り 90° は 5mm、斜め入り 45° は 7mm で計算する。大きいほど最高角速度が上がり、小さく回る */
+#define BIG90_STRAIGHT_MIN_MM 5.0f
+#define IN45_STRAIGHT_MIN_MM  7.0f
 /* 斜め入り 45°：2026-11-04 に作者が実機で合わせた（前距離 +5.5mm、後距離 +2.0mm）。2026-12-08 に合わせ直したので、今の値は config/turn_tuning.h */
 /* ここにあった「実機で足す分」（計算の値に足していた分）は、2026-12-20 に、足したあとの値にして config/turn_tuning.h に移した。
  * そのときの足す分 [mm]：
@@ -194,21 +201,23 @@
  *   V90 前距離 1.9・後距離 1.5 */
 
 /* 計算で出した最高角速度・前距離・後距離（test_turn --calc の出力。参考の値で、走るときには使わない。走る値は config/turn_tuning.h） */
-/* 前距離・後距離の短いほう 3.0mm で計算（test/test_turn.c --calc） */
-/* 大回り 90°（800mm/s、角加速度 25600deg/s²。横向きの加速度はいちばん大きいとき 8199mm/s²） */
-#define BIG90_CALC_OMEGA_DEG_S 587.2f
-#define BIG90_CALC_PRE_MM 3.0f
-#define BIG90_CALC_POST_MM 3.2f
+/* 前距離・後距離の短いほう 3.0mm で計算（大回り 90°・斜め入り 45° は *_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
+/* 大回り 90°（800mm/s、角加速度 25600deg/s²。横向きの加速度はいちばん大きいとき 8447mm/s²）。
+ * 前距離・後距離の短いほう BIG90_STRAIGHT_MIN_MM（5mm）で計算（2026-12-25 に 3mm の 587.2 → 605.0） */
+#define BIG90_CALC_OMEGA_DEG_S 605.0f
+#define BIG90_CALC_PRE_MM 5.0f
+#define BIG90_CALC_POST_MM 5.3f
 /* 大回り 180°（600mm/s、角加速度 14400deg/s²。横向きの加速度はいちばん大きいとき 7893mm/s²）。
  * 幅 93mm（90 + BIG180_WIDTH_ADJUST_MM）で計算（2026-11-04 に 781.0 → 712.4〈幅 98mm〉、
  * 2026-12-15 に 712.4 → 753.7〈幅 93mm〉。BIG180_WIDTH_ADJUST_MM のコメント） */
 #define BIG180_CALC_OMEGA_DEG_S 753.7f
 #define BIG180_CALC_PRE_MM 3.0f
 #define BIG180_CALC_POST_MM 3.0f
-/* 斜め入り 45°（800mm/s、角加速度 25600deg/s²。横向きの加速度はいちばん大きいとき 7915mm/s²） */
-#define IN45_CALC_OMEGA_DEG_S 566.9f
-#define IN45_CALC_PRE_MM 3.0f
-#define IN45_CALC_POST_MM 21.6f
+/* 斜め入り 45°（800mm/s、角加速度 25600deg/s²。横向きの加速度はいちばん大きいとき 9626mm/s²）。
+ * 前距離・後距離の短いほう IN45_STRAIGHT_MIN_MM（7mm）で計算（2026-12-25 に 3mm の 566.9 → 689.4） */
+#define IN45_CALC_OMEGA_DEG_S 689.4f
+#define IN45_CALC_PRE_MM 7.0f
+#define IN45_CALC_POST_MM 25.8f
 /* 斜め入り 135°（600mm/s、角加速度 14400deg/s²。横向きの加速度はいちばん大きいとき 8168mm/s²） */
 #define IN135_CALC_OMEGA_DEG_S 780.0f
 #define IN135_CALC_PRE_MM 10.4f
@@ -276,23 +285,27 @@
  *   SET2_V90 前距離 2.3・後距離 2.7 */
 #define SET2_BIG180_WIDTH_ADJUST_MM 5.0f  /* 大回り 180° の幅に足す分（組 1 の 3mm に、速くなって狭くなる分 2mm を足した。上のコメント） */
 #define SET2_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
+#define SET2_BIG90_STRAIGHT_MIN_MM  BIG90_STRAIGHT_MIN_MM   /* 大回り 90° の前距離・後距離の短いほう（組 1 と同じ） */
+#define SET2_IN45_STRAIGHT_MIN_MM   IN45_STRAIGHT_MIN_MM    /* 斜め入り 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 計算で出した最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行。参考の値。走る値は config/turn_tuning.h） */
-/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
-/* 大回り 90°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16898mm/s²） */
-#define SET2_BIG90_CALC_OMEGA_DEG_S 841.9f
-#define SET2_BIG90_CALC_PRE_MM 3.0f
-#define SET2_BIG90_CALC_POST_MM 3.4f
+/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45°・大回り 90°・斜め入り 45° は *_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
+/* 大回り 90°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 17407mm/s²）。
+ * 前距離・後距離の短いほう SET2_BIG90_STRAIGHT_MIN_MM（5mm）で計算（2026-12-25 に 3mm の 841.9 → 867.3） */
+#define SET2_BIG90_CALC_OMEGA_DEG_S 867.3f
+#define SET2_BIG90_CALC_PRE_MM 5.0f
+#define SET2_BIG90_CALC_POST_MM 5.2f
 /* 大回り 180°（900mm/s、角加速度 32400deg/s²。横向きの加速度はいちばん大きいとき 17352mm/s²）。
  * 2026-12-15 に幅 98mm の 1068.5 から、幅 95mm（90 + SET2_BIG180_WIDTH_ADJUST_MM）の 1104.7 にした
  * （tools/turn_shape.py の solve_shape で 1105.1。98mm では 1068.9 で --calc より 0.4 大きいので、0.4 引いた） */
 #define SET2_BIG180_CALC_OMEGA_DEG_S 1104.7f
 #define SET2_BIG180_CALC_PRE_MM 3.0f
 #define SET2_BIG180_CALC_POST_MM 3.0f
-/* 斜め入り 45°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 16236mm/s²） */
-#define SET2_IN45_CALC_OMEGA_DEG_S 808.9f
-#define SET2_IN45_CALC_PRE_MM 3.0f
-#define SET2_IN45_CALC_POST_MM 22.1f
+/* 斜め入り 45°（1150mm/s、角加速度 52900deg/s²。横向きの加速度はいちばん大きいとき 19674mm/s²。滑り始め約 21600mm/s² の約 9 割）。
+ * 前距離・後距離の短いほう SET2_IN45_STRAIGHT_MIN_MM（7mm）で計算（2026-12-25 に 3mm の 808.9 → 980.2） */
+#define SET2_IN45_CALC_OMEGA_DEG_S 980.2f
+#define SET2_IN45_CALC_PRE_MM 7.0f
+#define SET2_IN45_CALC_POST_MM 26.1f
 /* 斜め入り 135°（850mm/s、角加速度 28900deg/s²。横向きの加速度はいちばん大きいとき 16345mm/s²） */
 #define SET2_IN135_CALC_OMEGA_DEG_S 1101.8f
 #define SET2_IN135_CALC_PRE_MM 10.3f
@@ -362,23 +375,27 @@
  *   SET3_V90 前距離 2.5・後距離 3.3 */
 #define SET3_BIG180_WIDTH_ADJUST_MM 5.8f  /* 大回り 180° の幅に足す分（組 1 の 3mm に、速くなって狭くなる分 2.8mm を足した。上のコメント） */
 #define SET3_OUT45_STRAIGHT_MIN_MM  OUT45_STRAIGHT_MIN_MM   /* 斜め出 45° の前距離・後距離の短いほう（組 1 と同じ） */
+#define SET3_BIG90_STRAIGHT_MIN_MM  BIG90_STRAIGHT_MIN_MM   /* 大回り 90° の前距離・後距離の短いほう（組 1 と同じ） */
+#define SET3_IN45_STRAIGHT_MIN_MM   IN45_STRAIGHT_MIN_MM    /* 斜め入り 45° の前距離・後距離の短いほう（組 1 と同じ） */
 
 /* 計算で出した最高角速度・前距離・後距離（test_turn --calc の出力の、この組の行。参考の値。走る値は config/turn_tuning.h） */
-/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
-/* 大回り 90°（1275mm/s、角加速度 65025deg/s²。横向きの加速度はいちばん大きいとき 20752mm/s²） */
-#define SET3_BIG90_CALC_OMEGA_DEG_S 932.5f
-#define SET3_BIG90_CALC_PRE_MM 3.0f
-#define SET3_BIG90_CALC_POST_MM 3.4f
+/* 前距離・後距離の短いほう 3.0mm で計算（斜め出 45°・大回り 90°・斜め入り 45° は *_STRAIGHT_MIN_MM。test/test_turn.c --calc） */
+/* 大回り 90°（1275mm/s、角加速度 65025deg/s²。横向きの加速度はいちばん大きいとき 21389mm/s²）。
+ * 前距離・後距離の短いほう SET3_BIG90_STRAIGHT_MIN_MM（5mm）で計算（2026-12-25 に 3mm の 932.5 → 961.2） */
+#define SET3_BIG90_CALC_OMEGA_DEG_S 961.2f
+#define SET3_BIG90_CALC_PRE_MM 5.0f
+#define SET3_BIG90_CALC_POST_MM 5.6f
 /* 大回り 180°（1000mm/s、角加速度 40000deg/s²。横向きの加速度はいちばん大きいとき 21230mm/s²。吸引 7V の滑り始め約 27100mm/s² の約 8 割）。
  * 2026-12-15 に幅 98mm の 1187.2 から、幅 95.8mm（90 + SET3_BIG180_WIDTH_ADJUST_MM）の 1216.4 にした
  * （tools/turn_shape.py の solve_shape で 1216.9。98mm では 1187.7 で --calc より 0.5 大きいので、0.5 引いた） */
 #define SET3_BIG180_CALC_OMEGA_DEG_S 1216.4f
 #define SET3_BIG180_CALC_PRE_MM 3.0f
 #define SET3_BIG180_CALC_POST_MM 3.0f
-/* 斜め入り 45°（1300mm/s、角加速度 67600deg/s²。横向きの加速度はいちばん大きいとき 20682mm/s²） */
-#define SET3_IN45_CALC_OMEGA_DEG_S 911.5f
-#define SET3_IN45_CALC_PRE_MM 3.0f
-#define SET3_IN45_CALC_POST_MM 22.1f
+/* 斜め入り 45°（1300mm/s、角加速度 67600deg/s²。横向きの加速度はいちばん大きいとき 25027mm/s²。吸引 7V の滑り始め約 27100mm/s² の約 9 割）。
+ * 前距離・後距離の短いほう SET3_IN45_STRAIGHT_MIN_MM（7mm）で計算（2026-12-25 に 3mm の 911.5 → 1103.0） */
+#define SET3_IN45_CALC_OMEGA_DEG_S 1103.0f
+#define SET3_IN45_CALC_PRE_MM 7.0f
+#define SET3_IN45_CALC_POST_MM 25.7f
 /* 斜め入り 135°（950mm/s、角加速度 36100deg/s²。横向きの加速度はいちばん大きいとき 20448mm/s²） */
 #define SET3_IN135_CALC_OMEGA_DEG_S 1233.3f
 #define SET3_IN135_CALC_PRE_MM 10.4f

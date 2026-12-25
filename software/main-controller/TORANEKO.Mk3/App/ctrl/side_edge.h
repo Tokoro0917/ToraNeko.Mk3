@@ -23,6 +23,21 @@ bool side_edge_is_pillar(bool is_left);
 int32_t side_edge_get_peak_value(bool is_left);
 float side_edge_get_boundary_mm(bool is_left);
 
+/* 急に下がり始めたところ（1mm で 4% 以上下がった。ctrl/side_edge.c の「■ 急に下がり始めたところ」。2026-12-25）の記録。
+ * 柱だけの目印を、山の半分より早く見つけるために使う（ctrl/run.c）。壁の継ぎ目でも見つかるので、地図で柱だけのところだけで使う
+ *   drop_count       ：これまでに見つけた数（増えたら、新しく見つけた）
+ *   drop_distance_mm ：いちばん新しく見つけたところの、走った距離（エンコーダで測った値）[mm] */
+int side_edge_get_drop_count(bool is_left);
+float side_edge_get_drop_distance_mm(bool is_left);
+
+/* 地図で目印の種類がわかっているときの、区画の境目の、走った距離 [mm]（ctrl/run.c の正面から入るターンの前距離）
+ *   wall_end_boundary_mm ：いちばん新しい端（山の半分）を、壁の終わりとみなしたとき（柱だけか壁の終わりかの見分けは使わない）
+ *   pillar_boundary_mm   ：いちばん新しい端（山の半分）を、柱だけとみなしたとき（下がり始めを見落としたときの代わり）
+ *   drop_boundary_mm     ：いちばん新しい下がり始めを、柱だけの下がり始めとみなしたとき */
+float side_edge_get_wall_end_boundary_mm(bool is_left);
+float side_edge_get_pillar_boundary_mm(bool is_left);
+float side_edge_get_drop_boundary_mm(bool is_left);
+
 /* 端どうしの間隔（1 本の直進で、同じ側・同じ種類の端が、本当は 90mm ごとにあることから、走った距離の倍率を見る。2026-12-16）
  *   reset_spacing           ：記録を消す（探索・最短走行を始めるとき）
  *   spacing_count           ：数えた間隔の数

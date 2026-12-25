@@ -43,6 +43,27 @@
  * 2026-11 のログでは、直径 15.05mm のときに 1 区画を 92.4mm と数えていて、それで直径が 2.7% 大きかったとわかった。
  * 柱の位置がずれている迷路もあるので、1 回の値ではなく、たくさん集めた平均で見る。
  *
+ * ■ 急に下がり始めたところ（2026-12-25。TURN_PRE_PLAN.md）
+ * 「山の半分」とは別に、値が急に下がり始めたところも記録する（drop。正面から入るターンの前距離で、柱だけの目印に使う。ctrl/run.c）。
+ * 1mm 進むあいだに、何もないときの値を引いた値（今の値 − open）が、1 つ前の値の DROP_RATIO（0.96）倍より小さくなったら、
+ * つまり 4% 以上下がったら、そこを下がり始めとする（Astraea のやり方を ToraNeko にあてはめたもの）。
+ * 柱だけの山は低くて丸いので、「山の半分」で見ると、壁の終わりより 6〜8mm あとで見つかる（区画のまん中から +11mm）。
+ * 下がり始めなら、左の柱は +2.5mm、右の柱は +6.2mm で見つかる（12 月の迷路の柱 左 15・右 17 個と、11-04 のモード5 No.4〜6）。
+ * ただし敏感なので、壁が次の区画へ続くところの継ぎ目（値が一瞬 840 → 550 くらいに下がる）でも見つけてしまう。
+ * なので、使うのは、地図で「柱だけ」とわかっているところだけ（ctrl/run.c が決める。ここでは区別しない）。
+ * 「山の半分」と同じく、H が open より EDGE_MIN_RISE 以上高いときだけ見つける。一度見つけたら、値が mid より下がり
+ * （その山を下りきり）、そのあと mid ＋ EDGE_REARM_MARGIN より上がる（次の山に来る）まで、次を見つけない
+ * （下がっているあいだは、ずっと 4% 以上下がり続けるので、1 つの山で何回も見つけないように）。
+ * 次の山は、上がっているあいだは下がらないので、頂点を過ぎて下がり始めたところで見つかる。
+ * ■ 下がり始めの確かめ（本物の下がり始めだけを数える）
+ * 右のセンサの柱の山は、頂点の 10mm ほど手前に小さな肩があり（値が 250 → 237 と少し下がってから、また 317 まで上がる。
+ * 11-04 のモード5 No.4 の 3 回とも）、4% の決まりだけだと、その肩を下がり始めとしてしまう（区画のまん中から −7〜−10mm）。
+ * なので、4% 下がったところは「候補」として覚えておき（位置は候補のところ）、
+ *   - そのあと、何もないときより高い分が、候補の 1 つ前の値の DROP_CONFIRM_RATIO（0.85）倍より小さくなったら（さらに下がりきったら）、
+ *     本物として数える（数を増やす。記録する位置は候補のところのまま。数えるのは 1〜2mm 遅れる）
+ *   - その前に、候補の 1 つ前の値より上がったら（肩だった）、候補を捨てて、次の下がり始めを待つ
+ * 速いときは 1 つが 1〜1.6mm になるが、そのまま 1 つ前の値とくらべる（少し早めに見つかるだけ）
+ *
  * ■ 割り込みと、メインの処理
  * side_edge_update() は制御周期の割り込みから、side_edge_get_*() はメインの処理（ctrl/run.c）から呼ぶ。
  * 見つけた端の記録（数・距離・種類）は、割り込みが書く。メインの処理は、数を読んでから距離・種類を読み、
@@ -87,6 +108,16 @@
 #define EDGE_WALL_END_TO_BOUNDARY_MM 40.5f
 #define EDGE_PILLAR_TO_BOUNDARY_MM   34.0f
 
+/* 急に下がり始めたところ（先頭のコメントの「■ 急に下がり始めたところ」） */
+#define DROP_RATIO      0.96f  /* （今の値 − open）が（1 つ前の値 − open）のこの倍より小さければ、下がり始めとする（4% 下がった） */
+#define DROP_MIN_LEVEL  5      /* 1 つ前の値が open よりこれだけ高いときだけ見る（open のあたりの小さなゆれで見つけないように） */
+#define DROP_CONFIRM_RATIO 0.85f  /* 候補のあと、（今の値 − open）が（候補の 1 つ前の値 − open）のこの倍より小さくなったら本物とする */
+/* 柱だけの下がり始めから、区画の境目まで [mm]。下がり始めは、区画のまん中（境目の 45mm 手前）から 左 +2.5mm・右 +6.2mm で見つかる
+ * （TURN_PRE_PLAN.md の「調べたこと」。12 月の迷路の柱 左 15・右 17 個と、11-04 のモード5 No.4〜6）ので、45 − 2.5 と 45 − 6.2。
+ * 右が遅いのは、右のセンサの山の頂点が左より 3〜4mm 遅いため（右のセンサそのものの性質。TURN_PRE_PLAN.md の「右のセンサ」） */
+#define DROP_PILLAR_TO_BOUNDARY_LEFT_MM   42.5f
+#define DROP_PILLAR_TO_BOUNDARY_RIGHT_MM  38.8f
+
 /* 端どうしの間隔（先頭のコメントの「■ 端どうしの間隔」） */
 #define SPACING_CELL_MM    90.0f  /* 端は、本当はこの間隔で並んでいる [mm]（1 区画） */
 #define SPACING_WINDOW_MM  6.0f   /* 1 区画あたりの間隔が 90mm からこれより離れていたら、読み違いとして数えない [mm]
@@ -108,6 +139,13 @@ typedef struct {
   volatile float edge_distance_mm;     /* いちばん新しい端の、走った距離 */
   volatile bool edge_is_pillar;        /* いちばん新しい端が、柱だけか */
   volatile int32_t edge_peak_value;    /* いちばん新しい端を見つけたときの、山の高さ（覚えた中のいちばん高い値） */
+  bool drop_armed;                     /* 次の下がり始めを見つけてよいか */
+  bool drop_went_low;                  /* 下がり始めを見つけたあと、値が mid より下がったか（次の山に来たら、また見つけてよい） */
+  bool drop_pending;                   /* 下がり始めの候補があるか（まだ本物か確かめている） */
+  int32_t drop_pending_top;            /* 候補の 1 つ前の値（そこから下がった） */
+  float drop_pending_mm;               /* 候補の、走った距離 */
+  volatile int drop_count;             /* 下がり始めを見つけた数 */
+  volatile float drop_distance_mm;     /* いちばん新しい下がり始めの、走った距離 */
   bool has_previous_edge;              /* この直進で、前に端を見つけたか（間隔を測るため。ターンで false に戻す） */
   float previous_edge_mm;              /* その端の、走った距離 */
   bool previous_edge_is_pillar;        /* その端が、柱だけか */
@@ -129,6 +167,9 @@ static void clear_history(side_t *side)
   side->next_index = 0;
   side->filled = 0;
   side->armed = true;
+  side->drop_armed = true;
+  side->drop_went_low = false;
+  side->drop_pending = false;
   side->has_previous_edge = false;  /* ターンをはさんだ端どうしは、間隔を測らない */
 }
 
@@ -233,6 +274,45 @@ static bool decide_is_pillar(const side_t *side, int32_t highest, int32_t pillar
   return false;
 }
 
+/* 急に下がり始めたかを見る（先頭のコメントの「■ 急に下がり始めたところ」）。value は今の値、distance_mm はそのときの走った距離、
+ * highest は覚えた中のいちばん高い値、mid は「半分」、open_value は何もないときの値。process_side() の中で、
+ * side->last_value（1 つ前の値）を今の値で書きかえる前に呼ぶ */
+static void find_drop(side_t *side, int32_t value, float distance_mm, int32_t highest, float mid, int32_t open_value)
+{
+  int32_t last_above_open = side->last_value - open_value;  /* 1 つ前の値の、何もないときより高い分 */
+  int32_t now_above_open = value - open_value;              /* 今の値の、何もないときより高い分 */
+  /* 1. 候補があれば、本物か確かめる（先頭のコメントの「■ 下がり始めの確かめ」） */
+  if (side->drop_pending) {
+    int32_t top_above_open = side->drop_pending_top - open_value;
+    if (value > side->drop_pending_top) {
+      side->drop_pending = false;  /* また上がった：肩だったので捨てる（次の下がり始めを待つ） */
+    } else if (now_above_open < DROP_CONFIRM_RATIO * top_above_open) {
+      /* 下がりきった：本物として数える。位置は候補のところ */
+      side->drop_pending = false;
+      side->drop_distance_mm = side->drop_pending_mm;
+      side->drop_count = side->drop_count + 1;  /* 最後に数を増やす（メインの処理は、数が変わったら新しい下がり始めとみなす） */
+      side->drop_armed = false;
+      side->drop_went_low = false;
+    }
+    return;
+  }
+  /* 2. 4% 下がったら、候補にする */
+  bool dropped = now_above_open < DROP_RATIO * last_above_open;
+  if (side->drop_armed && highest - open_value >= EDGE_MIN_RISE && last_above_open > DROP_MIN_LEVEL && dropped) {
+    side->drop_pending = true;
+    side->drop_pending_top = side->last_value;
+    side->drop_pending_mm = distance_mm;
+    return;
+  }
+  /* 山の半分より下がり（その山を下りきり）、そのあと半分より十分上がったら（次の柱・壁）、次の下がり始めを見つけられるようにする */
+  if (!side->drop_armed && value < mid) {
+    side->drop_went_low = true;
+  }
+  if (!side->drop_armed && side->drop_went_low && value >= mid + EDGE_REARM_MARGIN) {
+    side->drop_armed = true;
+  }
+}
+
 /* 片側に、1mm 進んだところの値 value（走った距離 distance_mm）を渡す。下がる端を見つけたら記録する（先頭のコメントの流れ）。
  * open_value は何もないときの値、pillar_max は、山の始まりを見ていないときに使う、柱だけとみなす山の高さの上限 */
 static void process_side(side_t *side, int32_t value, float distance_mm, int32_t open_value, int32_t pillar_max)
@@ -269,6 +349,8 @@ static void process_side(side_t *side, int32_t value, float distance_mm, int32_t
     if (!side->armed && value >= mid + EDGE_REARM_MARGIN) {
       side->armed = true;
     }
+    /* 急に下がり始めたところも見る */
+    find_drop(side, value, distance_mm, highest, mid, open_value);
   }
 
   side->last_value = value;
@@ -282,6 +364,8 @@ void side_edge_reset(void)
   clear_history(&s_right);
   s_left.count = 0;
   s_right.count = 0;
+  s_left.drop_count = 0;
+  s_right.drop_count = 0;
   s_have_sample = false;
 }
 
@@ -346,6 +430,40 @@ float side_edge_get_boundary_mm(bool is_left)
     return side->edge_distance_mm + EDGE_PILLAR_TO_BOUNDARY_MM;
   }
   return side->edge_distance_mm + EDGE_WALL_END_TO_BOUNDARY_MM;
+}
+
+/* 急に下がり始めたところを見つけた数（増えたら、新しく見つけた。ctrl/run.c は、この前後で 2 回読んで、書き換わっていないかを確かめる） */
+int side_edge_get_drop_count(bool is_left)
+{
+  return side_of(is_left)->drop_count;
+}
+
+/* いちばん新しい、急に下がり始めたところの、走った距離 [mm] */
+float side_edge_get_drop_distance_mm(bool is_left)
+{
+  return side_of(is_left)->drop_distance_mm;
+}
+
+/* いちばん新しい端を、壁の終わりとみなしたときの、区画の境目の、走った距離 [mm]（柱だけか壁の終わりかの見分けを使わない。
+ * 地図で壁の終わりとわかっているとき。ctrl/run.c の正面から入るターンの前距離） */
+float side_edge_get_wall_end_boundary_mm(bool is_left)
+{
+  return side_of(is_left)->edge_distance_mm + EDGE_WALL_END_TO_BOUNDARY_MM;
+}
+
+float side_edge_get_pillar_boundary_mm(bool is_left)
+{
+  return side_of(is_left)->edge_distance_mm + EDGE_PILLAR_TO_BOUNDARY_MM;
+}
+
+/* いちばん新しい下がり始めを、柱だけの下がり始めとみなしたときの、区画の境目の、走った距離 [mm]
+ * （地図で柱だけとわかっているとき。ctrl/run.c の正面から入るターンの前距離） */
+float side_edge_get_drop_boundary_mm(bool is_left)
+{
+  if (is_left) {
+    return s_left.drop_distance_mm + DROP_PILLAR_TO_BOUNDARY_LEFT_MM;
+  }
+  return s_right.drop_distance_mm + DROP_PILLAR_TO_BOUNDARY_RIGHT_MM;
 }
 
 /* 端どうしの間隔の記録を消す（探索・最短走行を始めるとき。ctrl/run.c）。side_edge_reset() とは別にするのは、

@@ -2866,6 +2866,14 @@ static void test_explore_random(int maze_count)
  * ------------------------------------------------------------------------- */
 
 static float s_fast_speed_mm_s = 0.0f;
+/* 正面から入るターンの前距離で見る目印（sys/shortest.c が run_fast_turn() の前に渡す。2026-12-25） */
+static bool s_fast_landmarks_set = false;            /* 渡されたか（ターンで使ったら false に戻す） */
+static run_landmark_t s_fast_landmark_left = RUN_LANDMARK_NONE;
+static run_landmark_t s_fast_landmark_right = RUN_LANDMARK_NONE;
+static int s_fast_landmark_checked = 0;              /* 本当の迷路とくらべたターンの数 */
+static int s_fast_landmark_pillar_count = 0;         /* そのうち、柱だけの目印の数（左右の合計） */
+static int s_fast_landmark_wall_end_count = 0;       /* そのうち、壁の終わりの目印の数（左右の合計） */
+
 static int s_fast_slow_turn_count = 0; /* そのターンの速さより遅く曲がった回数（スタートの直後、ターンが続くときなど） */
 static int s_fast_full_turn_count = 0; /* そのターンの速さで曲がった回数 */
 static int s_fast_post_up_count = 0;   /* ターンの後距離で速くした回数（ターンが続くとき。2026-12-20） */
@@ -2945,6 +2953,7 @@ void run_fast_start(void)
   s_fast_heading_deg = 90.0f;
   s_fast_speed_mm_s = 0.0f;
   s_fast_stopped = false;
+  s_fast_landmarks_set = false;
 }
 
 void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_mm_s, float accel_mm_s2,
@@ -3212,6 +3221,64 @@ static void check_post_speed_change(float speed_mm_s, float end_speed_mm_s, floa
   }
 }
 
+void run_fast_set_turn_landmarks(run_landmark_t left, run_landmark_t right)
+{
+  s_fast_landmarks_set = true;
+  s_fast_landmark_left = left;
+  s_fast_landmark_right = right;
+}
+
+/* 本当の迷路で、区画 A（a_x, a_y）と前の区画 B（b_x, b_y）の side_dir 側の壁から決まる目印（sys/shortest.c の landmark_of_side() と同じ決まり） */
+static run_landmark_t true_landmark(int a_x, int a_y, int b_x, int b_y, direction_t side_dir)
+{
+  bool wall_a = s_true_wall[a_x][a_y][side_dir];
+  bool wall_b = s_true_wall[b_x][b_y][side_dir];
+  if (wall_a && !wall_b) {
+    return RUN_LANDMARK_WALL_END;
+  }
+  if (!wall_a && !wall_b) {
+    return RUN_LANDMARK_PILLAR;
+  }
+  return RUN_LANDMARK_NONE;
+}
+
+/* 正面から入るターンを、区画のまん中（仮の機体の今の位置）から始めるときに、渡された目印が、本当の迷路の
+ * 今の区画とその前の区画の壁と合っているかを調べる（迷路の壁は全部わかっている。copy_true_maze_to_map()） */
+static void check_turn_landmarks(void)
+{
+  int a_x = fast_cell_x();
+  int a_y = fast_cell_y();
+  direction_t dir = fast_direction();
+  int b_x = maze_next_x(a_x, dir);
+  int b_y = maze_next_y(a_y, dir);
+  if (!s_fast_landmarks_set) {
+    fast_error("正面から入るターンの前に、目印を渡していない");
+    return;
+  }
+  if (!maze_is_inside(b_x, b_y)) {
+    fast_error("正面から入るターンの、前の区画が迷路の外");
+    return;
+  }
+  run_landmark_t left = true_landmark(a_x, a_y, b_x, b_y, maze_turn_left(dir));
+  run_landmark_t right = true_landmark(a_x, a_y, b_x, b_y, maze_turn_right(dir));
+  if (left != s_fast_landmark_left || right != s_fast_landmark_right) {
+    fast_error("正面から入るターンの目印が、迷路の壁と合わない");
+  }
+  s_fast_landmark_checked = s_fast_landmark_checked + 1;
+  if (left == RUN_LANDMARK_PILLAR) {
+    s_fast_landmark_pillar_count = s_fast_landmark_pillar_count + 1;
+  }
+  if (right == RUN_LANDMARK_PILLAR) {
+    s_fast_landmark_pillar_count = s_fast_landmark_pillar_count + 1;
+  }
+  if (left == RUN_LANDMARK_WALL_END) {
+    s_fast_landmark_wall_end_count = s_fast_landmark_wall_end_count + 1;
+  }
+  if (right == RUN_LANDMARK_WALL_END) {
+    s_fast_landmark_wall_end_count = s_fast_landmark_wall_end_count + 1;
+  }
+}
+
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2)
 {
   float sqrt2 = 1.41421356f;
@@ -3254,6 +3321,12 @@ void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float e
   if (!starts_at_center && !at_edge_middle()) {
     fast_error("斜め出・V90 を、壁の辺のまん中でないところから始めた");
   }
+  if (starts_at_center) {
+    check_turn_landmarks();
+  } else if (s_fast_landmarks_set) {
+    fast_error("斜めから入るターンの前に、目印を渡した（正面から入るターンだけで使う）");
+  }
+  s_fast_landmarks_set = false;  /* ctrl/run.c と同じく、使ったら消す */
   float turn_speed_mm_s = run_fast_turn_speed_mm_s(turn);
   if (speed_mm_s <= 0.0f || speed_mm_s > turn_speed_mm_s + 0.01f) {
     fast_error("ターンの速さがおかしい（0 以下か、そのターンの速さより速い）");
@@ -3354,6 +3427,9 @@ static void test_shortest_diagonal(int maze_count)
   int fail_count = 0;
   s_fast_slow_turn_count = 0;
   s_fast_full_turn_count = 0;
+  s_fast_landmark_checked = 0;
+  s_fast_landmark_pillar_count = 0;
+  s_fast_landmark_wall_end_count = 0;
   s_fast_post_up_count = 0;
   s_fast_post_down_count = 0;
   for (int maze_index = 0; maze_index < maze_count; maze_index++) {
@@ -3394,6 +3470,10 @@ static void test_shortest_diagonal(int maze_count)
   printf("  そのターンの速さで曲がったターン %d 回、遅く曲がったターン %d 回（スタートの直後・ターンが続くとき・ゴールで止まるとき）\n",
          s_fast_full_turn_count, s_fast_slow_turn_count);
   printf("  ターンが続くとき、後距離で速くした %d 回、遅くした %d 回\n", s_fast_post_up_count, s_fast_post_down_count);
+  printf("  正面から入るターンの目印を迷路の壁とくらべた %d 回（柱だけ %d 個、壁の終わり %d 個）\n", s_fast_landmark_checked,
+         s_fast_landmark_pillar_count, s_fast_landmark_wall_end_count);
+  check(s_fast_landmark_checked > 0 && s_fast_landmark_pillar_count > 0 && s_fast_landmark_wall_end_count > 0,
+        "正面から入るターンの前距離で見る目印（柱だけ・壁の終わり）を、地図から正しく決めて渡す（2026-12-25）");
   check(s_fast_post_up_count > 0 && s_fast_post_down_count > 0,
         "ターンが続くときは、後距離で次のターンの速さに近づけるように、速くも遅くもする（2026-12-20）");
   check(tried > 0 && fail_count == 0, "No.4〜10 で、ターンが迷路の形どおりに始まり、速さに無理がなく、ゴールの区画で止まる。走り終わると組 1 に戻る");
@@ -3536,10 +3616,10 @@ static void test_turn_cost_table(void)
   /* 90mm：500 → 600 に上げて戻すのに 27.5mm ずつ・0.05 秒ずつ、残り 35mm を 600mm/s で 0.0583 秒。合計 0.1583 秒 = 79.2 */
   check(orth_straight_cost(2) == 79, "縦横の直線 90mm は 79（0.158 秒）");
   check(orth_straight_cost(0) == 0, "長さ 0 の直線は 0");
-  /* 大回り 90°：前後 6.2mm（計算の値）+ 6.1mm（実機で足す分 1.8 + 4.3。config/turn_params.h の BIG90_*_ADJUST_MM。
-   * 2026-12-08 に滑りの式で決めた）を 500mm/s で 0.0246 秒。スラロームは 800mm/s の値（最高 587.2deg/s・25600deg/s²）を
-   * 500mm/s に直して 90° ÷ 367.0 ＋ 367.0 ÷ 10000 = 0.2819 秒。合計 0.3065 秒 = 153.3（2ms 単位） */
-  check(s_turn_cost[TURN_BIG90] == 153, "大回り 90° は 153（0.307 秒）");
+  /* 大回り 90°：前距離・後距離（config/turn_tuning.h の BIG90_PRE_MM 6.8 + BIG90_POST_MM 9.6 = 16.4mm）を 500mm/s で 0.0328 秒。
+   * スラロームは 800mm/s の値（最高 605.0deg/s・25600deg/s²）を 500mm/s に直して 90° ÷ 378.1 ＋ 378.1 ÷ 10000 = 0.2758 秒。
+   * 合計 0.3086 秒 = 154.3（2ms 単位）。2026-12-25 に前距離を 6.5mm 以上にした（前は 4.8 / 7.5 / 587.2 で 153） */
+  check(s_turn_cost[TURN_BIG90] == 154, "大回り 90° は 154（0.309 秒）");
   dijkstra_set_step_cost();
 }
 

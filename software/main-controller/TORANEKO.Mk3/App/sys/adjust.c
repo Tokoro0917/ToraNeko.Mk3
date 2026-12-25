@@ -375,10 +375,24 @@ static void print_pass_list(void)
   }
 }
 
+/* 前距離で見た目印の名前（モード7 No.1 の Turn pre の行で使う） */
+static const char *landmark_name(run_landmark_t landmark)
+{
+  if (landmark == RUN_LANDMARK_WALL_END) {
+    return "wall";
+  }
+  if (landmark == RUN_LANDMARK_PILLAR) {
+    return "pillar";
+  }
+  return "none";
+}
+
 /* 正面から入るターンの、壁切れで前距離を直した量を、1 回ごとに 1 行ずつ出す（2026-12-18。ctrl/run.c の run_pre_with_edges()）。
- * 1 行の形：  pre 1: in45, right, traveled 1630 mm, speed 600 mm/s, changed -2.9 mm, front edge
- * （changed は前距離を変えた量で、+ なら長くした。曲がる区画の前の境目の端を使えたら「front edge」、使えなかったら「no front edge」。
- * 端を待って前距離を長くしたら、うしろに「, waited」） */
+ * 1 行の形：  pre 1: in45, right, traveled 1630 mm, speed 600 mm/s, L wall R pillar, changed -2.9 mm, front edge
+ * （L・R のうしろは、左右で見た目印〈地図で決めたもの。wall は壁の終わり、pillar は柱だけ、none は見ない〉。
+ * changed は前距離を変えた量で、+ なら長くした、− なら削った。曲がる区画の前の境目の目印を使えたら「front edge」、
+ * 使えなかったら「no front edge」。目印を待って前距離を長くしたら、うしろに「, waited」、見つけないまま曲がり始めの位置に来たが、
+ * もう通りすぎていそうなので待たなかったら「, passed (not waited)」） */
 static void print_pre_list(void)
 {
   int count = run_get_pre_count();
@@ -400,9 +414,13 @@ static void print_pre_list(void)
     if (run_get_pre_waited(i)) {
       waited = ", waited";
     }
+    if (run_get_pre_wait_skipped(i)) {
+      waited = ", passed (not waited)";
+    }
     uart_wait_free(RESULT_LINE_LENGTH_MAX);
-    printf("  pre %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, changed %+.1f mm, %s%s\r\n", i + 1,
+    printf("  pre %d: %s, %s, traveled %.0f mm, speed %.0f mm/s, L %s R %s, changed %+.1f mm, %s%s\r\n", i + 1,
            fast_turn_name(run_get_pre_turn(i)), side, run_get_pre_traveled_mm(i), run_get_pre_speed_mm_s(i),
+           landmark_name(run_get_pre_landmark_left(i)), landmark_name(run_get_pre_landmark_right(i)),
            run_get_pre_changed_mm(i), front, waited);
   }
 }
