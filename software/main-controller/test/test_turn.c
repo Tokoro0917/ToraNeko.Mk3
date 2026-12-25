@@ -72,17 +72,17 @@ typedef struct {
   float target_forward_mm; /* 終わりの位置：始めた位置から前へ */
   float speed_mm_s;      /* そのターンを曲がる速さ（config/turn_params.h の *_SPEED_MM_S） */
   float alpha_deg_s2;    /* 角加速度（*_ALPHA_DEG_S2） */
-  float straight_min_mm; /* 前距離・後距離の短いほう（ふつうは TURN_MARGIN_MM。斜め出 45° は OUT45_STRAIGHT_MIN_MM） */
+  float straight_min_mm; /* 前距離・後距離の短いほう（ふつうは TURN_MARGIN_MM。斜め出 45°・大回り 90°・斜め入り 45° は *_STRAIGHT_MIN_MM） */
 } turn_shape_t;
 
 /* 始めた位置は、大回り・斜め入りは区画のまん中、斜め出・V90 は壁の辺のまん中（斜めの通り道の上）。
  * 終わりの位置は、大回り・斜め出は区画のまん中、斜め入り・V90 は壁の辺のまん中 */
 #define TURN_COUNT 7
 static const turn_shape_t TURNS[TURN_COUNT] = {
-  {"大回り 90°", "BIG90", 90.0f, 90.0f, 90.0f, BIG90_SPEED_MM_S, BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"大回り 90°", "BIG90", 90.0f, 90.0f, 90.0f, BIG90_SPEED_MM_S, BIG90_ALPHA_DEG_S2, BIG90_STRAIGHT_MIN_MM},
   /* 大回り 180° の幅は、実機で内側を走る分（BIG180_WIDTH_ADJUST_MM）だけ広く計算する（config/turn_params.h） */
   {"大回り 180°", "BIG180", 180.0f, 90.0f + BIG180_WIDTH_ADJUST_MM, 0.0f, BIG180_SPEED_MM_S, BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "IN45", 45.0f, 45.0f, 90.0f, IN45_SPEED_MM_S, IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 45°", "IN45", 45.0f, 45.0f, 90.0f, IN45_SPEED_MM_S, IN45_ALPHA_DEG_S2, IN45_STRAIGHT_MIN_MM},
   {"斜め入り 135°", "IN135", 135.0f, 90.0f, 45.0f, IN135_SPEED_MM_S, IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
   {"斜め出 45°", "OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, OUT45_SPEED_MM_S, OUT45_ALPHA_DEG_S2, OUT45_STRAIGHT_MIN_MM},
   {"斜め出 135°", "OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, OUT135_SPEED_MM_S, OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
@@ -91,9 +91,9 @@ static const turn_shape_t TURNS[TURN_COUNT] = {
 
 /* 組 2（吸引 5V で、滑り始めの 8 割まで。config/turn_params.h の SET2_…。2026-12-14）。形の決め方は組 1 と同じ */
 static const turn_shape_t TURNS_SET2[TURN_COUNT] = {
-  {"大回り 90°", "SET2_BIG90", 90.0f, 90.0f, 90.0f, SET2_BIG90_SPEED_MM_S, SET2_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"大回り 90°", "SET2_BIG90", 90.0f, 90.0f, 90.0f, SET2_BIG90_SPEED_MM_S, SET2_BIG90_ALPHA_DEG_S2, SET2_BIG90_STRAIGHT_MIN_MM},
   {"大回り 180°", "SET2_BIG180", 180.0f, 90.0f + SET2_BIG180_WIDTH_ADJUST_MM, 0.0f, SET2_BIG180_SPEED_MM_S, SET2_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "SET2_IN45", 45.0f, 45.0f, 90.0f, SET2_IN45_SPEED_MM_S, SET2_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 45°", "SET2_IN45", 45.0f, 45.0f, 90.0f, SET2_IN45_SPEED_MM_S, SET2_IN45_ALPHA_DEG_S2, SET2_IN45_STRAIGHT_MIN_MM},
   {"斜め入り 135°", "SET2_IN135", 135.0f, 90.0f, 45.0f, SET2_IN135_SPEED_MM_S, SET2_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
   {"斜め出 45°", "SET2_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, SET2_OUT45_SPEED_MM_S, SET2_OUT45_ALPHA_DEG_S2, SET2_OUT45_STRAIGHT_MIN_MM},
   {"斜め出 135°", "SET2_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, SET2_OUT135_SPEED_MM_S, SET2_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
@@ -102,9 +102,9 @@ static const turn_shape_t TURNS_SET2[TURN_COUNT] = {
 
 /* 組 3（吸引 7V で、滑り始めの 8 割まで。config/turn_params.h の SET3_…。2026-12-14）。形の決め方は組 1 と同じ */
 static const turn_shape_t TURNS_SET3[TURN_COUNT] = {
-  {"大回り 90°", "SET3_BIG90", 90.0f, 90.0f, 90.0f, SET3_BIG90_SPEED_MM_S, SET3_BIG90_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"大回り 90°", "SET3_BIG90", 90.0f, 90.0f, 90.0f, SET3_BIG90_SPEED_MM_S, SET3_BIG90_ALPHA_DEG_S2, SET3_BIG90_STRAIGHT_MIN_MM},
   {"大回り 180°", "SET3_BIG180", 180.0f, 90.0f + SET3_BIG180_WIDTH_ADJUST_MM, 0.0f, SET3_BIG180_SPEED_MM_S, SET3_BIG180_ALPHA_DEG_S2, TURN_MARGIN_MM},
-  {"斜め入り 45°", "SET3_IN45", 45.0f, 45.0f, 90.0f, SET3_IN45_SPEED_MM_S, SET3_IN45_ALPHA_DEG_S2, TURN_MARGIN_MM},
+  {"斜め入り 45°", "SET3_IN45", 45.0f, 45.0f, 90.0f, SET3_IN45_SPEED_MM_S, SET3_IN45_ALPHA_DEG_S2, SET3_IN45_STRAIGHT_MIN_MM},
   {"斜め入り 135°", "SET3_IN135", 135.0f, 90.0f, 45.0f, SET3_IN135_SPEED_MM_S, SET3_IN135_ALPHA_DEG_S2, TURN_MARGIN_MM},
   {"斜め出 45°", "SET3_OUT45", 45.0f, 45.0f / SQRT2_F, 135.0f / SQRT2_F, SET3_OUT45_SPEED_MM_S, SET3_OUT45_ALPHA_DEG_S2, SET3_OUT45_STRAIGHT_MIN_MM},
   {"斜め出 135°", "SET3_OUT135", 135.0f, 135.0f / SQRT2_F, 45.0f / SQRT2_F, SET3_OUT135_SPEED_MM_S, SET3_OUT135_ALPHA_DEG_S2, TURN_MARGIN_MM},
@@ -185,7 +185,7 @@ static float omega_criterion(const turn_shape_t *turn, float omega_deg_s)
 static void calculate_set(const turn_shape_t turns[], int count, const char *title)
 {
   printf("/* ---- %s ---- */\n", title);
-  printf("/* 前距離・後距離の短いほう %.1fmm で計算（斜め出 45° は OUT45_STRAIGHT_MIN_MM。test/test_turn.c --calc） */\n",
+  printf("/* 前距離・後距離の短いほう %.1fmm で計算（斜め出 45°・大回り 90°・斜め入り 45° は *_STRAIGHT_MIN_MM。test/test_turn.c --calc） */\n",
          TURN_MARGIN_MM);
   for (int i = 0; i < count; i++) {
     const turn_shape_t *turn = &turns[i];
@@ -264,6 +264,15 @@ static void check_slow_turn(const turn_shape_t *turn, float omega_deg_s, float r
   printf("    （ずれてよい量 ±%.2fmm）\n", tolerance_mm);
   check(fabsf(normal.left_mm - slow.left_mm) < tolerance_mm && fabsf(normal.forward_mm - slow.forward_mm) < tolerance_mm,
         "遅く曲がっても、スラロームで進む位置が同じ");
+}
+
+/* 正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）の、走るときの前距離 pre_mm（config/turn_tuning.h）が、
+ * 下限 TURN_PRE_MIN_MM 以上かを調べる。短いと、横の目印（壁の終わり・柱）が曲がり始めのあとに来て、前距離を直せない
+ * （config/turn_tuning.h の「■ 前距離の下限」） */
+static void check_pre_min(const char *name, float pre_mm)
+{
+  printf("  %-20s 前距離 %5.1fmm（下限 %.1fmm）\n", name, pre_mm, TURN_PRE_MIN_MM);
+  check(pre_mm >= TURN_PRE_MIN_MM, "前距離が下限以上");
 }
 
 /* ---------------------------------------------------------------------------
@@ -439,6 +448,20 @@ int main(int argc, char *argv[])
   check_slow_turn(&TURNS_SET2[3], SET2_IN135_CALC_OMEGA_DEG_S, 0.5f);
   check_slow_turn(&TURNS_SET3[0], SET3_BIG90_CALC_OMEGA_DEG_S, 0.5f);
   check_slow_turn(&TURNS_SET3[4], SET3_OUT45_CALC_OMEGA_DEG_S, 0.5f);
+
+  printf("[3] 正面から入るターンの前距離が、下限（config/turn_tuning.h の TURN_PRE_MIN_MM）以上か\n");
+  check_pre_min("組 1 大回り 90°", BIG90_PRE_MM);
+  check_pre_min("組 1 大回り 180°", BIG180_PRE_MM);
+  check_pre_min("組 1 斜め入り 45°", IN45_PRE_MM);
+  check_pre_min("組 1 斜め入り 135°", IN135_PRE_MM);
+  check_pre_min("組 2 大回り 90°", SET2_BIG90_PRE_MM);
+  check_pre_min("組 2 大回り 180°", SET2_BIG180_PRE_MM);
+  check_pre_min("組 2 斜め入り 45°", SET2_IN45_PRE_MM);
+  check_pre_min("組 2 斜め入り 135°", SET2_IN135_PRE_MM);
+  check_pre_min("組 3 大回り 90°", SET3_BIG90_PRE_MM);
+  check_pre_min("組 3 大回り 180°", SET3_BIG180_PRE_MM);
+  check_pre_min("組 3 斜め入り 45°", SET3_IN45_PRE_MM);
+  check_pre_min("組 3 斜め入り 135°", SET3_IN135_PRE_MM);
 
   if (s_fail_count == 0) {
     printf("すべて成功\n");

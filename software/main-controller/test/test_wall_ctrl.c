@@ -147,7 +147,7 @@ static void edge_pillar_cell(void)
   }
 }
 
-/* 6〜13 のテスト */
+/* 6〜16 のテスト */
 static void test_side_edge(void)
 {
   printf("[6] 壁の終わりを 1 回だけ見つけ、壁の終わりと見分ける\n");
@@ -307,6 +307,60 @@ static void test_side_edge(void)
   }
   check(side_edge_get_count(true) == 1, "壁の終わりを 1 回だけ見つける");
   check(!side_edge_is_pillar(true), "40mm 続いたので、壁の終わりと見分ける");
+
+  printf("[14] 急に下がり始めたところ（1mm で 4%%。2026-12-25）を、柱の山で 1 回だけ、山の半分より早く見つける\n");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  edge_pillar_cell();  /* 20mm 何もない → 15mm で 550 まで上がる（35mm が頂点） → 15mm で下がる */
+  float drop_mm = side_edge_get_drop_distance_mm(true);
+  printf("  見つけた数 %d、下がり始め %.1f mm、山の半分の端 %.1f mm、境目 %.1f mm\n", side_edge_get_drop_count(true), drop_mm,
+         side_edge_get_distance_mm(true), side_edge_get_drop_boundary_mm(true));
+  check(side_edge_get_drop_count(true) == 1, "柱の山で、下がり始めを 1 回だけ見つける（上がっているあいだは見つけない）");
+  check(fabsf(drop_mm - 36.0f) < 0.01f, "頂点（35mm）のすぐあと、1 つ目に下がったところ（36mm。435 → 406 は 4% より大きく下がった）");
+  check(drop_mm < side_edge_get_distance_mm(true) - 5.0f, "山の半分の端より 5mm 以上早い");
+  check(fabsf(side_edge_get_drop_boundary_mm(true) - drop_mm - 42.5f) < 0.01f, "左の境目は、下がり始め ＋ 42.5mm");
+  check(side_edge_get_drop_count(false) == 0, "右（何もない）では見つけない");
+
+  printf("[15] 壁が続くあいだの小さなゆれ（2%%）では見つけず、壁の終わりで 1 回見つける。ターンのあとは 6mm 進むまで見つけない\n");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  for (int i = 0; i < 60; i++) {
+    int32_t wobble = 0;
+    if (i % 2 == 1) {
+      wobble = -25;  /* 1mm おきに 25 下がる（1285 の 2%） */
+    }
+    edge_step(1400 + wobble, true);
+  }
+  check(side_edge_get_drop_count(true) == 0, "壁の値が 2% ゆれても、下がり始めとしない");
+  for (int i = 1; i <= 10; i++) {
+    edge_step(1400 - 130 * i, true);
+  }
+  check(side_edge_get_drop_count(true) == 1, "壁の終わりで、下がり始めを 1 回見つける");
+  for (int i = 0; i < 20; i++) {
+    edge_step(1400, false);  /* ターン（値を捨てる） */
+  }
+  edge_step(1400, true);
+  edge_step(1000, true);  /* 直進に戻ってすぐ下がる（2mm 目） */
+  check(side_edge_get_drop_count(true) == 1, "ターンのすぐあとの変化では見つけない");
+
+  printf("[16] 右の柱の下がり始めの境目は、下がり始め ＋ 38.8mm\n");
+  side_edge_reset();
+  s_edge_distance_mm = 0.0f;
+  for (int i = 0; i < 20; i++) {
+    s_edge_distance_mm = s_edge_distance_mm + 1.0f;
+    side_edge_update(s_edge_distance_mm, 115, 100, true);
+  }
+  for (int i = 1; i <= 10; i++) {
+    s_edge_distance_mm = s_edge_distance_mm + 1.0f;
+    side_edge_update(s_edge_distance_mm, 115, 100 + 25 * i, true);  /* 右だけ 350 まで上がる */
+  }
+  for (int i = 1; i <= 10; i++) {
+    s_edge_distance_mm = s_edge_distance_mm + 1.0f;
+    side_edge_update(s_edge_distance_mm, 115, 350 - 25 * i, true);
+  }
+  check(side_edge_get_drop_count(false) == 1 && side_edge_get_drop_count(true) == 0, "右だけで、下がり始めを 1 回見つける");
+  check(fabsf(side_edge_get_drop_boundary_mm(false) - side_edge_get_drop_distance_mm(false) - 38.8f) < 0.01f,
+        "右の境目は、下がり始め ＋ 38.8mm（右のセンサは山の頂点が遅い）");
 }
 
 /* --replay：実機の走行ログを読ませて、見つけた端を出す（先頭のコメント）。
@@ -323,6 +377,8 @@ static int replay(int file_count, char *files[])
     side_edge_reset_spacing();
     int seen_left = 0;
     int seen_right = 0;
+    int seen_drop_left = 0;
+    int seen_drop_right = 0;
     char line[512];
     while (fgets(line, sizeof(line), file) != NULL) {
       if (line[0] < '0' || line[0] > '9') {
@@ -366,6 +422,26 @@ static int replay(int file_count, char *files[])
             seen_left = now;
           } else {
             seen_right = now;
+          }
+        }
+        /* 急に下がり始めたところ（2026-12-25）。柱だけの目印に使うもの。区画のまん中から何 mm 先かも出す */
+        int drop_now = side_edge_get_drop_count(is_left);
+        int drop_before = seen_drop_right;
+        if (is_left) {
+          drop_before = seen_drop_left;
+        }
+        if (drop_now != drop_before) {
+          float drop_y_mm = side_edge_get_drop_distance_mm(is_left) + 35.0f;
+          float center_y_mm = roundf((drop_y_mm - 45.0f) / 90.0f) * 90.0f + 45.0f;  /* いちばん近い区画のまん中 */
+          const char *side_name = "右";
+          if (is_left) {
+            side_name = "左";
+          }
+          printf("%s %s 下がり始め y=%.1f 区画のまん中から %+.1f mm\n", files[i], side_name, drop_y_mm, drop_y_mm - center_y_mm);
+          if (is_left) {
+            seen_drop_left = drop_now;
+          } else {
+            seen_drop_right = drop_now;
           }
         }
       }

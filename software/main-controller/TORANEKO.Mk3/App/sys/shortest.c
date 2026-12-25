@@ -648,6 +648,89 @@ static float post_end_speed_mm_s(int i, float speed_mm_s, float post_accel, floa
   return slower_mm_s(reachable_mm_s, target_mm_s);
 }
 
+/* ---- 正面から入るターンの前距離で見る目印を、地図から決める（2026-12-25。TURN_PRE_PLAN.md の「目印の種類は地図で決める」） ----
+ * 正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）は、区画 A のまん中から前距離を始め、A の前の境目を越えた
+ * 次の区画 B で曲がる。前距離のあいだに、A と B の境目の横の目印を見つけて、曲がり始めの位置を直す（ctrl/run.c）。
+ * 目印の種類は、左右それぞれ、A と B のその側の壁で決める：
+ *   A に壁があり、B にない → 壁の終わり
+ *   A にも B にも壁がない → 柱だけ
+ *   それ以外（どちらかがまだ見ていない壁のときも） → 目印なし（その側は見ない）
+ * A と B がどの区画かは、ダイクストラで見つけた道（dijkstra_get_route_x/y()。区画の並び）と、経路の上の位置で決める。
+ * 経路の上の位置は、スタート区画の南の辺から何半区画進んだか（units）で数える。道の i 番目の区画を通る動きは、
+ * 経路の上の位置 2i から 2i + 2 まで。正面から入るターンは、前の直進を半区画使うので、道の k 番目の区画（B）で曲がるとき、
+ * 区画 k − 1（A）のまん中、つまり 2k − 1 から始まる（maze/path.c の convert_to_big_turns()・convert_to_diagonal()） */
+
+/* 経路の i 番目の動きが、経路の上で何半区画ぶん進むか（上のコメント）。
+ * 大回り・斜めのターンは、もとの 1 区画ずつの動き（直進・左右のターン）の何個分か × 2 と、前後の直進から使った半区画の数で決まる */
+static int step_half_units(int i)
+{
+  motion_t motion = s_path.steps[i].motion;
+  if (motion == MOTION_STRAIGHT) {
+    return s_path.steps[i].half_count;
+  }
+  if (motion == MOTION_DIAG_STRAIGHT) {
+    return s_path.steps[i].half_count * 2;  /* 斜めの直進 1 つ ＝ もとのターン 1 つ */
+  }
+  run_fast_turn_t kind = fast_turn_kind(motion);
+  if (kind == RUN_FAST_TURN_BIG90) {
+    return 4;  /* 前の半区画 ＋ ターン 1 つ ＋ 後ろの半区画 */
+  }
+  if (kind == RUN_FAST_TURN_BIG180) {
+    return 6;  /* 前の半区画 ＋ ターン 2 つ ＋ 後ろの半区画 */
+  }
+  if (kind == RUN_FAST_TURN_IN45 || kind == RUN_FAST_TURN_OUT45) {
+    return 3;  /* 前（斜め出は後ろ）の半区画 ＋ ターン 1 つ */
+  }
+  if (kind == RUN_FAST_TURN_IN135 || kind == RUN_FAST_TURN_OUT135) {
+    return 5;  /* 前（斜め出は後ろ）の半区画 ＋ ターン 2 つ */
+  }
+  return 4;    /* V90：ターン 2 つ */
+}
+
+/* 区画 A（a_x, a_y）と、その前の区画 B（b_x, b_y）の、side_dir 側の壁から、その側の目印の種類を決める（上のコメント） */
+static run_landmark_t landmark_of_side(int a_x, int a_y, int b_x, int b_y, direction_t side_dir)
+{
+  wall_state_t wall_a = maze_map_get_wall(a_x, a_y, side_dir);
+  wall_state_t wall_b = maze_map_get_wall(b_x, b_y, side_dir);
+  if (wall_a == WALL_EXIST && wall_b == WALL_NONE) {
+    return RUN_LANDMARK_WALL_END;
+  }
+  if (wall_a == WALL_NONE && wall_b == WALL_NONE) {
+    return RUN_LANDMARK_PILLAR;
+  }
+  return RUN_LANDMARK_NONE;
+}
+
+/* 経路の上の位置 units（半区画）から始まる、正面から入るターンの、左右の目印を決めて ctrl/run.c に渡す（上のコメント） */
+static void set_turn_landmarks(int units)
+{
+  run_landmark_t left = RUN_LANDMARK_NONE;
+  run_landmark_t right = RUN_LANDMARK_NONE;
+  int k = (units + 1) / 2;  /* 曲がる区画 B が、道の何番目の区画か */
+  bool at_center = (units == 2 * k - 1);  /* 区画のまん中から始まるはず（そうでなければ、目印なしにする） */
+  if (at_center && k >= 1 && k < dijkstra_get_route_length()) {
+    int a_x = dijkstra_get_route_x(k - 1);
+    int a_y = dijkstra_get_route_y(k - 1);
+    int b_x = dijkstra_get_route_x(k);
+    int b_y = dijkstra_get_route_y(k);
+    direction_t dir = maze_direction_between(a_x, a_y, b_x, b_y);  /* 前距離を走る向き */
+    left = landmark_of_side(a_x, a_y, b_x, b_y, maze_turn_left(dir));
+    right = landmark_of_side(a_x, a_y, b_x, b_y, maze_turn_right(dir));
+  }
+  run_fast_set_turn_landmarks(left, right);
+}
+
+/* No.4〜10：ターン motion が、正面（縦横の向き）から入るターンか（大回り 90°・180°、斜め入り 45°・135°） */
+static bool turn_starts_orthogonal(motion_t motion)
+{
+  run_fast_turn_t kind = fast_turn_kind(motion);
+  if (kind == RUN_FAST_TURN_BIG90 || kind == RUN_FAST_TURN_BIG180 || kind == RUN_FAST_TURN_IN45
+      || kind == RUN_FAST_TURN_IN135) {
+    return true;
+  }
+  return false;
+}
+
 /* No.4〜10：経路を前から順に走る。speed_mm_s は今の速さ（直進が終わった速さで、次のターンを曲がる） */
 static void run_diagonal_path(int number)
 {
@@ -657,6 +740,7 @@ static void run_diagonal_path(int number)
   float diag_accel = diag_accel_mm_s2(number);
   float speed_mm_s = 0.0f;
   bool last_was_turn = false;
+  int units = 0;  /* 今の、経路の上の位置 [半区画]（スタート区画の南の辺から。set_turn_landmarks() で使う） */
 
   for (int i = 0; i < s_path.count; i++) {
     motion_t motion = s_path.steps[i].motion;
@@ -687,10 +771,14 @@ static void run_diagonal_path(int number)
       if (changes_speed_in_post(i)) {
         end_mm_s = post_end_speed_mm_s(i, speed_mm_s, post_accel, accel, diag_accel);
       }
+      if (turn_starts_orthogonal(motion)) {
+        set_turn_landmarks(units);  /* 前距離で見る目印を、地図から決めて渡す */
+      }
       run_fast_turn(fast_turn_kind(motion), is_left_turn(motion), speed_mm_s, end_mm_s, post_accel);
       speed_mm_s = end_mm_s;
       last_was_turn = true;
     }
+    units = units + step_half_units(i);
     if (failsafe_is_stopped()) {
       return;
     }

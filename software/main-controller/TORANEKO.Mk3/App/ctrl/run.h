@@ -77,6 +77,9 @@ void run_search_align_to_side(bool is_left);
  *   run_fast_turn_post_mm(ターン)                     そのターンの後距離（config/turn_tuning.h の *_POST_MM）
  *   run_fast_turn_speed_mm_s(ターン)                  そのターンを曲がる速さ（config/turn_params.h の *_SPEED_MM_S）
  *   run_fast_set_turn_set(組)                         ターンの値の組を選ぶ（1〜3。中身は config/turn_params.h の「■ ターンの組」。はじめは 1）
+ *   run_fast_set_turn_landmarks(左の目印, 右の目印)    次の正面から入るターン（大回り 90°・180°、斜め入り 45°・135°）の前距離で、
+ *                                                     左右それぞれ、どの目印を見るか（地図から決める。sys/shortest.c）。
+ *                                                     そのターンで使ったら「目印なし」に戻る
  *   run_fast_stop(距離, 最高速, 加速度)                進みながら止まり、モーターの出力を 0 にして、ログを止める
  *   run_fast_diag_stop(…)                             斜めに進みながら止まる（同じ。横の壁に沿う補正のかわりに、斜めの補正を入れる）
  *   run_fast_set_diag_correction(入れるなら true)      斜めの直進で、斜めの補正を入れるか（ふつうは入れる。ターンの調整では入れない）
@@ -98,6 +101,13 @@ typedef enum {
   RUN_FAST_TURN_V90,     /* V90°：壁の辺のまん中（斜め） → 壁の辺のまん中（斜め） */
 } run_fast_turn_t;
 
+/* 正面から入るターンの前距離で見る、曲がる区画の前の境目の横の目印（TURN_PRE_PLAN.md） */
+typedef enum {
+  RUN_LANDMARK_NONE,      /* 目印なし（その側は見ない） */
+  RUN_LANDMARK_WALL_END,  /* 壁の終わり（曲がる区画にはその側の壁があり、次の区画にはない） */
+  RUN_LANDMARK_PILLAR,    /* 柱だけ（曲がる区画にも次の区画にも、その側の壁がない） */
+} run_landmark_t;
+
 void run_fast_start(void);
 void run_fast_straight(float distance_mm, float max_speed_mm_s, float end_speed_mm_s, float accel_mm_s2,
                        float start_in_cell_mm);
@@ -105,6 +115,7 @@ void run_fast_diag_straight(float distance_mm, float max_speed_mm_s, float end_s
 void run_fast_turn_left(void);
 void run_fast_turn_right(void);
 void run_fast_turn(run_fast_turn_t turn, bool is_left, float speed_mm_s, float end_speed_mm_s, float post_accel_mm_s2);
+void run_fast_set_turn_landmarks(run_landmark_t left, run_landmark_t right);
 float run_fast_turn_post_mm(run_fast_turn_t turn);
 float run_fast_turn_speed_mm_s(run_fast_turn_t turn);
 void run_fast_set_turn_set(int set);
@@ -176,8 +187,11 @@ int run_get_pre_count(void);
 run_fast_turn_t run_get_pre_turn(int index);
 bool run_get_pre_is_left(int index);
 float run_get_pre_changed_mm(int index);   /* 前距離を変えた量 [mm]（+ なら長くした） */
-bool run_get_pre_front_found(int index);   /* 曲がる区画の前の境目の端を、曲がり始める前に使えたか */
-bool run_get_pre_waited(int index);        /* 端を待って、前距離を長くしたか */
+bool run_get_pre_front_found(int index);   /* 曲がる区画の前の境目の目印を、曲がり始める前に使えたか */
+bool run_get_pre_waited(int index);        /* 目印を待って、前距離を長くしたか */
+bool run_get_pre_wait_skipped(int index);  /* 目印を見つけないまま曲がり始めの位置に来たが、もう通りすぎていそうなので待たなかったか（2026-12-25） */
+run_landmark_t run_get_pre_landmark_left(int index);   /* 左で見た目印（地図で決めたもの。2026-12-25） */
+run_landmark_t run_get_pre_landmark_right(int index);  /* 右で見た目印 */
 float run_get_pre_traveled_mm(int index);  /* 曲がり始めたときまでに走った距離 [mm] */
 float run_get_pre_speed_mm_s(int index);   /* そのときの目標の速さ [mm/s] */
 
